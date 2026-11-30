@@ -1,0 +1,56 @@
+# blackbox dev container service. Used by devcontainer.json.
+#
+# Mounts: ONLY the project folder (read-write) and, read-only, the host's
+# Claude Code transcripts (or an empty placeholder). Never the host home
+# directory, ~/.ssh, the Docker socket, or credentials. No SSH agent.
+#
+# BLACKBOX_HOST_CLAUDE_PROJECTS_RESOLVED comes from .devcontainer/.env, which
+# host-init.sh writes before the container is created.
+
+name: blackbox-dev
+
+services:
+  dev:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    init: true                       # reap the firewall refresh loop
+    cap_add:
+      - NET_ADMIN                    # firewall only (root entrypoint);
+      - NET_RAW                      # the dev user has no capabilities
+    security_opt:
+      - no-new-privileges:true
+    environment:
+      BLACKBOX_IN_CONTAINER: "1"     # gates dev commands (CLAUDE.md); never read by the product
+      BLACKBOX_CLAUDE_DIR: /host-claude
+      CARGO_TARGET_DIR: /cache/cargo-target
+      npm_config_store_dir: /cache/pnpm-store
+      pnpm_config_store_dir: /cache/pnpm-store
+      CLAUDE_CONFIG_DIR: /home/dev/.claude
+      DISABLE_AUTOUPDATER: "1"       # Claude Code is pinned in the Dockerfile
+      CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: "1"   # no telemetry hosts in the allowlist
+      NODE_OPTIONS: --max-old-space-size=4096
+    volumes:
+      - type: bind
+        source: ..
+        target: /workspaces/blackbox
+      - type: bind
+        source: ${BLACKBOX_HOST_CLAUDE_PROJECTS_RESOLVED:-./empty-host-claude-projects}
+        target: /host-claude/projects
+        read_only: true
+      - cargo-registry:/home/dev/.cargo/registry
+      - cargo-git:/home/dev/.cargo/git
+      - cargo-target:/cache/cargo-target
+      - node-modules:/workspaces/blackbox/web/node_modules
+      - pnpm-store:/cache/pnpm-store
+      - claude-config:/home/dev/.claude
+      - shell-history:/home/dev/.shell-history
+
+volumes:
+  cargo-registry:
+  cargo-git:
+  cargo-target:
+  node-modules:
+  pnpm-store:
+  claude-config:
+  shell-history:

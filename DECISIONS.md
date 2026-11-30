@@ -20,3 +20,29 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
 16. **The ledger has UPDATE/DELETE-blocking triggers.** This guards against accidental mutation only. It is not a security boundary; `verify` is the real check.
 17. **Lint bans `dangerouslySetInnerHTML` and `innerHTML` assignment** across the web app, since the UI renders hostile content.
 18. **Web uses one `tsconfig.json` with `tsc --noEmit`** rather than project references. It's simpler, and Vite does the actual build.
+
+## Dev environment (before M2)
+
+19. **All development runs in a dev container** (`.devcontainer/`, adapted from Anthropic's reference Claude Code container). The product never depends on it, and CI builds and installs natively on Linux, macOS and Windows without Docker. See `docs/dev-environment.md`.
+20. **Node 24 LTS, not Node 20.** Node 20 reached end-of-life on 2026-04-30. Node 24 is supported until 2028-04 and still bundles corepack (Node 25+ doesn't), so pnpm is installed through corepack as requested.
+21. **pnpm 12, pinned with a hash in `packageManager`.** Settings live in `web/pnpm-workspace.yaml`:
+    - `minimumReleaseAge: 4320` (3 days, strict).
+    - `trustPolicy: no-downgrade`.
+    - `blockExoticSubdeps: true`.
+    - `strictDepBuilds: true`.
+
+    pnpm 11 removed `onlyBuiltDependencies`, so build scripts are controlled with the `allowBuilds` map. **No package is allowed to run build scripts.** `esbuild` and `@tailwindcss/oxide` are listed as `false` explicitly: both deliver their native binaries through optionalDependencies, so their postinstall scripts aren't needed. Allowlisting a package later requires an entry here explaining why.
+22. **The Compose-based dev container uses a host-side `initializeCommand`** (`host-init.sh`). A plain `devcontainer.json` bind mount fails container creation when the source folder is missing. Compose can read the source path from a generated `.env`, so a missing transcripts folder falls back to an empty placeholder with a warning instead of failing.
+23. **Firewall from a root entrypoint, with no sudo.** The reference container gives its user a sudoers entry for the firewall script. Here, the container starts as root only to apply the firewall and fix volume ownership, then the user attaches as `dev`, who has no sudo, no capabilities and `no-new-privileges`. If the firewall fails, the container stops.
+24. **Firewall is stricter than the reference.**
+    - No outbound TCP 22 to any host, and no blanket host /24.
+    - Allowlisted hosts are reachable on 443/80 only, and DNS only to the configured resolver.
+    - IPv6 is default-deny.
+    - The allowlist is baked into the image, so widening it needs a rebuild.
+    - VS Code marketplace and server hosts are allowlisted (VS Code can't install extensions without them) and flagged as removable.
+25. **No telemetry from the container.** `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1` and `DISABLE_AUTOUPDATER=1`, so the allowlist needs no telemetry or update hosts. Claude Code is pinned and upgraded by rebuilding.
+26. **`BLACKBOX_CLAUDE_DIR` is an optional override for the importer.** The default is the normal Claude Code directory: `~/.claude` on macOS and Linux, `%USERPROFILE%\.claude` on Windows, using the `directories` crate's home dir. The importer reads `<dir>/projects`. It's implemented in M2. The container sets it to `/host-claude`, the read-only mount.
+27. **`BLACKBOX_IN_CONTAINER` is a dev-only gate.** It is read only by `CLAUDE.md` rules and dev scripts, never by product code. A CI job fails if it appears in `crates/` or `web/src/`.
+28. **GitHub Actions are pinned to full commit SHAs.** Annotated tags are resolved to the commit they point to. Dependabot updates the SHAs for cargo, npm/pnpm and actions weekly, with a 3-day cooldown that matches `minimumReleaseAge`.
+29. **`cargo audit` in addition to `cargo-deny`.** The two overlap on RustSec advisories, but `cargo audit` is the reference implementation, and it's cheap to run both.
+30. **pnpm store and `node_modules` sit on separate volumes**, so pnpm copies files rather than hard-linking them. This is slightly slower on a fresh install and harmless otherwise.

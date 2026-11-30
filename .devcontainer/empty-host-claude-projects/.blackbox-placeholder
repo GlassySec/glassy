@@ -1,0 +1,2 @@
+This empty folder is mounted at /host-claude/projects when the host's Claude
+Code transcripts folder was not found. See docs/dev-environment.md.

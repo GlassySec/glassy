@@ -1,0 +1,43 @@
+# Outbound allowlist for the blackbox dev container firewall.
+#
+# One domain per line. Anything after the domain is ignored; '#' starts a
+# comment. Only HTTPS/HTTP (TCP 443/80) to these hosts is allowed, plus DNS to
+# the container's resolver. Everything else is rejected.
+#
+# To allow a domain: add it here, then run "Dev Containers: Rebuild Container".
+# This file is copied into the image, so editing it has no effect until a
+# rebuild. Review changes to it like code. See docs/dev-environment.md.
+
+# --- Anthropic: API and Claude Code sign-in ---
+api.anthropic.com
+claude.ai
+claude.com
+platform.claude.com
+sso.claude.com
+
+# --- Claude Code docs ---
+code.claude.com
+docs.claude.com
+docs.anthropic.com
+
+# --- GitHub (its published web/api/git CIDRs are added automatically too) ---
+github.com
+api.github.com
+codeload.github.com
+objects.githubusercontent.com
+raw.githubusercontent.com
+
+# --- crates.io ---
+crates.io
+index.crates.io
+static.crates.io
+
+# --- npm registry (pnpm, corepack) ---
+registry.npmjs.org
+
+# --- VS Code server and extension marketplace ---
+# Not strictly part of the project, but VS Code can't install its server or
+# the container's extensions without them. Remove if you only use a terminal.
+update.code.visualstudio.com
+marketplace.visualstudio.com
+vscode.blob.core.windows.net

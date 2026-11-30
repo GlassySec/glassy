@@ -1,0 +1,60 @@
+#!/usr/bin/env bash
+# Runs once inside the container after it is created (as the dev user).
+# Verifies the toolchain and prints next steps. Does not install anything.
+
+set -uo pipefail
+cd "$(dirname "${BASH_SOURCE[0]}")/.." || exit 1
+
+fail=0
+check() {
+    local label="$1"; shift
+    local out
+    if out=$("$@" 2>&1); then
+        printf '  ok   %-8s %s\n' "$label" "$(echo "$out" | head -1)"
+    else
+        printf '  FAIL %-8s %s\n' "$label" "$(echo "$out" | head -1)"
+        fail=1
+    fi
+}
+
+echo "blackbox dev container: checking toolchain"
+check cargo  cargo --version
+check rustc  rustc --version
+check node   node --version
+check pnpm   bash -c 'cd web && pnpm --version'
+check claude claude --version
+
+if [ "${BLACKBOX_IN_CONTAINER:-}" != "1" ]; then
+    echo "  FAIL BLACKBOX_IN_CONTAINER is not set to 1"
+    fail=1
+fi
+
+store=$(cd web && pnpm store path 2>/dev/null || true)
+case "$store" in
+    /cache/pnpm-store*) ;;
+    *) echo "  WARN pnpm store is '$store', expected /cache/pnpm-store (see docs/dev-environment.md)" ;;
+esac
+
+if [ -e /host-claude/projects/.blackbox-placeholder ]; then
+    echo "  WARN /host-claude/projects is an EMPTY placeholder (host transcripts folder not found)."
+    echo "       Set BLACKBOX_HOST_CLAUDE_PROJECTS on the host and rebuild. See docs/dev-environment.md."
+elif touch /host-claude/projects/.write-test 2>/dev/null; then
+    rm -f /host-claude/projects/.write-test
+    echo "  FAIL /host-claude/projects is WRITABLE; it must be mounted read-only"
+    fail=1
+else
+    echo "  ok   host transcripts mounted read-only at /host-claude/projects"
+fi
+
+if [ "$fail" -ne 0 ]; then
+    echo "blackbox dev container: NOT ready (see failures above)"
+    exit 1
+fi
+
+cat <<'EOF'
+blackbox dev container: ready.
+Next steps:
+  cd web && pnpm install        # first time only: creates web/pnpm-lock.yaml
+  cargo test --workspace        # Rust checks
+  pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test
+EOF

@@ -1,0 +1,24 @@
+# pnpm settings for the web app (single package; no `packages:` list needed).
+# See DECISIONS.md for the reasoning behind each setting.
+
+# Don't resolve package versions published less than 3 days ago (minutes).
+# New releases are the most likely to be malicious or broken.
+minimumReleaseAge: 4320
+minimumReleaseAgeStrict: true
+
+# Fail the install if a package's provenance/trust evidence gets weaker than
+# in an earlier version (e.g. a release suddenly published without provenance).
+trustPolicy: no-downgrade
+
+# Only direct dependencies may come from git or tarball URLs.
+blockExoticSubdeps: true
+
+# Dependency lifecycle (build) scripts are blocked. An unreviewed build script
+# fails the install instead of running. Allowlist a package (`true`) only if
+# it genuinely needs its script, and record why in DECISIONS.md.
+strictDepBuilds: true
+allowBuilds:
+  # Both ship their native binaries through optionalDependencies; their
+  # postinstall scripts only re-check or re-fetch them, so they stay blocked.
+  esbuild: false
+  "@tailwindcss/oxide": false

@@ -1,0 +1,37 @@
+# Dependency updates. The cooldown matches pnpm's minimumReleaseAge (3 days):
+# brand-new releases are the most likely to be compromised or broken.
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 10
+    groups:
+      cargo-minor-patch:
+        update-types: [minor, patch]
+
+  # The npm ecosystem also handles pnpm (pnpm-lock.yaml).
+  - package-ecosystem: npm
+    directory: /web
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    open-pull-requests-limit: 10
+    groups:
+      web-minor-patch:
+        update-types: [minor, patch]
+
+  # Keeps the SHA-pinned actions (and their version comments) up to date.
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3
+    groups:
+      actions:
+        patterns: ["*"]

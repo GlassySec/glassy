@@ -1,0 +1,35 @@
+// blackbox development container. See docs/dev-environment.md.
+// Development only: the shipped binary never depends on anything here.
+{
+  "name": "blackbox",
+  "dockerComposeFile": ["compose.yaml"],
+  "service": "dev",
+  "workspaceFolder": "/workspaces/blackbox",
+  "remoteUser": "dev",
+  "overrideCommand": false,
+  "shutdownAction": "stopCompose",
+
+  // Host folder with Claude Code transcripts, mounted READ-ONLY at
+  // /host-claude/projects. Override by setting BLACKBOX_HOST_CLAUDE_PROJECTS
+  // in your WSL shell before opening the folder. If the folder doesn't exist,
+  // an empty placeholder is mounted and a warning is printed.
+  "initializeCommand": "bash \"${localWorkspaceFolder}/.devcontainer/host-init.sh\" \"${localEnv:BLACKBOX_HOST_CLAUDE_PROJECTS}\"",
+
+  "postCreateCommand": "bash .devcontainer/post-create.sh",
+
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "rust-lang.rust-analyzer",
+        "dbaeumer.vscode-eslint",
+        "esbenp.prettier-vscode",
+        "bradlc.vscode-tailwindcss"
+      ],
+      "settings": {
+        "terminal.integrated.defaultProfile.linux": "bash",
+        "rust-analyzer.check.command": "clippy",
+        "eslint.workingDirectories": ["web"]
+      }
+    }
+  }
+}
