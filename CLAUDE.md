@@ -2,6 +2,12 @@
 
 blackbox is a local-first flight recorder and session replay for AI coding agents. It's a Rust workspace (`crates/`) that serves an embedded React UI (`web/`).
 
+## Read these first, in order
+
+1. **`docs/plan.md`**: the approved v0.1 plan, with all revisions folded in, and the milestone list.
+2. **`docs/status.md`**: what's done, what's next, transcript-format findings, gotchas, and open questions. Update it at the end of every milestone.
+3. **`DECISIONS.md`**: every decision made so far. Append to it; don't rewrite history.
+
 ## Hard rules
 
 1. **Toolchain commands run only inside the dev container.**
