@@ -1,0 +1,104 @@
+//! Source adapters. Each adapter turns an agent's native records into
+//! [`Observation`]s in the unified event model.
+//!
+//! v0.1 ships `claude_code_transcripts` and `hook` (milestones 2 and 8).
+//! `codex` and `cursor` are documented stubs: implementing one means
+//! implementing [`SourceAdapter`] and registering it in [`all_adapters`].
+#![forbid(unsafe_code)]
+
+pub mod adapters;
+
+use std::path::PathBuf;
+
+use blackbox_core::{Agent, Event, Session, Source};
+
+#[derive(Debug, thiserror::Error)]
+pub enum IngestError {
+    #[error("io error on {path}: {source}")]
+    Io {
+        path: PathBuf,
+        #[source]
+        source: std::io::Error,
+    },
+    #[error("{adapter} is not implemented yet")]
+    NotImplemented { adapter: &'static str },
+    #[error("sink rejected observation: {0}")]
+    Sink(String),
+}
+
+/// The exact bytes of one source record, kept so replay and `verify` survive
+/// the source file being deleted.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawRecord {
+    pub bytes: Vec<u8>,
+    /// Display origin: a file path, `"hook"`, …
+    pub origin: String,
+    /// 1-based line number for line-oriented sources.
+    pub line: Option<u64>,
+}
+
+/// One source record and everything derived from it. A single transcript line
+/// can yield several events (e.g. an assistant message with text + tool use).
+#[derive(Debug, Clone)]
+pub struct Observation {
+    pub source: Source,
+    pub raw: RawRecord,
+    /// Session metadata learned from this record (merged by the store).
+    pub session: Option<Session>,
+    pub events: Vec<Event>,
+}
+
+/// Receives observations from an adapter. The store implements this.
+pub trait ObservationSink {
+    fn accept(&mut self, obs: Observation) -> Result<(), IngestError>;
+}
+
+/// Counters reported after a poll.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PollStats {
+    pub files_scanned: u64,
+    pub records_read: u64,
+    pub events_emitted: u64,
+    /// Lines that weren't valid JSON (logged and skipped).
+    pub malformed: u64,
+    /// Valid records of a type the adapter doesn't understand (skipped).
+    pub unknown: u64,
+    pub bytes_read: u64,
+}
+
+impl PollStats {
+    pub fn add(&mut self, o: PollStats) {
+        self.files_scanned += o.files_scanned;
+        self.records_read += o.records_read;
+        self.events_emitted += o.events_emitted;
+        self.malformed += o.malformed;
+        self.unknown += o.unknown;
+        self.bytes_read += o.bytes_read;
+    }
+}
+
+/// A source of agent activity.
+///
+/// Contract:
+/// - Never panic on bad input. Malformed or unknown records are counted in
+///   [`PollStats`] and logged with `tracing::warn!`, then skipped.
+/// - Be incremental: `poll` must only read data not yet consumed (adapters
+///   persist cursors through the sink/store).
+/// - Derive [`blackbox_core::DedupeKey`]s from cross-source ids where they
+///   exist so the same action from two sources merges into one event.
+pub trait SourceAdapter {
+    /// Stable adapter name, e.g. `"claude_code_transcripts"`.
+    fn name(&self) -> &'static str;
+    fn agent(&self) -> Agent;
+    /// Locations this adapter would read on this machine (for `doctor` and
+    /// first-run messaging). Empty if the agent isn't installed.
+    fn discover(&self) -> Vec<PathBuf>;
+}
+
+/// Every adapter compiled into this build.
+pub fn all_adapters() -> Vec<Box<dyn SourceAdapter>> {
+    vec![
+        Box::new(adapters::codex::CodexAdapter),
+        Box::new(adapters::cursor::CursorAdapter),
+    ]
+}

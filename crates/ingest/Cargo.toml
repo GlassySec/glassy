@@ -1,0 +1,17 @@
+[package]
+name = "blackbox-ingest"
+description = "Source adapters (Claude Code transcripts, hooks; Codex/Cursor stubs) for blackbox."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+blackbox-core.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+
+[lints]
+workspace = true

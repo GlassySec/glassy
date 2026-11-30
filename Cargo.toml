@@ -1,0 +1,48 @@
+[workspace]
+resolver = "3"
+members = ["crates/core", "crates/ingest", "crates/store", "crates/server", "crates/cli"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.85"
+license = "Apache-2.0"
+repository = "https://github.com/OWNER/blackbox"
+publish = false
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unwrap_used = "warn"
+
+# Every dependency is listed here with the reason it earns its place.
+[workspace.dependencies]
+blackbox-core = { path = "crates/core" }
+
+serde = { version = "1.0.229", features = ["derive"] }             # (de)serialization of every model type
+serde_json = "1.0.154"                                             # transcripts, API, canonical JSON input
+sha2 = "0.11.2"                                                    # event ids, blob addresses, hash chain
+hex = "0.4.3"                                                      # hex digests
+thiserror = "2.0.21"                                               # library error types
+anyhow = "1.0.105"                                                 # CLI error handling only
+rusqlite = { version = "0.43.0", features = ["bundled"] }          # storage; bundled = FTS5 + no system SQLite needed
+directories = "6.0.0"                                              # platform data dir
+clap = { version = "4.6.10", features = ["derive"] }               # CLI
+tracing = "0.1.44"                                                 # warnings for skipped/unknown records
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+
+# dev
+tempfile = "3.27.0"
+insta = { version = "1.49.0", features = ["json"] }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = true
+
+[profile.dev.package."*"]
+opt-level = 2   # keep SQLite/zstd fast in debug test runs

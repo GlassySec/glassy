@@ -12,3 +12,11 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
 8. **Shell parsing with brush-parser** (pure Rust, no C toolchain) plus a PowerShell tokenizer, with regex fallback when parsing fails.
 9. **Product name is a single constant** plus Cargo/npm metadata; `blackbox` is likely taken on crates.io/npm — pick the published name before release.
 10. **Exit codes are best-effort.** Claude Code transcripts have no exit-code field; it is parsed from the "Exit code N" prefix of tool_result text and labeled as such.
+11. **Hand-rolled migrator on `PRAGMA user_version`** instead of refinery/sqlx. About 30 lines, forward-only, one transaction per migration, and it refuses databases newer than the build.
+12. **SQLite `STRICT` tables and integer-ms timestamps.** Type errors surface early, and sorting and range filters stay cheap.
+13. **Tool invocations are two events** (call + `tool_result`, linked by `parent_id`), matching the audit-trail draft's tool_call/tool_response. The UI joins them into one card.
+14. **Event ids are 128-bit truncated SHA-256 of the dedupe key.** They are deterministic, so re-import and multi-source arrival are idempotent.
+15. **Windows data-dir ACL is set with the built-in `icacls`, using the SID from `whoami /user`.** That keeps `forbid(unsafe_code)` and avoids pulling in a Win32 bindings crate. Inheritance is removed, and the current user gets full control, inherited by children.
+16. **The ledger has UPDATE/DELETE-blocking triggers.** This guards against accidental mutation only. It is not a security boundary; `verify` is the real check.
+17. **Lint bans `dangerouslySetInnerHTML` and `innerHTML` assignment** across the web app, since the UI renders hostile content.
+18. **Web uses one `tsconfig.json` with `tsc --noEmit`** rather than project references. It's simpler, and Vite does the actual build.

@@ -1,0 +1,12 @@
+//! Core of blackbox: the unified event model, deduplication keys, and (in later
+//! milestones) risk rules, redaction and the tamper-evident hash chain.
+//!
+//! This crate is pure logic: no I/O, no clock reads in hot paths, no network.
+#![forbid(unsafe_code)]
+
+pub mod ids;
+pub mod model;
+pub mod product;
+
+pub use ids::{DedupeKey, EventId, Phase};
+pub use model::*;

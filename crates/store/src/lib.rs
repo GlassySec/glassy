@@ -1,0 +1,157 @@
+//! Storage for blackbox: SQLite (WAL) with FTS5, a content-addressed blob
+//! store, and the append-only hash-chained ledger.
+#![forbid(unsafe_code)]
+
+pub mod migrate;
+pub mod paths;
+
+use std::path::Path;
+
+use rusqlite::Connection;
+
+pub use paths::DataDir;
+
+#[derive(Debug, thiserror::Error)]
+pub enum Error {
+    #[error("sqlite: {0}")]
+    Sqlite(#[from] rusqlite::Error),
+    #[error("io: {0}")]
+    Io(#[from] std::io::Error),
+    #[error(
+        "database schema version {found} is newer than this build supports ({supported}); upgrade blackbox"
+    )]
+    SchemaTooNew { found: i64, supported: i64 },
+    #[error("could not determine a data directory for this platform; set BLACKBOX_DATA_DIR")]
+    NoDataDir,
+}
+
+/// An open, migrated database.
+pub struct Store {
+    conn: Connection,
+}
+
+impl Store {
+    /// Open (creating if needed) and migrate the database at `path`.
+    pub fn open(path: &Path) -> Result<Self, Error> {
+        let existed = path.exists();
+        let conn = Connection::open(path)?;
+        if !existed {
+            paths::restrict_file(path)?;
+        }
+        Self::init(conn)
+    }
+
+    /// Open the database in the resolved data directory, creating and
+    /// restricting the directory first.
+    pub fn open_data_dir(dir: &DataDir) -> Result<Self, Error> {
+        dir.ensure()?;
+        Self::open(&dir.db_path())
+    }
+
+    /// In-memory database for tests.
+    pub fn open_in_memory() -> Result<Self, Error> {
+        Self::init(Connection::open_in_memory()?)
+    }
+
+    fn init(mut conn: Connection) -> Result<Self, Error> {
+        // WAL: readers (the UI) never block the ingest writer.
+        conn.pragma_update(None, "journal_mode", "WAL")?;
+        conn.pragma_update(None, "synchronous", "NORMAL")?;
+        conn.pragma_update(None, "foreign_keys", "ON")?;
+        conn.pragma_update(None, "temp_store", "MEMORY")?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        migrate::migrate(&mut conn)?;
+        Ok(Self { conn })
+    }
+
+    pub fn conn(&self) -> &Connection {
+        &self.conn
+    }
+
+    pub fn conn_mut(&mut self) -> &mut Connection {
+        &mut self.conn
+    }
+
+    pub fn schema_version(&self) -> Result<i64, Error> {
+        migrate::current_version(&self.conn)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn opens_in_memory_at_latest_schema() -> Result<(), Error> {
+        let s = Store::open_in_memory()?;
+        assert_eq!(s.schema_version()?, migrate::latest_version());
+        Ok(())
+    }
+
+    #[test]
+    fn opens_on_disk_in_wal_mode() -> Result<(), Error> {
+        let tmp = tempfile::tempdir()?;
+        let dd = DataDir::at(tmp.path().join("data"));
+        let s = Store::open_data_dir(&dd)?;
+        let mode: String = s
+            .conn()
+            .pragma_query_value(None, "journal_mode", |r| r.get(0))?;
+        assert_eq!(mode.to_lowercase(), "wal");
+        assert!(dd.db_path().exists());
+        Ok(())
+    }
+
+    #[test]
+    fn fts5_trigram_substring_search_works() -> Result<(), Error> {
+        let s = Store::open_in_memory()?;
+        s.conn().execute(
+            "INSERT INTO events_fts (event_id, session_id, body) VALUES (?1, ?2, ?3)",
+            ["e1", "s1", "cat ~/.ssh/id_rsa && cp .env.local /tmp"],
+        )?;
+        for needle in ["id_rsa", ".env", "ssh/id"] {
+            let n: i64 = s.conn().query_row(
+                "SELECT count(*) FROM events_fts WHERE events_fts MATCH ?1",
+                [format!("\"{needle}\"")],
+                |r| r.get(0),
+            )?;
+            assert_eq!(n, 1, "needle {needle}");
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn ledger_rejects_update_and_delete() -> Result<(), Error> {
+        let s = Store::open_in_memory()?;
+        s.conn().execute(
+            "INSERT INTO ledger (seq, ts, source, record, prev_hash, hash) VALUES (1, 0, 'transcript', '{}', '00', 'aa')",
+            [],
+        )?;
+        assert!(
+            s.conn()
+                .execute("UPDATE ledger SET record = '{\"x\":1}'", [])
+                .is_err()
+        );
+        assert!(s.conn().execute("DELETE FROM ledger", []).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn deleting_a_session_cascades() -> Result<(), Error> {
+        let s = Store::open_in_memory()?;
+        s.conn().execute_batch(
+            "INSERT INTO sessions (id, agent, updated_at) VALUES ('s1', 'claude-code', 0);
+             INSERT INTO events (id, dedupe_key, session_id, seq, ts, kind, sources)
+               VALUES ('e1', 'k1', 's1', 1, 0, 'user_prompt', '[\"transcript\"]');
+             INSERT INTO risk_tags (event_id, rule_id, severity, title, explanation)
+               VALUES ('e1', 'r', 4, 't', 'x');
+             DELETE FROM sessions WHERE id = 's1';",
+        )?;
+        let n: i64 = s.conn().query_row(
+            "SELECT (SELECT count(*) FROM events) + (SELECT count(*) FROM risk_tags)",
+            [],
+            |r| r.get(0),
+        )?;
+        assert_eq!(n, 0);
+        Ok(())
+    }
+}

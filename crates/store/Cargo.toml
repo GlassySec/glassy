@@ -1,0 +1,22 @@
+[package]
+name = "blackbox-store"
+description = "SQLite storage, full-text search, blob store and hash-chained ledger for blackbox."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+blackbox-core.workspace = true
+rusqlite.workspace = true
+directories.workspace = true
+thiserror.workspace = true
+tracing.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
