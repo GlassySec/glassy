@@ -176,3 +176,82 @@ fn search_output_never_carries_terminal_escapes() -> R {
     assert!(String::from_utf8(out.stdout)?.contains("EVILMARK"));
     Ok(())
 }
+
+#[test]
+fn export_formats_redaction_and_errors() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    assert!(
+        blackbox(&data)
+            .arg("import")
+            .arg("--path")
+            .arg(fixtures())
+            .output()?
+            .status
+            .success()
+    );
+
+    let md = blackbox(&data)
+        .args(["export", "sess-normal", "--format", "md"])
+        .output()?;
+    assert!(md.status.success());
+    let text = String::from_utf8(md.stdout)?;
+    assert!(text.starts_with("# `Fix the failing build`"), "{text}");
+    assert!(text.contains("Exit code 101 (best-effort)"), "{text}");
+
+    // Raw records only for JSON, and only into an owner-only file.
+    let refused = blackbox(&data)
+        .args(["export", "sess-normal", "--format", "html", "--no-redact"])
+        .output()?;
+    assert_eq!(refused.status.code(), Some(2));
+    let out = tmp.path().join("raw.json");
+    let raw = blackbox(&data)
+        .args([
+            "export",
+            "sess-normal",
+            "--format",
+            "json",
+            "--no-redact",
+            "-o",
+        ])
+        .arg(&out)
+        .output()?;
+    assert!(
+        raw.status.success(),
+        "{}",
+        String::from_utf8_lossy(&raw.stderr)
+    );
+    assert!(String::from_utf8(raw.stderr)?.contains("NOT redacted"));
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&out)?)?;
+    assert_eq!(v["redacted"], false);
+    assert!(
+        v["events"][0]["raw_record"]
+            .as_str()
+            .is_some_and(|r| r.contains("\"promptId\""))
+    );
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&out)?.permissions().mode() & 0o777, 0o600);
+    }
+
+    let missing = blackbox(&data)
+        .args(["export", "nope", "--format", "json"])
+        .output()?;
+    assert_eq!(missing.status.code(), Some(1));
+    assert!(String::from_utf8(missing.stderr)?.contains("no session \"nope\""));
+
+    // HTML goes to blackbox-<id>.html in the current directory (if this
+    // build includes the export bundle).
+    let html = blackbox(&data)
+        .current_dir(tmp.path())
+        .args(["export", "sess-normal"])
+        .output()?;
+    if html.status.success() {
+        let file = std::fs::read_to_string(tmp.path().join("blackbox-sess-normal.html"))?;
+        assert!(file.contains("default-src 'none'"));
+    } else {
+        assert!(String::from_utf8(html.stderr)?.contains("pnpm -C web build"));
+    }
+    Ok(())
+}

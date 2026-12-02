@@ -1,13 +1,13 @@
 # Status and handoff
 
-_Last updated: 2026-12-03, after M7a (next: M7b, export)._
+_Last updated: 2026-12-03, after M7 (next: M8)._
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 ## Resume here (state at end of 2026-12-02)
 
 **Where things are:**
-- M1–M6 and M7a are done, committed and pushed to `main`.
-- **M7a is done** (search, risk feed, files view, live updates, palette). **Next is M7b**: export (HTML, Markdown, JSON) and Playwright in CI (see "Next: M7b" below).
+- M1–M7 are done, committed and pushed to `main`.
+- **Next is M8**: Claude Code hook, cross-source merge, `setup claude-code`, `doctor` (see "Next: M8" below). Playwright runs in the CI `e2e` job (not verifiable in the container).
 - The working tree is clean.
 - Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
 
@@ -19,7 +19,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 5. Optional: allowlist `static.rust-lang.org`, so agents can compile-check Windows-only code locally.
 
 **Decisions still open (defaults in brackets):**
-- **Playwright browser tests (M7):** [run in CI only] or allowlist their download hosts.
+- **Playwright:** decided, CI only (DECISIONS #74). Allowlisting the Playwright download hosts would let agents run it locally too.
 - **Published crate/npm name** before M9 packaging (`blackbox` is probably taken).
 - **VS Code marketplace/server hosts on the firewall allowlist:** [keep].
 - **OWASP ids** on risk rules: shipped "unverified". Verify before release.
@@ -36,7 +36,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 - **Data in the container** (`~/.local/share/blackbox`) is lost on rebuild.
 
 **Remaining milestones:**
-- **M7:** search, live updates, risk feed, files view, export, command palette, Playwright.
+
 - **M8:** Claude Code hook (spool), cross-source merge, `setup claude-code`, `doctor`.
 - **M9:** `demo`, packaged installers via cargo-dist (so anyone on any OS can install without Rust or pnpm), LICENSE/SECURITY/CONTRIBUTING, performance pass, fuzzing.
 
@@ -62,7 +62,8 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `ee3e791` | **M6**: risk engine, rules file, redaction (DECISIONS #60–64) |
 | `04a3530` | GitHub CLI in the dev container, logged out by default (DECISIONS #65) |
 | `16c853d` | Status: resume-here handoff |
-| M7a commit | **M7a**: search (API, CLI, UI), risk feed, files view, live updates (SSE), command palette, deep links (DECISIONS #66–70) |
+| `456a4d0` | **M7a**: search (API, CLI, UI), risk feed, files view, live updates (SSE), command palette, deep links (DECISIONS #66–70) |
+| M7b commit | **M7b**: export (HTML/MD/JSON), Playwright e2e in CI (DECISIONS #71–74) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
@@ -193,19 +194,35 @@ First push to `github.com/momo774/blackbox` on 2026-12-02, after a clean `--hist
   - UI: search highlights inert, risk feed filter, files history, palette, deep link, live refetch.
 - A smoke test against a local transcript directory (throwaway DB, exit codes only) passed: four searches, no escape bytes, `verify` OK.
 
-## Next: M7b, export and browser tests (rest of M7)
+### M7b results (2026-12-03)
 
-Done in M7a: search, live UI, risk feed, files view, command palette (see above). Remaining from the plan:
+- **Export (`blackbox_server::export`):** JSON (the API shapes), Markdown (all transcript text in unbreakable code), and HTML. The HTML is a second Vite build (`vite.export.config.ts` → `dist/export/export.{js,css}`), inlined under a CSP of `default-src 'none'` plus a SHA-256 hash for the script and style, with an escaped inert JSON data block.
+  - **CLI:** `blackbox export <session> [--format] [-o] [--no-redact]` (JSON-only raw records, owner-only file).
+  - **API:** `/sessions/{id}/export?format=` (always redacted, attachment).
+  - **UI:** HTML/Markdown/JSON download links in the session header.
+- **Tests:**
+  - unit tests (base64 vectors, script-safe JSON, unbreakable Markdown code);
+  - API export (hash equals what a browser computes, no `src`/`href` attributes, inert data, round trip, 400/404/503);
+  - CLI (formats, `--no-redact` rules and 0600, errors, default HTML path);
+  - UI (download links, the export view rendered inertly).
+- **Playwright (CI `e2e` job, Chromium):** sign-in and token removal, Host refusal, replay and `j`, search highlight to deep link, live update, and the **HTML export opened from `file://` with no console or CSP errors and no network requests**. The global setup was verified locally against the real binary; the browser part runs only in CI.
+- Smoke test against a local transcript directory (throwaway DB, exit codes only): all three formats exported, and the HTML carries the strict CSP.
 
-- **Export:** `blackbox export <session> --format html|md|json [-o file] [--no-redact]`, plus an export action in the UI.
-  - **HTML:** a self-contained second Vite entry, with the session data embedded as escaped JSON and a strict CSP meta tag. It must open offline from a file, with no network.
-  - **Markdown and JSON:** generated in Rust from the same views the API serves.
-  - **Redaction:** everything is redacted by default, since previews already are. `--no-redact` reads raw blobs, and only from the CLI.
-- **Playwright:** open the app, see sessions, open a session, search, export. It needs browser downloads, so the default is to **run it in CI only**; ask the user before adding firewall hosts.
+## Next: M8, Claude Code hook, cross-source merge, `setup`, `doctor`
 
-Notes for M7b:
-- The HTML export must not load anything remote (CSP `default-src 'none'`, with inline script and style only via the embedded bundle). Test it with XSS payloads like the replay tests do.
-- Escape the embedded JSON for `<script>` context: `<` becomes `\u003c`, and also escape U+2028/U+2029.
+From the plan:
+- **`blackbox hook`:**
+  - reads stdin with a ~1.5 s hard deadline, does no DB or network work, and always exits 0, even on panic;
+  - appends one JSON line to `spool/<session_id>.jsonl` with a single `write` on an append handle, under an advisory lock bounded by the deadline (the line is written even if the lock times out).
+  - Hook stdin fields are in "Other findings" below.
+- **Spool reader:** a second `SourceAdapter` (tolerating partial trailing lines; reuse `jsonl`). It maps hook events to the same dedupe keys (`tool_use_id`, `prompt_id`), so hook and transcript observations **merge**: fill empty fields and accumulate `sources` (today a dedupe conflict keeps the first copy; see `insert_event`).
+- **`setup claude-code`:** installs the hook only, never touches OTEL. It merges into `~/.claude/settings.json` with a backup, is idempotent, supports `--dry-run`, and uses `"async": true`.
+- **`doctor`:** the hook config, that the hook's binary path exists and is executable, data-dir permissions, and the time since the last ingest per source.
+
+Notes for M8:
+- The plan names fs4 or fd-lock for the advisory lock. Justify it (or use `File::lock`, stable since Rust 1.89? That's above our 1.85 MSRV, so check).
+- The hook must stay fast and must never block the agent. Test the deadline with a stdin that never closes.
+- `setup` edits a user file outside the repo: a backup, `--dry-run`, and a clear diff are mandatory.
 
 ## Claude Code transcript format (learned from real files; not written down elsewhere)
 

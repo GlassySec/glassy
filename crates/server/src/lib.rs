@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 mod assets;
+pub mod export;
 
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
@@ -90,6 +91,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/sessions", get(sessions))
         .route("/api/v1/sessions/{id}", get(session))
         .route("/api/v1/sessions/{id}/events", get(events))
+        .route("/api/v1/sessions/{id}/export", get(export_session))
         .route("/api/v1/search", get(search))
         .route("/api/v1/risks", get(risks))
         .route("/api/v1/risks/summary", get(risk_summary))
@@ -554,4 +556,82 @@ async fn stream(State(state): State<AppState>) -> Response {
         HeaderValue::from_static("no"),
     );
     resp
+}
+
+#[derive(Deserialize)]
+struct ExportParams {
+    format: Option<String>,
+}
+
+/// Download a redacted export (`format=html|md|json`).
+async fn export_session(
+    State(state): State<AppState>,
+    UrlPath(id): UrlPath<String>,
+    Query(p): Query<ExportParams>,
+) -> Response {
+    let Some(format) = export::Format::parse(p.format.as_deref().unwrap_or("html")) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            axum::Json(json!({ "error": "format must be html, md or json" })),
+        )
+            .into_response();
+    };
+    let path = state.0.db_path.clone();
+    let id2 = id.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let store = Store::open_read_only(&path).map_err(export::ExportError::from)?;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+            .unwrap_or(0);
+        let data = export::load(&store, &id2, false, now)?;
+        export::render(&data, format)
+    })
+    .await;
+    match result {
+        Ok(Ok(body)) => {
+            let safe_id: String = id
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            let disposition = format!(
+                "attachment; filename=\"blackbox-{safe_id}.{}\"",
+                format.extension()
+            );
+            let mut resp = (
+                StatusCode::OK,
+                [(header::CONTENT_TYPE, format.content_type())],
+                body,
+            )
+                .into_response();
+            if let Ok(v) = HeaderValue::from_str(&disposition) {
+                resp.headers_mut().insert(header::CONTENT_DISPOSITION, v);
+            }
+            resp
+        }
+        Ok(Err(export::ExportError::NotFound(_))) => api_not_found().await,
+        Ok(Err(e @ export::ExportError::NoBundle)) => (
+            StatusCode::SERVICE_UNAVAILABLE,
+            axum::Json(json!({ "error": e.to_string() })),
+        )
+            .into_response(),
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "export failed");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                axum::Json(json!({ "error": "export failed" })),
+            )
+                .into_response()
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "export task failed");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
 }

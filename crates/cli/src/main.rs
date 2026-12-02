@@ -60,10 +60,11 @@ enum Command {
         session_id: String,
         #[arg(long, value_enum, default_value_t = ExportFormat::Html)]
         format: ExportFormat,
-        /// Output file (default: stdout for md/json, <session>.html for html).
+        /// Output file (default: blackbox-<session>.html for html; stdout for md and json).
         #[arg(long, short)]
         output: Option<PathBuf>,
-        /// Do not redact secrets. Only for exports that never leave this machine.
+        /// JSON only: also include each event's raw, unredacted source record.
+        /// The file may contain secrets; it is created owner-only.
         #[arg(long)]
         no_redact: bool,
     },
@@ -143,7 +144,12 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Import { path } => return import_cmd(path),
         Command::Verify => return verify_cmd(),
         Command::Search { query, limit } => return search_cmd(&query, limit),
-        Command::Export { .. } => 7,
+        Command::Export {
+            session_id,
+            format,
+            output,
+            no_redact,
+        } => return export_cmd(&session_id, format, output, no_redact),
         Command::Setup { .. } | Command::Doctor => 8,
         Command::Purge { .. } | Command::Demo { .. } => 9,
         Command::Hook => return Ok(ExitCode::SUCCESS),
@@ -371,6 +377,107 @@ fn search_cmd(query: &str, limit: i64) -> anyhow::Result<ExitCode> {
             println!("\n{n} results shown; more exist (use --limit or narrow the query).")
         }
         n => println!("\n{n} result{}.", if n == 1 { "" } else { "s" }),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn export_cmd(
+    session_id: &str,
+    format: ExportFormat,
+    output: Option<PathBuf>,
+    no_redact: bool,
+) -> anyhow::Result<ExitCode> {
+    use blackbox_server::export;
+    let fmt = match format {
+        ExportFormat::Html => export::Format::Html,
+        ExportFormat::Md => export::Format::Markdown,
+        ExportFormat::Json => export::Format::Json,
+    };
+    if no_redact && fmt != export::Format::Json {
+        eprintln!(
+            "{}: --no-redact is only available with --format json",
+            product::NAME
+        );
+        return Ok(ExitCode::from(2));
+    }
+    let dir = DataDir::resolve()?;
+    if !dir.db_path().exists() {
+        println!(
+            "Nothing recorded yet. Run `{}` or `{} import` first.",
+            product::NAME,
+            product::NAME
+        );
+        return Ok(ExitCode::from(1));
+    }
+    let store = Store::open_read_only(&dir.db_path()).context("opening the database")?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    let data = match export::load(&store, session_id, no_redact, now) {
+        Ok(d) => d,
+        Err(export::ExportError::NotFound(_)) => {
+            eprintln!(
+                "{}: no session {session_id:?}. Session ids are shown in the UI and by `{} search`.",
+                product::NAME,
+                product::NAME
+            );
+            return Ok(ExitCode::from(1));
+        }
+        Err(e) => return Err(e.into()),
+    };
+    let body = export::render(&data, fmt)?;
+    let output = output.or_else(|| {
+        (fmt == export::Format::Html).then(|| {
+            let safe: String = session_id
+                .chars()
+                .map(|c| {
+                    if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                        c
+                    } else {
+                        '_'
+                    }
+                })
+                .collect();
+            PathBuf::from(format!("blackbox-{safe}.html"))
+        })
+    });
+    match output {
+        None => {
+            use std::io::Write as _;
+            std::io::stdout().write_all(body.as_bytes())?;
+        }
+        Some(path) => {
+            if no_redact {
+                // Unredacted content: create it owner-only before writing.
+                let mut opts = std::fs::OpenOptions::new();
+                opts.write(true).create(true).truncate(true);
+                #[cfg(unix)]
+                {
+                    use std::os::unix::fs::OpenOptionsExt;
+                    opts.mode(0o600);
+                }
+                let mut f = opts
+                    .open(&path)
+                    .with_context(|| format!("creating {}", path.display()))?;
+                #[cfg(windows)]
+                blackbox_store::paths::restrict_file(&path)?;
+                use std::io::Write as _;
+                f.write_all(body.as_bytes())?;
+            } else {
+                std::fs::write(&path, body)
+                    .with_context(|| format!("writing {}", path.display()))?;
+            }
+            eprintln!(
+                "Wrote {} ({}).",
+                path.display(),
+                if no_redact {
+                    "NOT redacted: may contain secrets"
+                } else {
+                    "redacted"
+                }
+            );
+        }
     }
     Ok(ExitCode::SUCCESS)
 }

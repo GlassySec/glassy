@@ -62,3 +62,12 @@ The UI is served from the same origin. Unknown extension-less paths return `inde
 - Anything else with a colon (for example a URL) is plain text.
 
 To link to one event in the UI, use `/sessions/<session id>?event=<event id>`.
+
+## Export
+
+`GET /api/v1/sessions/{id}/export?format=html|md|json` returns the session as a download (`Content-Disposition: attachment`). Exports from the API are always redacted.
+- `json`: `{version, generator, exported_at, redacted, session, events}` (the same shapes as above).
+- `md`: Markdown in which all transcript text is inside code fences or code spans.
+- `html`: a single self-contained file with a hash-based CSP and no network access. A build without the web UI returns `503` and explains how to build it.
+
+The CLI (`blackbox export`) can also write JSON with each event's unredacted `raw_record` (`--no-redact`).

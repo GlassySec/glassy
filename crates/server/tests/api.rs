@@ -629,3 +629,155 @@ async fn next_text(body: &mut axum::body::BodyDataStream) -> Result<String, Stri
         Err(_) => Err("no SSE frame within 10 s".into()),
     }
 }
+
+#[test]
+fn exports_are_redacted_self_contained_and_inert() -> R {
+    let env = setup()?;
+    let app = app(&env)?;
+    rt()?.block_on(async {
+        let cookie = login(&app).await?;
+        let fetch = |path: &str| {
+            let req = get(path)
+                .header(header::COOKIE, cookie.clone())
+                .body(Body::empty());
+            let app = app.clone();
+            async move { send(&app, req?).await }
+        };
+
+        // JSON: the API's shapes, marked redacted, hostile text intact as data.
+        let resp = fetch("/api/v1/sessions/xss/export?format=json").await?;
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert!(
+            resp.headers()[header::CONTENT_DISPOSITION]
+                .to_str()?
+                .starts_with("attachment; filename=\"blackbox-xss.json\"")
+        );
+        let v = body_json(resp).await?;
+        assert_eq!(v["redacted"], true);
+        assert_eq!(v["events"][0]["text"], "<script>alert(1)</script>");
+        assert!(
+            v["events"][0].get("raw_record").is_none(),
+            "the API never exports raw records"
+        );
+
+        // Markdown: hostile text only ever inside code.
+        let md = body_text(fetch("/api/v1/sessions/xss/export?format=md").await?).await?;
+        assert!(
+            md.contains("```text\n<script>alert(1)</script>\n```"),
+            "{md}"
+        );
+        assert_eq!(
+            md.matches("<script").count(),
+            1,
+            "only inside that fence: {md}"
+        );
+
+        let resp = fetch("/api/v1/sessions/xss/export?format=html").await?;
+        if !blackbox_server::export::html_available() {
+            // Rust-only builds (no web/dist): a clear error, not a broken file.
+            assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
+            assert!(body_text(resp).await?.contains("pnpm -C web build"));
+            return Ok(());
+        }
+        assert_eq!(resp.status(), StatusCode::OK);
+        let html = body_text(resp).await?;
+        // Exactly one data block, one script, one style; nothing loaded from anywhere.
+        assert_eq!(
+            html.matches("<script type=\"application/json\" id=\"blackbox-data\">")
+                .count(),
+            1
+        );
+        assert_eq!(
+            html.matches("\n<script>").count(),
+            1,
+            "exactly one inline bundle"
+        );
+        assert!(!html.contains("<script src"), "no external scripts");
+        // With the inert data and the inlined code/CSS removed, no element
+        // may load anything (no src= or href= attributes at all).
+        let mut skeleton = html.clone();
+        for (open, close) in [
+            ("id=\"blackbox-data\">", "</script>"),
+            ("\n<script>", "</script>"),
+            ("<style>", "</style>"),
+        ] {
+            let i = skeleton.find(open).ok_or("section")? + open.len();
+            let j = i + skeleton[i..].find(close).ok_or("section end")?;
+            skeleton.replace_range(i..j, "");
+        }
+        assert!(
+            !skeleton.contains("src="),
+            "no external scripts or images: {skeleton}"
+        );
+        assert!(
+            !skeleton.contains("href="),
+            "no external stylesheets or links: {skeleton}"
+        );
+        // The data block can't be closed by content.
+        let start =
+            html.find("id=\"blackbox-data\">").ok_or("data block")? + "id=\"blackbox-data\">".len();
+        let end = start + html[start..].find("</script>").ok_or("end of data")?;
+        let data = &html[start..end];
+        assert!(!data.contains('<') && !data.contains('>'), "escaped data");
+        let parsed: serde_json::Value = serde_json::from_str(data)?;
+        assert_eq!(parsed["events"][0]["text"], "<script>alert(1)</script>");
+        // The CSP allows exactly the inlined script and style, by hash.
+        let csp_start = html
+            .find("Content-Security-Policy\" content=\"")
+            .ok_or("csp")?
+            + 34;
+        let csp = &html[csp_start..csp_start + html[csp_start..].find('"').ok_or("csp end")?];
+        assert!(
+            csp.starts_with("default-src 'none'; script-src 'sha256-"),
+            "{csp}"
+        );
+        assert!(
+            !csp.contains("unsafe-inline") && !csp.contains("http"),
+            "{csp}"
+        );
+        let inline = |open: &str, close: &str| -> Result<String, Box<dyn std::error::Error>> {
+            let i = html.find(open).ok_or("open")? + open.len();
+            let j = i + html[i..].rfind(close).ok_or("close")?;
+            Ok(html[i..j].to_owned())
+        };
+        let script = inline("\n<script>", "</script>\n</body>")?;
+        let style = inline("<style>", "</style>")?;
+        let hash = |s: &str| {
+            use sha2::Digest;
+            sha2::Sha256::digest(s.as_bytes())
+        };
+        for (name, body) in [("script", script), ("style", style)] {
+            let digest = hash(&body);
+            let b64 = std_b64(&digest);
+            assert!(
+                csp.contains(&format!("'sha256-{b64}'")),
+                "{name} hash not in CSP"
+            );
+        }
+
+        let bad = fetch("/api/v1/sessions/xss/export?format=pdf").await?;
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+        let missing = fetch("/api/v1/sessions/nope/export?format=json").await?;
+        assert_eq!(missing.status(), StatusCode::NOT_FOUND);
+        Ok(())
+    })
+}
+
+/// Standard base64 (test-side, independent of the server's implementation).
+fn std_b64(bytes: &[u8]) -> String {
+    const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in bytes.chunks(3) {
+        let n = c
+            .iter()
+            .enumerate()
+            .fold(0u32, |acc, (i, b)| acc | (u32::from(*b) << (16 - 8 * i)));
+        for i in 0..=c.len() {
+            out.push(T[((n >> (18 - 6 * i)) & 63) as usize] as char);
+        }
+        for _ in c.len()..3 {
+            out.push('=');
+        }
+    }
+    out
+}

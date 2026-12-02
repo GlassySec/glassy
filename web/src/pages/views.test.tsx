@@ -175,3 +175,37 @@ describe("Deep links and live updates", () => {
     await waitFor(() => expect(fetchMock.mock.calls.length).toBeGreaterThan(before));
   });
 });
+
+describe("Export", () => {
+  it("offers redacted downloads from the session header", async () => {
+    mockApi({
+      "/api/v1/sessions/s1/events": { events: sampleEvents(), total: 9, next_offset: null },
+      "/api/v1/sessions/s1": session(),
+    });
+    renderAt("/sessions/s1");
+    const links = await screen.findByLabelText("Export this session");
+    const html = within(links).getByRole("link", { name: "HTML" });
+    expect(html.getAttribute("href")).toBe("/api/v1/sessions/s1/export?format=html");
+    expect(html).toHaveAttribute("download");
+  });
+
+  it("renders the self-contained export view inertly", async () => {
+    const { ExportView } = await import("@/export/ExportView");
+    const { container } = render(
+      <ExportView
+        data={{
+          version: 1,
+          generator: "blackbox test",
+          exported_at: 1_768_471_200_000,
+          redacted: true,
+          session: session(),
+          events: sampleEvents(),
+        }}
+      />,
+    );
+    expect(screen.getByRole("heading", { name: "Fix the failing build" })).toBeInTheDocument();
+    expect(screen.getByText(/Secrets were redacted/)).toBeInTheDocument();
+    expect(within(container).getAllByRole("listitem").length).toBeGreaterThan(3);
+    expect(container.querySelector("img, script, iframe")).toBeNull();
+  });
+});

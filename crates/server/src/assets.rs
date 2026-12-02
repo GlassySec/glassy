@@ -84,6 +84,11 @@ pub async fn serve(uri: Uri) -> Response {
         .into_response()
 }
 
+/// The HTML export page bundle (`web/dist/export`), if this build has it.
+pub fn export_bundle() -> Option<(&'static [u8], &'static [u8])> {
+    Some((find("/export/export.js")?, find("/export/export.css")?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

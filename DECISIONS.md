@@ -143,3 +143,15 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
 68. **Live updates are Server-Sent Events backed by polling a change token** (max event rowid, tag count and latest session update) once a second. That covers an importer in the same process (`up`) or another one (`blackbox import`) with no cross-process signaling. The stream is behind the same cookie and Origin guards. `futures-util` (already in the tree via axum) provides the stream, and tokio gained its `time` feature. **The server runtime must enable timers.** The first version didn't; the in-process test missed it and a real-socket test now covers it.
 69. **`blackbox search` makes transcript text terminal-safe:** every control character (including ESC and BEL) becomes a space before printing. Highlighting is ANSI bold only when stdout is a TTY, and `[brackets]` otherwise. Exit codes are 0 (matches), 1 (none) and 2 (bad query), like grep.
 70. **Command palette and deep links are hand-rolled** (about 150 lines; no cmdk or dialog library). Deep links are `/sessions/:id?event=<event id>`: the replay starts on the item containing that event, even inside a subagent, and scrolls to it.
+
+## M7b: export and browser tests
+
+71. **The HTML export is one self-contained file under a hash-based CSP.**
+    - A second Vite build (library mode, IIFE) produces exactly `export.js` and `export.css`. They're embedded in the binary and inlined into each export.
+    - The CSP is `default-src 'none'`, and the inline script and style are allowed only by SHA-256 hash: no `unsafe-inline`, and nothing loadable.
+    - Session data sits in an inert `<script type="application/json">` with `<`, `>`, `&` and U+2028/2029 escaped, so content can't close the element.
+    - The bundle has no `fetch` or `EventSource`. Opened offline, it makes no requests (checked by Playwright).
+    - No `vite-plugin-singlefile` and no base64 crate: about 15 lines of base64 for the hashes.
+72. **Markdown exports put every transcript string inside code:** fenced blocks or inline code, with fences longer than any backtick run in the content. A Markdown renderer can't be made to render content as HTML or links, at the cost of losing the assistant's formatting.
+73. **`--no-redact` is JSON-only and CLI-only.** It adds each event's raw source record. The file is created owner-only (0600 on Unix, private ACL on Windows), and the CLI says "NOT redacted". The UI and API export endpoint only offer redacted exports.
+74. **Playwright e2e runs in CI only** (an `e2e` job: build the binary with the embedded UI, install Chromium, run against a real `blackbox up` on synthetic fixtures). Browser downloads aren't allowlisted in the dev container. The tests cover sign-in, the token leaving the address bar, Host refusal, replay and keyboard, search, live updates, and the HTML export opening offline with no console or CSP errors and no network requests.
