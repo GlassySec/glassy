@@ -268,16 +268,19 @@ mod tests {
             assert!(!aces.is_empty(), "no ACEs: {sddl}");
             let mut mine = false;
             for ace in &aces {
+                // SDDL abbreviates the built-in Administrator account (RID 500)
+                // to `LA`; that is still the current user (e.g. on CI runners).
+                let is_me = |sid: &str| sid == me || (sid == "LA" && me.ends_with("-500"));
                 // type;flags;rights;object;inherit-object;sid
                 let (flags, rights, sid) = (ace[1], ace[2], ace[5]);
                 assert!(!flags.contains("ID"), "inherited ACE {ace:?}: {sddl}");
-                let allowed = sid == me || ["SY", "BA", "S-1-5-18", "S-1-5-32-544"].contains(&sid);
+                let allowed = is_me(sid) || ["SY", "BA", "S-1-5-18", "S-1-5-32-544"].contains(&sid);
                 assert!(allowed, "unexpected principal {sid}: {sddl}");
                 assert!(
                     !windows_acl::BROAD_SIDS.contains(&sid),
                     "broad group {sid}: {sddl}"
                 );
-                if sid == me && ace[0] == "A" && rights == "FA" {
+                if is_me(sid) && ace[0] == "A" && rights == "FA" {
                     mine = true;
                 }
             }
