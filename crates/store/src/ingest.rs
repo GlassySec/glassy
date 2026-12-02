@@ -15,7 +15,8 @@ use blackbox_core::{Event, EventKind, Session};
 use blackbox_ingest::{Blob, FileCursor, IngestError, Observation, ObservationSink};
 use rusqlite::{Connection, OptionalExtension, params};
 
-use crate::{Error, Store, now_ms};
+use crate::{Error, Store, ledger, now_ms};
+use blackbox_core::ledger::LedgerRecord;
 
 /// Tool-call kinds counted as "actions" in the sessions list.
 const ACTION_KINDS: [EventKind; 7] = [
@@ -33,32 +34,90 @@ const ZSTD_LEVEL: i32 = 3;
 
 pub struct IngestWriter<'a> {
     conn: &'a Connection,
+    identity: Option<&'a ledger::Identity>,
     in_tx: bool,
     touched: BTreeSet<String>,
+    /// Ledger head within the open transaction (loaded on first append).
+    head: Option<(u64, String)>,
 }
 
 impl<'a> IngestWriter<'a> {
     /// Takes the store mutably so nothing else writes during a batch.
     pub fn new(store: &'a mut Store) -> Self {
+        let store: &'a Store = store;
         Self {
             conn: store.conn(),
+            identity: store.identity(),
             in_tx: false,
             touched: BTreeSet::new(),
+            head: None,
         }
+    }
+
+    /// Sign a checkpoint now if there are records no checkpoint covers yet
+    /// (end of an import). Returns whether one was written.
+    pub fn checkpoint(&mut self) -> Result<bool, Error> {
+        let Some(id) = self.identity else {
+            return Err(Error::Ledger("this store is read-only".into()));
+        };
+        self.begin()?;
+        let wrote = ledger::maybe_checkpoint(self.conn, id, now_ms(), true)?;
+        self.conn.execute_batch("COMMIT")?;
+        self.in_tx = false;
+        self.head = None;
+        Ok(wrote)
+    }
+
+    /// Chain this observation unless its raw record is already in the ledger.
+    fn chain(&mut self, obs: &Observation, raw_hash: &str) -> Result<(), Error> {
+        if ledger::is_chained(self.conn, raw_hash)? {
+            return Ok(());
+        }
+        let head = match self.head.take() {
+            Some(h) => h,
+            None => ledger::head(self.conn)?,
+        };
+        let session = obs
+            .session
+            .as_ref()
+            .map(|s| s.id.clone())
+            .or_else(|| obs.events.first().map(|e| e.session_id.clone()));
+        let record = LedgerRecord {
+            v: 0,
+            seq: 0,
+            ts: now_ms(),
+            source: obs.source.as_str().to_owned(),
+            origin: obs.raw.origin.clone(),
+            line: obs.raw.line,
+            session,
+            raw: raw_hash.to_owned(),
+            blobs: obs.blobs.iter().map(|b| b.hash.clone()).collect(),
+            events: obs
+                .events
+                .iter()
+                .map(|e| e.id.as_str().to_owned())
+                .collect(),
+        };
+        self.head = Some(ledger::append(self.conn, &head, record)?);
+        Ok(())
     }
 
     fn begin(&mut self) -> Result<(), Error> {
         if !self.in_tx {
             self.conn.execute_batch("BEGIN IMMEDIATE")?;
             self.in_tx = true;
+            self.head = None;
         }
         Ok(())
     }
 
     fn accept_inner(&mut self, obs: Observation) -> Result<(), Error> {
+        if self.identity.is_none() {
+            return Err(Error::Ledger("this store is read-only".into()));
+        }
         self.begin()?;
-        let raw = Blob::new(obs.raw.bytes);
-        put_blob(self.conn, &raw.hash, &raw.bytes)?;
+        let raw_hash = blackbox_core::ids::sha256_hex(&obs.raw.bytes);
+        put_blob(self.conn, &raw_hash, &obs.raw.bytes)?;
         for b in &obs.blobs {
             put_blob(self.conn, &b.hash, &b.bytes)?;
         }
@@ -86,6 +145,8 @@ impl<'a> IngestWriter<'a> {
                     to_i64(u.usage.cache_creation),
                 ])?;
         }
+        // Last, so the record lists exactly what was stored above.
+        self.chain(&obs, &raw_hash)?;
         Ok(())
     }
 
@@ -112,8 +173,12 @@ impl<'a> IngestWriter<'a> {
         for sid in std::mem::take(&mut self.touched) {
             refresh_session_aggregates(self.conn, &sid, now)?;
         }
+        if let Some(id) = self.identity {
+            ledger::maybe_checkpoint(self.conn, id, now, false)?;
+        }
         self.conn.execute_batch("COMMIT")?;
         self.in_tx = false;
+        self.head = None;
         Ok(())
     }
 }

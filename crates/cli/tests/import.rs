@@ -69,3 +69,48 @@ fn import_of_missing_dir_explains_and_succeeds() -> R {
     assert!(!tmp.path().join("data").exists());
     Ok(())
 }
+
+#[test]
+fn verify_passes_then_reports_tampering_at_the_record() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    let empty = blackbox(&data).arg("verify").output()?;
+    assert!(String::from_utf8(empty.stdout)?.contains("Nothing recorded yet"));
+
+    let import = blackbox(&data)
+        .arg("import")
+        .arg("--path")
+        .arg(fixtures())
+        .output()?;
+    assert!(import.status.success());
+
+    let ok = blackbox(&data).arg("verify").output()?;
+    let out = String::from_utf8(ok.stdout)?;
+    assert!(ok.status.success(), "{out}");
+    assert!(out.contains("Checked 38 ledger records"), "{out}");
+    assert!(
+        out.contains("The latest checkpoint covers records 1–38"),
+        "{out}"
+    );
+    assert!(out.contains("OK: the ledger is intact."), "{out}");
+
+    // Someone with file access edits a record behind the triggers' back.
+    {
+        let store = blackbox_store::Store::open_data_dir(&blackbox_store::DataDir::at(&data))?;
+        store.conn().execute_batch(
+            "DROP TRIGGER ledger_no_update;
+             UPDATE ledger SET record = replace(record, '\"line\":', '\"line\": ') WHERE seq = 5;",
+        )?;
+    }
+    let bad = blackbox(&data).arg("verify").output()?;
+    let out = String::from_utf8(bad.stdout)?;
+    assert_eq!(bad.status.code(), Some(1), "{out}");
+    assert!(out.contains("FAILED at record 5"), "{out}");
+
+    // A replaced signing key is reported too.
+    std::fs::write(data.join("checkpoint-signing.key"), "22".repeat(32))?;
+    let key = blackbox(&data).arg("verify").output()?;
+    assert_eq!(key.status.code(), Some(1));
+    assert!(String::from_utf8(key.stdout)?.contains("signing key was replaced"));
+    Ok(())
+}

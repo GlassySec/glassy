@@ -137,7 +137,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
     let milestone = match command {
         Command::Up { port, no_open } => return up(port, no_open),
         Command::Import { path } => return import_cmd(path),
-        Command::Verify => 5,
+        Command::Verify => return verify_cmd(),
         Command::Search { .. } | Command::Export { .. } => 7,
         Command::Setup { .. } | Command::Doctor => 8,
         Command::Purge { .. } | Command::Demo { .. } => 9,
@@ -200,6 +200,8 @@ fn import_all(store: &mut Store, adapter: &mut ClaudeCodeAdapter) -> anyhow::Res
                 );
             }
         }
+        // Sign the new ledger head so `verify` can detect later truncation.
+        writer.checkpoint()?;
     }
     if tty && !files.is_empty() {
         eprintln!();
@@ -220,6 +222,60 @@ fn import_all(store: &mut Store, adapter: &mut ClaudeCodeAdapter) -> anyhow::Res
         );
     }
     Ok(stats)
+}
+
+fn verify_cmd() -> anyhow::Result<ExitCode> {
+    let dir = DataDir::resolve()?;
+    if !dir.db_path().exists() {
+        println!(
+            "Nothing recorded yet: there is no database at {}.",
+            dir.db_path().display()
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let store = match Store::open_data_dir(&dir) {
+        Ok(s) => s,
+        Err(blackbox_store::Error::SigningKeyMismatch) => {
+            println!(
+                "FAILED: the checkpoint signing key was replaced (it doesn't match the key recorded in the database)."
+            );
+            return Ok(ExitCode::FAILURE);
+        }
+        Err(e) => return Err(e).context("opening the database"),
+    };
+    let report = store.verify()?;
+    println!(
+        "Checked {} ledger records and {} stored blobs, and {} signed checkpoints.",
+        report.records, report.blobs_checked, report.checkpoints
+    );
+    if let Some(problem) = &report.problem {
+        match problem.seq() {
+            Some(seq) => println!("FAILED at record {seq}: {problem}."),
+            None => println!("FAILED: {problem}."),
+        }
+        return Ok(ExitCode::FAILURE);
+    }
+    match &report.last_checkpoint {
+        Some(cp) => println!(
+            "The latest checkpoint covers records 1–{} (signed {} by key {}).",
+            cp.seq,
+            blackbox_core::time::format_rfc3339_utc(cp.time),
+            cp.key_id
+        ),
+        None => println!("No checkpoint has been signed yet."),
+    }
+    if report.uncovered > 0 {
+        println!(
+            "{} newer records aren't covered by a checkpoint yet; deleting them wouldn't be detected until one is signed.",
+            report.uncovered
+        );
+    }
+    println!(
+        "OK: the ledger is intact.\n\
+         Note: the signing key lives on this machine, so this detects accidental or partial \
+         tampering, not someone with full control of the machine."
+    );
+    Ok(ExitCode::SUCCESS)
 }
 
 fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {

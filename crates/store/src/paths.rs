@@ -18,6 +18,9 @@ use blackbox_core::product;
 
 use crate::Error;
 
+/// File name of the checkpoint signing key, next to the database.
+pub const SIGNING_KEY_FILE: &str = "checkpoint-signing.key";
+
 /// The blackbox data directory and the well-known files inside it.
 #[derive(Debug, Clone)]
 pub struct DataDir {
@@ -54,7 +57,7 @@ impl DataDir {
 
     /// Ed25519 checkpoint signing key (milestone 5).
     pub fn signing_key_path(&self) -> PathBuf {
-        self.root.join("checkpoint-signing.key")
+        self.root.join(SIGNING_KEY_FILE)
     }
 
     /// Hook spool: one append-only JSONL file per session (milestone 8).

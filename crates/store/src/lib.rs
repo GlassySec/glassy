@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod ingest;
+pub mod ledger;
 pub mod migrate;
 pub mod paths;
 pub mod read;
@@ -30,6 +31,14 @@ pub enum Error {
         "database schema version {found} is older than this build ({supported}); run `blackbox import` to upgrade it"
     )]
     SchemaTooOld { found: i64, supported: i64 },
+    #[error("the checkpoint signing key file is unreadable or corrupt")]
+    BadSigningKey,
+    #[error(
+        "the checkpoint signing key doesn't match the public key recorded in this database; restore the original key file"
+    )]
+    SigningKeyMismatch,
+    #[error("ledger: {0}")]
+    Ledger(String),
     #[error("could not determine a data directory for this platform; set BLACKBOX_DATA_DIR")]
     NoDataDir,
 }
@@ -37,6 +46,8 @@ pub enum Error {
 /// An open, migrated database.
 pub struct Store {
     conn: Connection,
+    /// Chain id and signing key; `None` for read-only stores.
+    identity: Option<ledger::Identity>,
 }
 
 impl Store {
@@ -47,7 +58,8 @@ impl Store {
         if !existed {
             paths::restrict_file(path)?;
         }
-        Self::init(conn)
+        let key = path.with_file_name(paths::SIGNING_KEY_FILE);
+        Self::init(conn, Some(&key))
     }
 
     /// Open the database in the resolved data directory, creating and
@@ -73,15 +85,18 @@ impl Store {
         if found < supported {
             return Err(Error::SchemaTooOld { found, supported });
         }
-        Ok(Self { conn })
+        Ok(Self {
+            conn,
+            identity: None,
+        })
     }
 
     /// In-memory database for tests.
     pub fn open_in_memory() -> Result<Self, Error> {
-        Self::init(Connection::open_in_memory()?)
+        Self::init(Connection::open_in_memory()?, None)
     }
 
-    fn init(mut conn: Connection) -> Result<Self, Error> {
+    fn init(mut conn: Connection, key_path: Option<&Path>) -> Result<Self, Error> {
         // WAL: readers (the UI) never block the ingest writer.
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
@@ -89,7 +104,8 @@ impl Store {
         conn.pragma_update(None, "temp_store", "MEMORY")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         migrate::migrate(&mut conn)?;
-        Ok(Self { conn })
+        let identity = Some(ledger::load_identity(&conn, key_path)?);
+        Ok(Self { conn, identity })
     }
 
     pub fn conn(&self) -> &Connection {
@@ -112,6 +128,15 @@ impl Store {
     /// The saved ingest cursor for a source file.
     pub fn cursor(&self, path: &str) -> Result<Option<blackbox_ingest::FileCursor>, Error> {
         ingest::get_cursor(&self.conn, path)
+    }
+
+    /// Verify the ledger, its blobs and its checkpoints.
+    pub fn verify(&self) -> Result<ledger::VerifyReport, Error> {
+        ledger::verify(&self.conn)
+    }
+
+    pub(crate) fn identity(&self) -> Option<&ledger::Identity> {
+        self.identity.as_ref()
     }
 
     pub fn session_count(&self) -> Result<i64, Error> {

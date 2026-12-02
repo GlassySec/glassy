@@ -42,6 +42,7 @@ notify = "8.2.1"                                                   # live transc
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }  # local HTTP API (127.0.0.1 only)
 tokio = { version = "1.54.1", features = ["rt", "net", "sync"] }  # runtime for axum; current-thread, in its own OS thread
 getrandom = "0.4.3"                                                # per-launch auth token (std has no stable CSPRNG); already in the tree
+ed25519-dalek = "3.0.0"                                            # signed ledger checkpoints (plan, M5)
 
 # dev
 tempfile = "3.27.0"

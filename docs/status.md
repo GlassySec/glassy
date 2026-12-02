@@ -1,23 +1,25 @@
 # Status and handoff
 
-_Last updated: 2026-12-02, at the end of M4._
+_Last updated: 2026-12-02, at the end of M5._
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 ## Done
 
-The repository uses **SHA-256 object ids** (to match the GitHub repo), and history was rewritten on 2026-12-02 to remove personal details. Ids are short SHA-256 prefixes.
+The repository uses **SHA-256 object ids** (to match the GitHub repo), and its unpushed history was rewritten on 2026-12-02 to remove personal details. Ids are short SHA-256 prefixes; they change whenever history is rewritten.
 
 | Commit | What |
 |---|---|
 | `dde9359` | Repo init: `.gitignore`, `.gitattributes` (LF everywhere, needed for stable hashes and snapshots), DECISIONS.md |
 | `f5b567d` | **M1**: workspace, event model, store schema and migrations, CLI skeleton, web scaffold, CI, deny.toml, docs/event-schema.md |
 | `2a81cee` | Dev container, pnpm conversion, SHA-pinned CI, cargo-audit, Dependabot, CLAUDE.md, docs/dev-environment.md |
-| `b7569d6` | Handoff docs for the move into the container |
-| `3e4f4cf` | pnpm lockfile + `lucide-react` release-age exemption (DECISIONS #31) |
-| `4621815` | Dev container made portable: opt-in host transcripts, Codespaces-aware firewall (DECISIONS #32) |
-| `bc93fdc` | **M2**: Claude Code transcript adapter, incremental import, watcher, `import`/`up` (DECISIONS #33–43) |
-| `040f461` | **M3**: local read API, auth and guards, embedded UI, `up` serves (DECISIONS #44–48, `docs/api.md`) |
-| M4 commit | **M4**: sessions list and session replay UI (DECISIONS #49–52) |
+| `bf9f612` | Handoff docs for the move into the container |
+| `f2ffc7a` | pnpm lockfile + `lucide-react` release-age exemption (DECISIONS #31) |
+| `9a546fb` | Dev container made portable: opt-in host transcripts, Codespaces-aware firewall (DECISIONS #32) |
+| `4605fff` | **M2**: Claude Code transcript adapter, incremental import, watcher, `import`/`up` (DECISIONS #33–43) |
+| `87dcfe2` | **M3**: local read API, auth and guards, embedded UI, `up` serves (DECISIONS #44–48, `docs/api.md`) |
+| `9c55f33` | **M4**: sessions list and session replay UI (DECISIONS #49–52) |
+| `32c9b67` | Public-repo safety: checklist, scanner, hooks (CLAUDE.md rule 6) |
+| M5 commit | **M5**: tamper-evident ledger, signed checkpoints, `blackbox verify` (DECISIONS #53–57) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
@@ -85,20 +87,37 @@ Known gaps carried forward:
 - **Dev loop:** `blackbox up --no-open --port 7777` plus `pnpm -C web dev`. Vite proxies `/api` and `/auth` (open the sign-in link on port 5173).
 - **Not verified here:** visual polish in a real browser. The container has no browser, so screenshots and Playwright come in M7. Please give it a look with `blackbox up`.
 
-## Next: M5, the tamper-evident ledger
+### M5 results (2026-12-02)
+
+- **`core`:**
+  - `jcs` (restricted RFC 8785) and `ledger`: the record format, chain hash, an incremental `ChainVerifier` with precise break reasons, and Ed25519 checkpoints;
+  - `time::format_rfc3339_utc`.
+- **`store`:**
+  - migration 0003;
+  - `ledger` (identity: chain id, private key file, recorded public key; append; checkpoint policy; `verify` over records, blobs and checkpoints);
+  - `IngestWriter` chains each new raw record in the same transaction and checkpoints on commit and at import end.
+- **`cli`:** `blackbox verify` prints what it checked and either `OK` or `FAILED at record N: <reason>` (exit 1). A swapped key is reported.
+- **Tests:**
+  - exhaustive tamper tests in core;
+  - store end-to-end tamper tests: an edited record, deleted middle and tail records (caught by a checkpoint), swapped and missing blobs, a forged checkpoint, a replaced key;
+  - a CLI verify test.
+- A smoke test against a local transcript directory (throwaway DB, pass/fail only) passed: import, then `verify` OK.
+
+## Public-repo safety (2026-12-02)
+
+`docs/PUBLIC_REPO_SAFETY.md`, `scripts/check-public-safety.sh`, and local `pre-commit`/`pre-push` hooks; see CLAUDE.md rule 6. History was rewritten (unpushed) to remove facts derived from real transcripts. **Every clone needs the hooks and `.git/info/safety-patterns` set up** (instructions in that doc).
+
+## Next: M6, the risk engine and write-time redaction
 
 From the plan:
-- `hash = sha256(JCS(record_without_hash) || prev_hash)` over **observations** (not merged events);
-- records include the raw and output blob hashes;
-- Ed25519 checkpoints every N records or 10 minutes (`{v, chain_id, seq, head_hash, count, time, key_id, sig, witnesses: []}`), with a key generated on first run with restrictive permissions;
-- `blackbox verify` reports the first broken seq;
-- proptests showing any edit, delete or reorder is detected;
-- honest docs: a local key doesn't stop someone who controls the machine.
+- **Rules:** TOML, user-extensible, mapped to OWASP Agentic Top 10 ids. Coverage: secret reads, destructive commands, remote code execution, new domains and MCP servers, package installs and publish commands, edits outside the project and to CI/agent/rc files, prompt-injection-looking results (labeled heuristic).
+- **Shell parsing:** brush-parser plus a PowerShell tokenizer, with a regex fallback.
+- **Redaction:** `core::preview::redact` becomes real (API keys, tokens, private keys, passwords in URLs, Authorization headers) before previews, and FTS later.
+- **Plumbing:** `risk_tags` rows and `risk_max` on events and sessions. The UI glow and badges already read `risk_max`, and the API needs the tags with explanations.
 
-Notes for M5:
-- **Backfill:** observations ingested before M5 aren't in the ledger. Append them from the retained raw blobs (`events.raw_blob`, plus session-only records).
-- **Write path:** append in the same transaction as `IngestWriter::accept`.
-- **Dependencies to justify:** `ed25519-dalek` (named in the plan). JCS (RFC 8785) may be hand-rolled over `serde_json::Value`: sorted keys, and ECMAScript number formatting is the tricky part.
+Notes for M6:
+- **Open question:** the OWASP ASI01–ASI10 ids aren't verified. genai.owasp.org is probably not on the firewall allowlist, so ask the user, or ship the rules with ids marked unverified.
+- **Re-tagging on upgrade:** existing events need re-tagging when rules change, so keep the tagging a pure function over stored previews and inputs, plus a re-tag pass.
 
 ## Claude Code transcript format (learned from real files; not written down elsewhere)
 

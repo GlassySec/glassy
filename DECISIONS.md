@@ -81,3 +81,19 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
 50. **No `react-router`; a ~45-line history-API router** (`lib/router.ts` + `components/Link.tsx`). The app has two routes today and a handful in M7. **No `jsdiff`:** Claude Code already records structured hunks, and diffs are rendered from those.
 51. **`react-hooks/incompatible-library` is suppressed per call for `useVirtualizer`**, with a reason. TanStack Virtual returns functions the React Compiler can't memoize, and this build doesn't use the React Compiler.
 52. **Tests fake layout in jsdom** (`src/test/setup.ts`). Scroll containers (`role=list|feed`) report a 2000px viewport through `clientHeight`, and rows are 40px through `offsetHeight`; a no-op `ResizeObserver` is installed. Virtualized lists then render deterministically. Real layout is covered by Playwright in M7.
+
+## M5: tamper-evident ledger
+
+53. **JCS (RFC 8785) is hand-rolled and restricted** (`core::jcs`). Ledger records and checkpoints contain only strings, integers up to 2^53, booleans, null, arrays and objects. Keys are sorted by UTF-16 code units, and strings use the ECMAScript escapes. Non-integer numbers are rejected instead of risking an inexact ECMAScript number serialization, which is the hard part of RFC 8785 and isn't needed.
+54. **The ledger chains each distinct raw record once**, keyed by its raw-blob hash (indexed column, migration 0003). Rescans and re-imports are idempotent. Migration 0003 clears the ingest cursors, so the next import re-reads files and chains records ingested before the ledger existed. Source files Claude Code already deleted can't be backfilled.
+55. **Checkpoint policy:**
+    - at the first commit into an empty ledger;
+    - then every 1000 records, or 10 minutes with new records;
+    - always at the end of `blackbox import`.
+
+    `verify` reports how many records the latest checkpoint doesn't cover yet, because deleting those can't be detected locally.
+56. **The signing key is a 32-byte seed** (hex) in `checkpoint-signing.key` next to the database.
+    - It is created with mode 0600 atomically on Unix; on Windows the ACL is protected before the secret is written.
+    - Its public key is recorded in `meta` on first use, and a replaced key file is refused or reported.
+    - The threat model is stated plainly in docs: a local key doesn't stop someone with full control of the machine. Checkpoints carry `witnesses[]` for future external anchoring.
+57. **`ed25519-dalek` 3 with default features.** Seeds come from `getrandom`, so its `rand_core` feature isn't needed. **No `proptest`:** the chain tests are *exhaustive* over a 25-record chain (every edit, re-hashed edit, non-canonical rewrite, deletion, and adjacent swap including renumbered ones). That's stronger than sampling and adds no dependency.

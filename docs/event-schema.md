@@ -104,6 +104,25 @@ Until the hook arrives (milestone 8), a repeated key is ignored on insert (re-im
 
 ## Tamper-evident ledger
 
-Deduplication merges into the mutable `events` table. The **ledger** is a
-separate append-only chain of the raw *observations*, so merging never breaks
-verification. See `docs/architecture.md` (milestone 5).
+Deduplication merges into the mutable `events` table. The **ledger** is a separate append-only chain of the raw *observations*, so merging never breaks verification.
+
+- **What is chained:** each distinct raw source record, once, when it's first ingested. Re-imports and rescans don't append duplicates. Records of skipped types aren't retained, so they aren't chained either.
+- **Record** (canonical JSON, RFC 8785; `crates/core/src/ledger.rs`):
+  `{v, seq, ts, source, origin, line?, session, raw, blobs[], events[]}`.
+  - `raw` is the SHA-256 of the raw record bytes.
+  - `blobs` are the SHA-256s of other content stored with it (full outputs, spilled files).
+  - `events` are the derived event ids.
+- **Chain:** `hash(n) = sha256(JCS(record(n)) || hash(n-1))`. `hash(n-1)` is lowercase hex, and `hash(0)` is 64 zeros.
+- **Checkpoints:** Ed25519 signatures over the canonical `{v, chain_id, seq, head_hash, count, time, key_id}`, stored with `sig` and a reserved, unsigned `witnesses[]`. One is signed:
+  - at the first commit into an empty ledger;
+  - every 1000 records;
+  - after 10 minutes with new records;
+  - at the end of every `blackbox import`.
+- **`blackbox verify`** walks the chain in order and stops at the first problem, reporting its record number:
+  - **records:** sequence gaps (deletions, reordering), broken links, non-canonical text, a `seq` field that disagrees with its position, hash mismatches (edits);
+  - **blobs:** every referenced blob must exist and still hash to its address (swapped content);
+  - **checkpoints:** every signature must be valid, the chain id must match, each signed head must match the ledger, and no checkpoint may cover records that no longer exist (truncation);
+  - **key:** replacing the signing key file is reported, because its public key is recorded in the database.
+- **Limits, stated plainly:**
+  - The signing key is on the same machine. Someone with full control of it can rewrite the chain and re-sign it, so local checkpoints detect accidental or partial tampering, not a determined local attacker. External witnesses (`witnesses[]`: timestamping authorities, transparency logs) are the planned answer.
+  - Records after the latest checkpoint can be deleted undetected until the next checkpoint. `verify` reports how many are uncovered.
