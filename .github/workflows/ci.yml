@@ -19,6 +19,9 @@ concurrency:
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: -D warnings
+  # CI never debugs the test binaries; skipping debug info makes builds and
+  # links much faster (most noticeable on Windows).
+  CARGO_PROFILE_DEV_DEBUG: 0
 
 jobs:
   web:
@@ -120,7 +123,9 @@ jobs:
         shell: bash
         run: |
           root="${RUNNER_TEMP}/glassbox-install"
-          cargo install --path crates/cli --locked --root "$root"
+          # --debug reuses what the test step compiled instead of a full
+          # optimized rebuild (the slowest step, especially on Windows).
+          cargo install --debug --path crates/cli --locked --root "$root"
           "$root/bin/glassbox" --version
 
   e2e:

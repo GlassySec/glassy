@@ -205,3 +205,5 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - It lists the paths and their size first and asks the user to type `purge`. Without a terminal it refuses unless `--yes` is given (exit code 2).
     - It doesn't touch the Claude Code hook in `settings.json`; it tells the user to run `setup claude-code --remove`. Editing another tool's settings during a deletion is surprising, and `setup` already does it carefully.
 86. **Unimplemented-command plumbing removed.** Every command is now implemented, so the "not implemented yet (milestone N)" path and its exit code 2 are gone.
+
+87. **Faster CI builds.** CI builds without debug info (`CARGO_PROFILE_DEV_DEBUG=0`), and the native-install check uses `cargo install --debug`, which reuses the test build instead of a full optimized rebuild. That rebuild was the slowest step, most of all on Windows. The check still proves that `cargo install` and the installed binary work on all three OSes; optimized builds are covered by the release workflow (cargo-dist).
