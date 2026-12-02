@@ -265,9 +265,10 @@ mod tests {
             .output()?;
         assert!(out.status.success(), "icacls /save failed: {out:?}");
         let bytes = std::fs::read(&save)?;
-        let units: Vec<u16> = bytes
-            .chunks_exact(2)
-            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+        let (pairs, _) = bytes.as_chunks::<2>();
+        let units: Vec<u16> = pairs
+            .iter()
+            .map(|&c| u16::from_le_bytes(c))
             .filter(|u| *u != 0xFEFF)
             .collect();
         let text = String::from_utf16_lossy(&units);
