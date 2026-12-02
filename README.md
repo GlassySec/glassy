@@ -102,10 +102,29 @@ The OWASP mappings on built-in rules aren't verified yet.
 
 ## Roadmap
 
-- [x] M1–M8: import, API, replay UI, ledger, risk rules and redaction, search and export, hook, setup and doctor
-- [x] M9: `demo`, `purge`, docs, release packaging (cargo-dist; nothing published yet), fuzzing, performance check
+**v0.1 is feature-complete** (milestones M1–M9 in [docs/plan.md](docs/plan.md)). What comes next is a plan, not a promise; priorities may change.
 
-After v0.1: Codex and Cursor adapters, OpenTelemetry, a team server.
+**v0.1.x: release and hardening**
+- [ ] First public release: binaries for macOS, Linux and Windows, `npx glassbox-agent`, Homebrew.
+- [ ] **Faster first import:** large histories currently take many minutes. Planned: profile the ingest writer and the search-index updates, batch more work per transaction, and parse in parallel if needed.
+- [ ] Verify the OWASP Agentic Top 10 mappings on every built-in rule.
+- [ ] Redact session titles, project paths and branch names too (today only event content is redacted).
+- [ ] Link subagent events whose metadata file appears late during live recording.
+- [ ] Signed and notarized binaries for macOS and Windows (no Gatekeeper/SmartScreen warnings).
+- [ ] A demo GIF and screenshots in this README.
+
+**v0.2: more agents**
+- [ ] **OpenAI Codex CLI:** import its session "rollout" files (messages, shell commands, patches), with the same replay, search, risk rules and ledger. A documented stub exists in `crates/ingest/src/adapters/codex.rs`.
+- [ ] **Cursor:** read its agent and composer history read-only from Cursor's local databases. A stub exists in `crates/ingest/src/adapters/cursor.rs`.
+- [ ] **OpenTelemetry (OTLP) receiver:** accept agent telemetry directly. `setup` will detect an existing OTEL configuration and never overwrite it.
+- [ ] Side-by-side views of sessions across agents for the same project.
+
+**Later: stronger guarantees and teams**
+- [ ] **External witnesses:** publish ledger checkpoints to a timestamping service or transparency log, so even someone with full control of the machine can't silently rewrite history. Checkpoints already have a `witnesses` field for this.
+- [ ] **Alerts:** desktop or webhook notifications when a high-severity rule fires during a live session.
+- [ ] **SIEM export:** stream findings and events to Splunk, Elastic, Datadog and similar tools.
+- [ ] **Compliance reports:** periodic summaries of agent activity and findings, built on the HTML export.
+- [ ] **Team server (opt-in):** a self-hosted server where a team's machines send redacted sessions, with access control. Local-only stays the default.
 
 ## Development
 
