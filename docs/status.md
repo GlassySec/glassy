@@ -21,12 +21,12 @@ M1 last passed **natively on Windows**, before the move to pnpm and the containe
 | `cargo deny check` | advisories, bans, licenses and sources all ok |
 | web lint, typecheck, tests, build | lint and typecheck clean, 2 tests pass, build ok (npm at the time) |
 
-## Pending: the user does these before M2
+## Pre-M2 steps (all done 2026-12-02)
 
 1. Clone into WSL at `~/projects/blackbox` and open it in the dev container. **The container image has never been built.** Its scripts were written without being run; only `bash -n` was checked. Expect to fix small issues on the first build.
 2. Run `cd web && pnpm install`. This generates `web/pnpm-lock.yaml`. CI fails until it's committed, because CI runs `--frozen-lockfile`.
    - If pnpm stops with `ERR_PNPM_IGNORED_BUILDS`, review the package. Add `pkg: false` under `allowBuilds` in `web/pnpm-workspace.yaml` if its native binary comes through optionalDependencies. Use `true` only if it genuinely needs the script, and write a DECISIONS entry explaining why.
-3. Re-run the M1 checks in the container and commit the lockfile.
+3. Re-run the M1 checks in the container and commit the lockfile. **Done:** everything passed in the container; the lockfile is committed with the lucide exemption (DECISIONS #31).
 4. The user says "start M2".
 
 ## Next: M2, the Claude Code transcript adapter

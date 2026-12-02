@@ -22,3 +22,5 @@ allowBuilds:
   # postinstall scripts only re-check or re-fetch them, so they stay blocked.
   esbuild: false
   "@tailwindcss/oxide": false
+minimumReleaseAgeExclude:
+  - lucide-react@1.84.0
