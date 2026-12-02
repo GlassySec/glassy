@@ -68,7 +68,7 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `46a23c4` | Renaming checklist (DECISIONS #81) |
 | `b60a8e6` | Rename to **glassbox** (package `glassbox-agent`), compatibility for the old name, `docs/MAINTAINER_TODO.md` (DECISIONS #82) |
 | `e450406` | LICENSE, NOTICE, SECURITY, CONTRIBUTING, MAINTAINERS, CHANGELOG, issue and PR templates, `public-safety` CI job (DECISIONS #83) |
-| M9a (next commit) | `glassbox demo`, `glassbox purge`, `docs/architecture.md` (DECISIONS #84–86) |
+| `857c0bb` | `glassbox demo`, `glassbox purge`, `docs/architecture.md` (DECISIONS #84–86) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
