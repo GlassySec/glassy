@@ -4,7 +4,7 @@
 
 glassbox imports everything your coding agent did (prompts, replies, tool calls, shell commands, file edits, subagents) into a local database, and lets you replay, search and verify it in a web UI on your own machine. Nothing leaves your computer.
 
-> **Status: pre-v0.1, not published yet.** Everything below works from source. Once released it installs as `glassbox-agent` (`npx glassbox-agent`); the command is `glassbox`.
+> **Status: v0.1 is feature-complete but not published yet.** Everything below works from source. Once released, install with `npx glassbox-agent`, `brew install momo774/tap/glassbox`, or the shell/PowerShell installers on the GitHub release; the command is `glassbox`.
 
 ## What it does
 
@@ -53,6 +53,7 @@ Environment: `GLASSBOX_CLAUDE_DIR` (default `~/.claude`), `GLASSBOX_DATA_DIR`, `
   - Windows: `%LOCALAPPDATA%\glassbox\glassbox\data`
 - **What redaction covers:** previews, the UI, search and exports. Redaction is pattern-based, and session titles and paths are shown as recorded.
 - **Transcript content is treated as hostile:** it's never rendered as HTML, and a strict CSP is in place.
+- **Known limitation:** the first import of a large history is slow (it can take many minutes); later runs only read what's new.
 - **Tamper evidence has limits:** the signing key is on the same machine, so this detects accidental or partial tampering, not a determined local attacker. Details: [docs/event-schema.md](docs/event-schema.md).
 
 ### Custom risk rules
