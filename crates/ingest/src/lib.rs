@@ -7,10 +7,15 @@
 #![forbid(unsafe_code)]
 
 pub mod adapters;
+pub mod jsonl;
+pub mod watch;
 
 use std::path::PathBuf;
 
-use blackbox_core::{Agent, Event, Session, Source};
+use blackbox_core::{Agent, Event, Session, Source, TokenUsage};
+
+pub use adapters::claude_code::ClaudeCodeAdapter;
+pub use jsonl::FileCursor;
 
 #[derive(Debug, thiserror::Error)]
 pub enum IngestError {
@@ -31,32 +36,72 @@ pub enum IngestError {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RawRecord {
     pub bytes: Vec<u8>,
-    /// Display origin: a file path, `"hook"`, …
+    /// Display origin: a path relative to the source root, `"hook"`, …
     pub origin: String,
     /// 1-based line number for line-oriented sources.
     pub line: Option<u64>,
 }
 
+/// Content-addressed bytes an event refers to (a full tool output, a spilled
+/// `tool-results/*.txt` file, …). `hash` is the SHA-256 hex of `bytes`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Blob {
+    pub hash: String,
+    pub bytes: Vec<u8>,
+}
+
+impl Blob {
+    pub fn new(bytes: Vec<u8>) -> Self {
+        Self {
+            hash: blackbox_core::ids::sha256_hex(&bytes),
+            bytes,
+        }
+    }
+}
+
+/// Token usage of one model API message. Claude Code repeats the same usage
+/// on every line of a message, so the store keeps one row per
+/// `(session_id, message_id)` and sums those.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MessageUsage {
+    pub session_id: String,
+    pub message_id: String,
+    pub usage: TokenUsage,
+}
+
 /// One source record and everything derived from it. A single transcript line
-/// can yield several events (e.g. an assistant message with text + tool use).
+/// can yield several events (e.g. a user record with several tool results).
 #[derive(Debug, Clone)]
 pub struct Observation {
     pub source: Source,
     pub raw: RawRecord,
     /// Session metadata learned from this record (merged by the store).
+    /// Always present when `events` is non-empty.
     pub session: Option<Session>,
     pub events: Vec<Event>,
+    pub usage: Option<MessageUsage>,
+    /// Blobs referenced by `events` (other than the raw record itself).
+    pub blobs: Vec<Blob>,
 }
 
 /// Receives observations from an adapter. The store implements this.
+///
+/// Observations accepted since the last [`commit`](Self::commit) are only
+/// durable once `commit` returns, and they become durable together with the
+/// file cursor, so a crash never loses or double-advances a file.
 pub trait ObservationSink {
+    /// The saved cursor for a source file, if any.
+    fn cursor(&mut self, path: &str) -> Result<Option<FileCursor>, IngestError>;
     fn accept(&mut self, obs: Observation) -> Result<(), IngestError>;
+    fn commit(&mut self, cursor: &FileCursor) -> Result<(), IngestError>;
 }
 
 /// Counters reported after a poll.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct PollStats {
     pub files_scanned: u64,
+    /// Files that couldn't be read (logged and skipped).
+    pub files_failed: u64,
     pub records_read: u64,
     pub events_emitted: u64,
     /// Lines that weren't valid JSON (logged and skipped).
@@ -69,6 +114,7 @@ pub struct PollStats {
 impl PollStats {
     pub fn add(&mut self, o: PollStats) {
         self.files_scanned += o.files_scanned;
+        self.files_failed += o.files_failed;
         self.records_read += o.records_read;
         self.events_emitted += o.events_emitted;
         self.malformed += o.malformed;
@@ -82,8 +128,8 @@ impl PollStats {
 /// Contract:
 /// - Never panic on bad input. Malformed or unknown records are counted in
 ///   [`PollStats`] and logged with `tracing::warn!`, then skipped.
-/// - Be incremental: `poll` must only read data not yet consumed (adapters
-///   persist cursors through the sink/store).
+/// - Be incremental: only read data not yet consumed, using the cursors the
+///   [`ObservationSink`] persists.
 /// - Derive [`blackbox_core::DedupeKey`]s from cross-source ids where they
 ///   exist so the same action from two sources merges into one event.
 pub trait SourceAdapter {
@@ -97,8 +143,11 @@ pub trait SourceAdapter {
 
 /// Every adapter compiled into this build.
 pub fn all_adapters() -> Vec<Box<dyn SourceAdapter>> {
-    vec![
-        Box::new(adapters::codex::CodexAdapter),
-        Box::new(adapters::cursor::CursorAdapter),
-    ]
+    let mut v: Vec<Box<dyn SourceAdapter>> = Vec::new();
+    if let Some(cc) = ClaudeCodeAdapter::from_env() {
+        v.push(Box::new(cc));
+    }
+    v.push(Box::new(adapters::codex::CodexAdapter));
+    v.push(Box::new(adapters::cursor::CursorAdapter));
+    v
 }

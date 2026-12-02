@@ -264,6 +264,9 @@ pub struct RawRef {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Event {
     pub id: EventId,
+    /// The readable dedupe key (`DedupeKey::as_key_string`) that `id` hashes.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub dedupe_key: String,
     pub session_id: String,
     /// Tool results point at their call; subagent events point at the
     /// `Subagent` event that launched them.
@@ -272,7 +275,9 @@ pub struct Event {
     /// Subagent identifier when this event happened inside a subagent.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agent_id: Option<String>,
-    /// Ordering within a session (source order; ties broken by ingest).
+    /// Ordering within a session. Assigned by the store when the event is
+    /// first inserted (session-monotonic, so ties on `timestamp` keep ingest
+    /// order). Adapters leave it at 0. Sort by `(timestamp, seq)`.
     pub seq: i64,
     pub timestamp: TimestampMs,
     pub kind: EventKind,
@@ -370,6 +375,27 @@ pub struct Session {
     pub tokens: TokenUsage,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cost_usd: Option<f64>,
+}
+
+impl Session {
+    /// A session with only its identity set; adapters fill in what each
+    /// record reveals and the store merges them.
+    pub fn new(id: impl Into<String>, agent: Agent) -> Self {
+        Self {
+            id: id.into(),
+            agent,
+            project_path: None,
+            git_repo: None,
+            git_branch: None,
+            title: None,
+            started_at: None,
+            ended_at: None,
+            models: Vec::new(),
+            user: None,
+            tokens: TokenUsage::default(),
+            cost_usd: None,
+        }
+    }
 }
 
 #[cfg(test)]

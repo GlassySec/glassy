@@ -1,0 +1,409 @@
+//! Writing ingested observations: the store's [`ObservationSink`].
+//!
+//! Observations are written inside one `BEGIN IMMEDIATE` transaction that is
+//! committed together with the source file's cursor, so a crash never loses
+//! accepted records or skips unread ones. Dropping the writer mid-batch rolls
+//! back.
+//!
+//! Privacy: raw bytes go only to `blobs`. Text and input previews are made
+//! with [`make_preview`] (redact, then truncate) before they are stored.
+
+use std::collections::BTreeSet;
+
+use blackbox_core::preview::make_preview;
+use blackbox_core::{Event, EventKind, Session};
+use blackbox_ingest::{Blob, FileCursor, IngestError, Observation, ObservationSink};
+use rusqlite::{Connection, OptionalExtension, params};
+
+use crate::{Error, Store, now_ms};
+
+/// Tool-call kinds counted as "actions" in the sessions list.
+const ACTION_KINDS: [EventKind; 7] = [
+    EventKind::ToolCall,
+    EventKind::FileEdit,
+    EventKind::FileRead,
+    EventKind::ShellCommand,
+    EventKind::McpCall,
+    EventKind::WebFetch,
+    EventKind::Subagent,
+];
+
+/// zstd level for blobs: fast, and good enough on JSON text.
+const ZSTD_LEVEL: i32 = 3;
+
+pub struct IngestWriter<'a> {
+    conn: &'a Connection,
+    in_tx: bool,
+    touched: BTreeSet<String>,
+}
+
+impl<'a> IngestWriter<'a> {
+    /// Takes the store mutably so nothing else writes during a batch.
+    pub fn new(store: &'a mut Store) -> Self {
+        Self {
+            conn: store.conn(),
+            in_tx: false,
+            touched: BTreeSet::new(),
+        }
+    }
+
+    fn begin(&mut self) -> Result<(), Error> {
+        if !self.in_tx {
+            self.conn.execute_batch("BEGIN IMMEDIATE")?;
+            self.in_tx = true;
+        }
+        Ok(())
+    }
+
+    fn accept_inner(&mut self, obs: Observation) -> Result<(), Error> {
+        self.begin()?;
+        let raw = Blob::new(obs.raw.bytes);
+        put_blob(self.conn, &raw.hash, &raw.bytes)?;
+        for b in &obs.blobs {
+            put_blob(self.conn, &b.hash, &b.bytes)?;
+        }
+        if let Some(s) = &obs.session {
+            upsert_session(self.conn, s)?;
+            self.touched.insert(s.id.clone());
+        }
+        for e in &obs.events {
+            insert_event(self.conn, e)?;
+            self.touched.insert(e.session_id.clone());
+        }
+        if let Some(u) = &obs.usage {
+            self.conn
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO message_usage (session_id, message_id, input_tokens,
+                       output_tokens, cache_read_tokens, cache_creation_tokens)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                )?
+                .execute(params![
+                    u.session_id,
+                    u.message_id,
+                    to_i64(u.usage.input),
+                    to_i64(u.usage.output),
+                    to_i64(u.usage.cache_read),
+                    to_i64(u.usage.cache_creation),
+                ])?;
+        }
+        Ok(())
+    }
+
+    fn commit_inner(&mut self, cur: &FileCursor) -> Result<(), Error> {
+        self.begin()?;
+        let now = now_ms();
+        self.conn
+            .prepare_cached(
+                "INSERT INTO ingest_cursors (path, size, mtime_ms, byte_offset, line_no, head_hash, updated_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+                 ON CONFLICT (path) DO UPDATE SET size = excluded.size, mtime_ms = excluded.mtime_ms,
+                   byte_offset = excluded.byte_offset, line_no = excluded.line_no,
+                   head_hash = excluded.head_hash, updated_at = excluded.updated_at",
+            )?
+            .execute(params![
+                cur.path,
+                to_i64(cur.size),
+                cur.mtime_ms,
+                to_i64(cur.byte_offset),
+                to_i64(cur.line_no),
+                cur.head_hash,
+                now
+            ])?;
+        for sid in std::mem::take(&mut self.touched) {
+            refresh_session_aggregates(self.conn, &sid, now)?;
+        }
+        self.conn.execute_batch("COMMIT")?;
+        self.in_tx = false;
+        Ok(())
+    }
+}
+
+impl Drop for IngestWriter<'_> {
+    fn drop(&mut self) {
+        if self.in_tx {
+            let _ = self.conn.execute_batch("ROLLBACK");
+        }
+    }
+}
+
+fn sink_err(e: Error) -> IngestError {
+    IngestError::Sink(e.to_string())
+}
+
+impl ObservationSink for IngestWriter<'_> {
+    fn cursor(&mut self, path: &str) -> Result<Option<FileCursor>, IngestError> {
+        get_cursor(self.conn, path).map_err(sink_err)
+    }
+
+    fn accept(&mut self, obs: Observation) -> Result<(), IngestError> {
+        self.accept_inner(obs).map_err(sink_err)
+    }
+
+    fn commit(&mut self, cursor: &FileCursor) -> Result<(), IngestError> {
+        self.commit_inner(cursor).map_err(sink_err)
+    }
+}
+
+fn to_i64(n: u64) -> i64 {
+    i64::try_from(n).unwrap_or(i64::MAX)
+}
+
+pub(crate) fn get_cursor(conn: &Connection, path: &str) -> Result<Option<FileCursor>, Error> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT size, mtime_ms, byte_offset, line_no, head_hash FROM ingest_cursors WHERE path = ?1",
+        )?
+        .query_row([path], |r| {
+            Ok(FileCursor {
+                path: path.to_owned(),
+                size: r.get::<_, i64>(0)?.max(0) as u64,
+                mtime_ms: r.get(1)?,
+                byte_offset: r.get::<_, i64>(2)?.max(0) as u64,
+                line_no: r.get::<_, i64>(3)?.max(0) as u64,
+                head_hash: r.get(4)?,
+            })
+        })
+        .optional()?)
+}
+
+/// Store `bytes` under `hash` (zstd unless that doesn't help). Idempotent.
+fn put_blob(conn: &Connection, hash: &str, bytes: &[u8]) -> Result<(), Error> {
+    let exists = conn
+        .prepare_cached("SELECT 1 FROM blobs WHERE hash = ?1")?
+        .exists([hash])?;
+    if exists {
+        return Ok(());
+    }
+    let compressed = zstd::bulk::compress(bytes, ZSTD_LEVEL)?;
+    let (codec, data) = if compressed.len() < bytes.len() {
+        ("zstd", compressed.as_slice())
+    } else {
+        ("raw", bytes)
+    };
+    conn.prepare_cached("INSERT INTO blobs (hash, codec, size, data) VALUES (?1, ?2, ?3, ?4)")?
+        .execute(params![hash, codec, bytes.len() as i64, data])?;
+    Ok(())
+}
+
+/// Insert a standalone blob for content that is not already addressed.
+fn put_text_blob(conn: &Connection, text: &str) -> Result<String, Error> {
+    let b = Blob::new(text.as_bytes().to_vec());
+    put_blob(conn, &b.hash, &b.bytes)?;
+    Ok(b.hash)
+}
+
+pub(crate) fn read_blob(conn: &Connection, hash: &str) -> Result<Option<Vec<u8>>, Error> {
+    let row: Option<(String, i64, Vec<u8>)> = conn
+        .prepare_cached("SELECT codec, size, data FROM blobs WHERE hash = ?1")?
+        .query_row([hash], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .optional()?;
+    Ok(match row {
+        None => None,
+        Some((codec, _, data)) if codec == "raw" => Some(data),
+        Some((_, size, data)) => Some(zstd::bulk::decompress(
+            &data,
+            usize::try_from(size).unwrap_or(0),
+        )?),
+    })
+}
+
+fn upsert_session(conn: &Connection, s: &Session) -> Result<(), Error> {
+    // project_path: first wins (sessions can `cd`; the start is the project).
+    // git_branch/title/cost: latest non-null wins. Bounds: min/max ignoring NULL.
+    conn.prepare_cached(
+        "INSERT INTO sessions (id, agent, project_path, git_branch, title, started_at, ended_at,
+           cost_usd, updated_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+         ON CONFLICT (id) DO UPDATE SET
+           project_path = COALESCE(sessions.project_path, excluded.project_path),
+           git_branch   = COALESCE(excluded.git_branch, sessions.git_branch),
+           title        = COALESCE(excluded.title, sessions.title),
+           started_at   = min(COALESCE(sessions.started_at, excluded.started_at),
+                              COALESCE(excluded.started_at, sessions.started_at)),
+           ended_at     = max(COALESCE(sessions.ended_at, excluded.ended_at),
+                              COALESCE(excluded.ended_at, sessions.ended_at)),
+           cost_usd     = COALESCE(excluded.cost_usd, sessions.cost_usd),
+           updated_at   = excluded.updated_at",
+    )?
+    .execute(params![
+        s.id,
+        s.agent.as_str(),
+        s.project_path,
+        s.git_branch,
+        s.title,
+        s.started_at,
+        s.ended_at,
+        s.cost_usd,
+        now_ms(),
+    ])?;
+    Ok(())
+}
+
+fn insert_event(conn: &Connection, e: &Event) -> Result<(), Error> {
+    let exists = conn
+        .prepare_cached("SELECT 1 FROM events WHERE id = ?1")?
+        .exists([e.id.as_str()])?;
+    if exists {
+        // Same action seen again (re-import or rescan). Merging fields from
+        // other sources arrives with the hook in milestone 8.
+        return Ok(());
+    }
+
+    let text_preview = e.text.as_deref().map(make_preview).map(|(p, _)| p);
+    let (input_preview, input_blob) = match &e.input {
+        None => (None, None),
+        Some(v) => {
+            let full = v.to_string();
+            let (p, truncated) = make_preview(&full);
+            let blob = if truncated {
+                Some(put_text_blob(conn, &full)?)
+            } else {
+                None
+            };
+            (Some(p), blob)
+        }
+    };
+    let out = e.output.as_ref();
+    let file_change = match &e.file {
+        Some(f) => Some(make_preview_json(&serde_json::to_string(f)?)),
+        None => None,
+    };
+    let sources = serde_json::to_string(&e.sources)?;
+    let seq: i64 = conn
+        .prepare_cached("SELECT COALESCE(MAX(seq), 0) + 1 FROM events WHERE session_id = ?1")?
+        .query_row([&e.session_id], |r| r.get(0))?;
+
+    conn.prepare_cached(
+        "INSERT INTO events (id, dedupe_key, session_id, parent_id, agent_id, seq, ts, kind,
+           tool_name, tool_use_id, prompt_id, text_preview, input_preview, input_blob,
+           output_preview, output_blob, output_bytes, output_truncated, exit_code,
+           exit_code_origin, is_error, duration_ms, model, file_path, file_change, sources,
+           raw_blob, raw_origin, raw_line, risk_max)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
+           COALESCE(?9, (SELECT tool_name FROM events WHERE id = ?4)),
+           ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25,
+           ?26, ?27, ?28, ?29, ?30)",
+    )?
+    .execute(params![
+        e.id.as_str(),
+        dedupe_key_of(e),
+        e.session_id,
+        e.parent_id.as_ref().map(|p| p.as_str()),
+        e.agent_id,
+        seq,
+        e.timestamp,
+        e.kind.as_str(),
+        e.tool_name,
+        e.tool_use_id,
+        e.prompt_id,
+        text_preview,
+        input_preview,
+        input_blob,
+        out.map(|o| o.preview.as_str()),
+        out.and_then(|o| o.blob.as_deref()),
+        out.map(|o| to_i64(o.total_bytes)),
+        out.is_some_and(|o| o.truncated),
+        e.exit_code,
+        e.exit_code_origin.and_then(|o| {
+            serde_json::to_value(o)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+        }),
+        e.is_error,
+        e.duration_ms.map(to_i64),
+        e.model,
+        e.file.as_ref().map(|f| f.path.as_str()),
+        file_change,
+        sources,
+        e.raw.as_ref().map(|r| r.blob.as_str()),
+        e.raw.as_ref().map(|r| r.origin.as_str()),
+        e.raw.as_ref().and_then(|r| r.line).map(to_i64),
+        e.risk_max().rank(),
+    ])?;
+
+    if let Some(f) = &e.file {
+        conn.prepare_cached(
+            "INSERT OR IGNORE INTO file_touches (session_id, event_id, path, op, ts)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+        )?
+        .execute(params![
+            e.session_id,
+            e.id.as_str(),
+            f.path,
+            f.op.as_str(),
+            e.timestamp
+        ])?;
+    }
+    Ok(())
+}
+
+/// File changes are stored as JSON; they go through the same redaction hook
+/// as every other preview. They are not truncated, because a cut JSON
+/// document would be unreadable; their size is bounded by the diff.
+fn make_preview_json(json: &str) -> String {
+    blackbox_core::preview::redact(json).into_owned()
+}
+
+/// The readable key, falling back to the id (which hashes the same key) for
+/// events built without one.
+fn dedupe_key_of(e: &Event) -> &str {
+    if e.dedupe_key.is_empty() {
+        e.id.as_str()
+    } else {
+        &e.dedupe_key
+    }
+}
+
+fn refresh_session_aggregates(conn: &Connection, sid: &str, now: i64) -> Result<(), Error> {
+    let kinds = ACTION_KINDS
+        .iter()
+        .map(|k| format!("'{}'", k.as_str()))
+        .collect::<Vec<_>>()
+        .join(",");
+    conn.prepare_cached(&format!(
+        "UPDATE sessions SET
+           input_tokens          = (SELECT COALESCE(SUM(input_tokens), 0) FROM message_usage WHERE session_id = ?1),
+           output_tokens         = (SELECT COALESCE(SUM(output_tokens), 0) FROM message_usage WHERE session_id = ?1),
+           cache_read_tokens     = (SELECT COALESCE(SUM(cache_read_tokens), 0) FROM message_usage WHERE session_id = ?1),
+           cache_creation_tokens = (SELECT COALESCE(SUM(cache_creation_tokens), 0) FROM message_usage WHERE session_id = ?1),
+           action_count  = (SELECT count(*) FROM events WHERE session_id = ?1 AND kind IN ({kinds})),
+           files_changed = (SELECT count(DISTINCT path) FROM file_touches WHERE session_id = ?1 AND op <> 'read'),
+           models = (SELECT COALESCE(json_group_array(model), '[]') FROM
+                       (SELECT model, MIN(seq) AS first FROM events
+                        WHERE session_id = ?1 AND model IS NOT NULL GROUP BY model ORDER BY first)),
+           updated_at = ?2
+         WHERE id = ?1"
+    ))?
+    .execute(params![sid, now])?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn action_kinds_are_exactly_the_tool_calls() {
+        assert!(ACTION_KINDS.iter().all(|k| k.is_tool_call()));
+    }
+
+    #[test]
+    fn blobs_round_trip_both_codecs() -> Result<(), Error> {
+        let s = Store::open_in_memory()?;
+        let compressible = "abc".repeat(1000).into_bytes();
+        let tiny = b"x".to_vec();
+        for bytes in [compressible, tiny] {
+            let b = Blob::new(bytes.clone());
+            put_blob(s.conn(), &b.hash, &b.bytes)?;
+            put_blob(s.conn(), &b.hash, &b.bytes)?; // idempotent
+            assert_eq!(read_blob(s.conn(), &b.hash)?, Some(bytes));
+        }
+        let codecs: Vec<String> = s
+            .conn()
+            .prepare("SELECT codec FROM blobs ORDER BY size DESC")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        assert_eq!(codecs, ["zstd", "raw"]);
+        Ok(())
+    }
+}

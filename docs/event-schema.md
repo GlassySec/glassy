@@ -27,16 +27,17 @@ without claiming conformance.
 | Field | Audit-trail draft | Notes |
 |---|---|---|
 | `id` | `record_id` | 128-bit hex hash of the dedupe key, so it is deterministic and the same for every source. |
+| `dedupe_key` | — | The readable key that `id` hashes, for example `["tool","s1","toolu_01","call"]`. Stored in `events.dedupe_key`. |
 | `session_id` | `session_id` | |
 | `parent_id` | `parent_record_id` (loosely) | A tool result points at its call. Subagent events point at the launching `subagent` event. |
 | `agent_id` | — | Subagent id when the event happened inside a subagent. |
-| `seq` | `sequence_number` | Order within the session. |
+| `seq` | `sequence_number` | Order within the session. **Assigned by the store** on first insert (session-monotonic, ingest order, possibly with gaps); adapters leave it 0. Display order is `(timestamp, seq)`. |
 | `timestamp` | `timestamp` | ms since epoch, UTC. |
 | `kind` | `action_type` (mapped) | See below. |
 | `tool_name`, `tool_use_id`, `prompt_id` | `action_detail.tool_name` | |
-| `text` | — | Prompt, assistant message, thinking, error, or system text. |
-| `input` | (`input_hash` over this) | Normalized tool input. |
-| `output` | (`output_hash` over the blob) | `{preview, blob, total_bytes, truncated}`. `preview` is truncated and **redacted before storage**. Full raw output lives only in the blob store. |
+| `text` | — | Prompt, assistant message, thinking, error, or system text. The store keeps a redacted, truncated `text_preview`; the full text is in the raw blob. |
+| `input` | (`input_hash` over this) | The tool input as recorded. The store keeps a redacted, truncated `input_preview`, plus `input_blob` when it was cut. |
+| `output` | (`output_hash` over the blob) | `{preview, blob, total_bytes, truncated}`. `preview` comes from `preview::make_preview`, which **redacts first, then truncates** to 4 KiB, so a secret on the cut is still seen whole. The full raw output lives only in the blob store. Spilled `tool-results/*.txt` files are read at import and become the output blob. |
 | `exit_code` | — | **Best-effort.** See below. |
 | `exit_code_origin` | — | `reported` \| `parsed_from_text` \| `inferred_success` |
 | `is_error` | `outcome = failure` | |
@@ -55,19 +56,19 @@ mirrors the draft's `tool_call` / `tool_response`.
 
 | Kind | Phase | Claude Code source |
 |---|---|---|
-| `user_prompt` | — | `user` record with string content |
+| `user_prompt` | — | `user` record with string content (or text/image blocks and no `tool_result`), not `isMeta` |
 | `assistant_message` | — | `assistant` `text` block |
 | `thinking` | — | `assistant` `thinking` block |
 | `shell_command` | call | `Bash` / `PowerShell` tool use |
 | `file_edit` | call | `Edit` / `Write` / `MultiEdit` / `NotebookEdit` |
 | `file_read` | call | `Read` |
 | `mcp_call` | call | tools named `mcp__<server>__<tool>` |
-| `web_fetch` | call | `WebFetch` / `WebSearch` |
+| `web_fetch` | call | `WebFetch` |
 | `subagent` | call | `Agent` / `Task` |
-| `tool_call` | call | any other tool |
+| `tool_call` | call | any other tool (`Glob`, `Grep`, `WebSearch`, …) |
 | `tool_result` | result | `user` record with `tool_result` blocks + `toolUseResult` |
-| `error` | — | API errors, failed tool results |
-| `system` | — | `system` records (compaction, turn duration, …) |
+| `error` | — | assistant API errors (`isApiErrorMessage`). Failed tool results stay `tool_result` with `is_error`. |
+| `system` | — | `system` records with `content` (e.g. `away_summary`), and `isMeta` user messages. Content-less ones like `turn_duration` produce no event. |
 
 ### Exit codes are best-effort
 
@@ -90,12 +91,16 @@ Key precedence (`crates/core/src/ids.rs`):
    Claude Code's `toolu_…` id appears as `tool_use.id` / `tool_result.tool_use_id`
    in transcripts, as `tool_use_id` in hooks, and as `tool_use_id` in OTLP.
 2. **User prompts:** `["prompt", session_id, prompt_id]`, from `promptId`
-   (transcript), `prompt_id` (hook), or `prompt.id` (OTLP).
+   (transcript), `prompt_id` (hook), or `prompt.id` (OTLP). **Main-thread prompts
+   only:** a subagent's task prompt reuses the parent prompt's `promptId`, so
+   subagent and sidechain prompts use the record key instead.
 3. **Single-source records** (assistant text, thinking, system):
    `["record", session_id, record_uuid, block_index]`.
 4. **Fallback:** `["fallback", session_id, sha256(kind, tool_name, canonical_input, floor(ts / 2s))]`.
 
 Keys are serialized as JSON arrays, so no id can collide with a separator.
+
+Until the hook arrives (milestone 8), a repeated key is ignored on insert (re-imports and rescans are no-ops); fill-empty merging across sources comes with it.
 
 ## Tamper-evident ledger
 

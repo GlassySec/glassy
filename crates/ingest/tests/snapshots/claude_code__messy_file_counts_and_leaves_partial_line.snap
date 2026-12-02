@@ -1,0 +1,36 @@
+---
+source: crates/ingest/tests/claude_code.rs
+expression: snapshot_of(&sink)
+---
+{
+  "events": [
+    {
+      "id": "7f507e7c4ee7d9b2892f60397ea5d152",
+      "key": "[\"prompt\",\"sess-messy\",\"p-301\"]",
+      "kind": "user_prompt",
+      "prompt_id": "p-301",
+      "raw": "-tmp-demo/sess-messy.jsonl:1",
+      "text": "hello",
+      "ts": 1768719600000
+    },
+    {
+      "id": "2eb13096ddbcc02a6d91e71151e1ac9b",
+      "key": "[\"record\",\"sess-messy\",\"x-a1\",0]",
+      "kind": "assistant_message",
+      "model": "claude-sonnet-4-5",
+      "raw": "-tmp-demo/sess-messy.jsonl:3",
+      "text": "hi (CRLF line)",
+      "ts": 1768719601000
+    }
+  ],
+  "session_metadata": [],
+  "usage_per_line": [
+    [
+      "msg_31",
+      1,
+      1,
+      0,
+      0
+    ]
+  ]
+}

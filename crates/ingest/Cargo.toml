@@ -12,6 +12,13 @@ publish.workspace = true
 blackbox-core.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+tracing.workspace = true
+directories.workspace = true
+notify.workspace = true
+
+[dev-dependencies]
+insta.workspace = true
+tempfile.workspace = true
 
 [lints]
 workspace = true

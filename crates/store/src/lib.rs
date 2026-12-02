@@ -2,6 +2,7 @@
 //! store, and the append-only hash-chained ledger.
 #![forbid(unsafe_code)]
 
+pub mod ingest;
 pub mod migrate;
 pub mod paths;
 
@@ -9,6 +10,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
+pub use ingest::IngestWriter;
 pub use paths::DataDir;
 
 #[derive(Debug, thiserror::Error)]
@@ -17,6 +19,8 @@ pub enum Error {
     Sqlite(#[from] rusqlite::Error),
     #[error("io: {0}")]
     Io(#[from] std::io::Error),
+    #[error("json: {0}")]
+    Json(#[from] serde_json::Error),
     #[error(
         "database schema version {found} is newer than this build supports ({supported}); upgrade blackbox"
     )]
@@ -75,6 +79,36 @@ impl Store {
     pub fn schema_version(&self) -> Result<i64, Error> {
         migrate::current_version(&self.conn)
     }
+
+    /// The decompressed bytes of a blob, if present.
+    pub fn read_blob(&self, hash: &str) -> Result<Option<Vec<u8>>, Error> {
+        ingest::read_blob(&self.conn, hash)
+    }
+
+    /// The saved ingest cursor for a source file.
+    pub fn cursor(&self, path: &str) -> Result<Option<blackbox_ingest::FileCursor>, Error> {
+        ingest::get_cursor(&self.conn, path)
+    }
+
+    pub fn session_count(&self) -> Result<i64, Error> {
+        Ok(self
+            .conn
+            .query_row("SELECT count(*) FROM sessions", [], |r| r.get(0))?)
+    }
+
+    pub fn event_count(&self) -> Result<i64, Error> {
+        Ok(self
+            .conn
+            .query_row("SELECT count(*) FROM events", [], |r| r.get(0))?)
+    }
+}
+
+/// Wall-clock milliseconds since the Unix epoch (bookkeeping columns only).
+pub(crate) fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
 }
 
 #[cfg(test)]

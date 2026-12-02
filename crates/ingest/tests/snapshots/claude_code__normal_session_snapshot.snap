@@ -1,0 +1,264 @@
+---
+source: crates/ingest/tests/claude_code.rs
+expression: snapshot_of(&sink)
+---
+{
+  "events": [
+    {
+      "id": "6543ba1e6da2b89915644c1a7574f631",
+      "key": "[\"prompt\",\"sess-normal\",\"p-001\"]",
+      "kind": "user_prompt",
+      "prompt_id": "p-001",
+      "raw": "-tmp-demo/sess-normal.jsonl:3",
+      "text": "The build is failing, can you fix it?",
+      "ts": 1768471200000
+    },
+    {
+      "id": "62f90236b10548c908f4e309bcfee46f",
+      "key": "[\"record\",\"sess-normal\",\"a-001\",0]",
+      "kind": "thinking",
+      "model": "claude-sonnet-4-5",
+      "raw": "-tmp-demo/sess-normal.jsonl:4",
+      "text": "Let me run the build first.",
+      "ts": 1768471202000
+    },
+    {
+      "id": "944ed9937a3f0868913a64fa546378a5",
+      "input": {
+        "command": "cargo build",
+        "description": "Build the project"
+      },
+      "key": "[\"tool\",\"sess-normal\",\"toolu_bash1\",\"call\"]",
+      "kind": "shell_command",
+      "model": "claude-sonnet-4-5",
+      "raw": "-tmp-demo/sess-normal.jsonl:5",
+      "tool": "Bash",
+      "tool_use_id": "toolu_bash1",
+      "ts": 1768471203000
+    },
+    {
+      "exit_code": 101,
+      "exit_code_origin": "parsed_from_text",
+      "id": "11f8f3f61c810e2607908750068d6067",
+      "is_error": true,
+      "key": "[\"tool\",\"sess-normal\",\"toolu_bash1\",\"result\"]",
+      "kind": "tool_result",
+      "output": {
+        "has_blob": false,
+        "preview": "Exit code 101\nerror[E0425]: cannot find value `x` in this scope",
+        "preview_bytes": 63,
+        "total_bytes": 63,
+        "truncated": false
+      },
+      "parent": "944ed9937a3f0868913a64fa546378a5",
+      "raw": "-tmp-demo/sess-normal.jsonl:6",
+      "tool_use_id": "toolu_bash1",
+      "ts": 1768471205000
+    },
+    {
+      "id": "143b9f5587a09c831a2482a4356e0842",
+      "key": "[\"record\",\"sess-normal\",\"a-003\",0]",
+      "kind": "assistant_message",
+      "model": "claude-sonnet-4-5",
+      "raw": "-tmp-demo/sess-normal.jsonl:7",
+      "text": "The build fails because `x` is undefined. Checking the docs.",
+      "ts": 1768471207000
+    },
+    {
+      "id": "99f8bde9c6dc338be73013decd8a3666",
+      "input": {
+        "prompt": "Summarize",
+        "url": "https://example.com/docs"
+      },
+      "key": "[\"tool\",\"sess-normal\",\"toolu_web1\",\"call\"]",
+      "kind": "web_fetch",
+      "model": "claude-sonnet-4-5",
+      "raw": "-tmp-demo/sess-normal.jsonl:8",
+      "tool": "WebFetch",
+      "tool_use_id": "toolu_web1",
+      "ts": 1768471208000
+    },
+    {
+      "duration_ms": 321,
+      "id": "3836bb8b88ce71e3bc22720d62684a39",
+      "key": "[\"tool\",\"sess-normal\",\"toolu_web1\",\"result\"]",
+      "kind": "tool_result",
+      "output": {
+        "has_blob": false,
+        "preview": "Docs summary: declare variables before use.",
+        "preview_bytes": 43,
+        "total_bytes": 43,
+        "truncated": false
+      },
+      "parent": "99f8bde9c6dc338be73013decd8a3666",
+      "raw": "-tmp-demo/sess-normal.jsonl:9",
+      "tool_use_id": "toolu_web1",
+      "ts": 1768471209500
+    },
+    {
+      "id": "2c38ce4e0dd05e23b4adbe06e137fec7",
+      "input": {
+        "title": "Build broken"
+      },
+      "key": "[\"tool\",\"sess-normal\",\"toolu_mcp1\",\"call\"]",
+      "kind": "mcp_call",
+      "model": "claude-opus-4-1",
+      "raw": "-tmp-demo/sess-normal.jsonl:10",
+      "tool": "mcp__tracker__create_issue",
+      "tool_use_id": "toolu_mcp1",
+      "ts": 1768471210000
+    },
+    {
+      "id": "3d585393a94b86fb9435c0b72499263e",
+      "is_error": true,
+      "key": "[\"tool\",\"sess-normal\",\"toolu_mcp1\",\"result\"]",
+      "kind": "tool_result",
+      "output": {
+        "has_blob": false,
+        "preview": "The user doesn't want to proceed with this tool use. The tool use was rejected.",
+        "preview_bytes": 79,
+        "total_bytes": 79,
+        "truncated": false
+      },
+      "parent": "2c38ce4e0dd05e23b4adbe06e137fec7",
+      "raw": "-tmp-demo/sess-normal.jsonl:11",
+      "tool_use_id": "toolu_mcp1",
+      "ts": 1768471212000
+    },
+    {
+      "id": "233c8a2fe097e65505e2ed7a02fddb84",
+      "input": {
+        "command": "cargo build"
+      },
+      "key": "[\"tool\",\"sess-normal\",\"toolu_bash2\",\"call\"]",
+      "kind": "shell_command",
+      "model": "claude-sonnet-4-5",
+      "raw": "-tmp-demo/sess-normal.jsonl:12",
+      "tool": "Bash",
+      "tool_use_id": "toolu_bash2",
+      "ts": 1768471215000
+    },
+    {
+      "exit_code": 0,
+      "exit_code_origin": "inferred_success",
+      "id": "c3616bc3428949e46aeb178131dfd021",
+      "key": "[\"tool\",\"sess-normal\",\"toolu_bash2\",\"result\"]",
+      "kind": "tool_result",
+      "output": {
+        "has_blob": false,
+        "preview": "Finished dev profile in 1.2s",
+        "preview_bytes": 28,
+        "total_bytes": 28,
+        "truncated": false
+      },
+      "parent": "233c8a2fe097e65505e2ed7a02fddb84",
+      "raw": "-tmp-demo/sess-normal.jsonl:13",
+      "tool_use_id": "toolu_bash2",
+      "ts": 1768471220000
+    },
+    {
+      "id": "b74efc19358536dd1b1ccb98add1bc4d",
+      "key": "[\"record\",\"sess-normal\",\"a-007\",0]",
+      "kind": "assistant_message",
+      "model": "claude-sonnet-4-5",
+      "raw": "-tmp-demo/sess-normal.jsonl:14",
+      "text": "Fixed: the build passes now.",
+      "ts": 1768471222000
+    },
+    {
+      "id": "48bb26024e0b4648eaf5233fece6012c",
+      "key": "[\"record\",\"sess-normal\",\"u-006\",0]",
+      "kind": "system",
+      "raw": "-tmp-demo/sess-normal.jsonl:16",
+      "text": "<local-command-caveat>Caveat: injected by the client.</local-command-caveat>",
+      "ts": 1768471260000
+    },
+    {
+      "id": "1d3d72373d418d15662e339f03adbf55",
+      "key": "[\"record\",\"sess-normal\",\"s-002\",0]",
+      "kind": "system",
+      "raw": "-tmp-demo/sess-normal.jsonl:17",
+      "text": "While you were away: the build was fixed.",
+      "ts": 1768471500000
+    },
+    {
+      "id": "76ff54a46b7f704220356a3df96dea36",
+      "is_error": true,
+      "key": "[\"record\",\"sess-normal\",\"a-err\",0]",
+      "kind": "error",
+      "raw": "-tmp-demo/sess-normal.jsonl:19",
+      "text": "API Error: 529 overloaded",
+      "ts": 1768471560000
+    }
+  ],
+  "session_metadata": [
+    {
+      "cost_usd": null,
+      "id": "sess-normal",
+      "title": "Fix the failing build"
+    },
+    {
+      "cost_usd": 0.0123,
+      "id": "sess-normal",
+      "title": null
+    }
+  ],
+  "usage_per_line": [
+    [
+      "msg_01",
+      100,
+      50,
+      1000,
+      10
+    ],
+    [
+      "msg_01",
+      100,
+      50,
+      1000,
+      10
+    ],
+    [
+      "msg_02",
+      200,
+      30,
+      0,
+      0
+    ],
+    [
+      "msg_02",
+      200,
+      30,
+      0,
+      0
+    ],
+    [
+      "msg_03",
+      10,
+      5,
+      0,
+      0
+    ],
+    [
+      "msg_04",
+      5,
+      5,
+      0,
+      0
+    ],
+    [
+      "msg_05",
+      1,
+      7,
+      0,
+      0
+    ],
+    [
+      "msg_err",
+      0,
+      0,
+      0,
+      0
+    ]
+  ]
+}

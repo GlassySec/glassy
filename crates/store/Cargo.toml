@@ -10,6 +10,9 @@ publish.workspace = true
 
 [dependencies]
 blackbox-core.workspace = true
+blackbox-ingest.workspace = true
+serde_json.workspace = true
+zstd.workspace = true
 rusqlite.workspace = true
 directories.workspace = true
 thiserror.workspace = true

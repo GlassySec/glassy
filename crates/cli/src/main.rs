@@ -1,10 +1,15 @@
 //! The `blackbox` command-line interface.
 #![forbid(unsafe_code)]
 
+use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
+use std::time::Instant;
 
+use anyhow::Context;
 use blackbox_core::product;
+use blackbox_ingest::{ClaudeCodeAdapter, PollStats, watch};
+use blackbox_store::{DataDir, IngestWriter, Store};
 use clap::{Parser, Subcommand, ValueEnum};
 
 #[derive(Debug, Parser)]
@@ -33,7 +38,8 @@ enum Command {
     },
     /// Import transcripts without starting the server.
     Import {
-        /// Transcript root to import (default: ~/.claude/projects).
+        /// What to import: a Claude Code `projects` directory, one project directory,
+        /// or one transcript file (default: ~/.claude/projects, or $BLACKBOX_CLAUDE_DIR/projects).
         #[arg(long)]
         path: Option<PathBuf>,
     },
@@ -128,7 +134,8 @@ fn main() -> ExitCode {
 
 fn run(command: Command) -> anyhow::Result<ExitCode> {
     let milestone = match command {
-        Command::Up { .. } | Command::Import { .. } => 2,
+        Command::Up { .. } => return up(),
+        Command::Import { path } => return import_cmd(path),
         Command::Verify => 5,
         Command::Search { .. } | Command::Export { .. } => 7,
         Command::Setup { .. } | Command::Doctor => 8,
@@ -140,6 +147,108 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         product::NAME
     );
     Ok(ExitCode::from(2))
+}
+
+fn open_store() -> anyhow::Result<Store> {
+    let dir = DataDir::resolve()?;
+    Store::open_data_dir(&dir)
+        .with_context(|| format!("opening the database in {}", dir.root().display()))
+}
+
+fn adapter_for(path: Option<PathBuf>) -> anyhow::Result<ClaudeCodeAdapter> {
+    match path {
+        Some(p) => Ok(ClaudeCodeAdapter::new(p)),
+        None => ClaudeCodeAdapter::from_env()
+            .context("could not find your home directory; pass --path or set BLACKBOX_CLAUDE_DIR"),
+    }
+}
+
+fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
+    let mut adapter = adapter_for(path)?;
+    if !adapter.root().exists() {
+        println!(
+            "No Claude Code transcripts found at {}.\n\
+             Use Claude Code at least once, or point {} at them with --path.",
+            adapter.root().display(),
+            product::NAME
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let mut store = open_store()?;
+    import_all(&mut store, &mut adapter)?;
+    Ok(ExitCode::SUCCESS)
+}
+
+/// Import everything new under the adapter root, with progress on a TTY and a
+/// summary on stdout.
+fn import_all(store: &mut Store, adapter: &mut ClaudeCodeAdapter) -> anyhow::Result<PollStats> {
+    let started = Instant::now();
+    let files = adapter.transcript_files();
+    let tty = std::io::stderr().is_terminal();
+    let mut stats = PollStats::default();
+    {
+        let mut writer = IngestWriter::new(store);
+        for (i, file) in files.iter().enumerate() {
+            stats.add(adapter.poll_file_logged(file, &mut writer)?);
+            if tty {
+                eprint!(
+                    "\rimporting {}/{} files, {} events",
+                    i + 1,
+                    files.len(),
+                    stats.events_emitted
+                );
+            }
+        }
+    }
+    if tty && !files.is_empty() {
+        eprintln!();
+    }
+    println!(
+        "Imported {} new events from {} records in {} files ({:.1}s). {} sessions, {} events in total.",
+        stats.events_emitted,
+        stats.records_read,
+        stats.files_scanned,
+        started.elapsed().as_secs_f64(),
+        store.session_count()?,
+        store.event_count()?,
+    );
+    if stats.malformed + stats.unknown + stats.files_failed > 0 {
+        println!(
+            "Skipped {} malformed lines, {} records of unknown type, {} unreadable files (BLACKBOX_LOG=warn shows where).",
+            stats.malformed, stats.unknown, stats.files_failed
+        );
+    }
+    Ok(stats)
+}
+
+fn up() -> anyhow::Result<ExitCode> {
+    let mut adapter = adapter_for(None)?;
+    let mut store = open_store()?;
+    if adapter.root().exists() {
+        import_all(&mut store, &mut adapter)?;
+    } else {
+        println!(
+            "No Claude Code transcripts at {} yet; waiting for some to appear.",
+            adapter.root().display()
+        );
+    }
+    println!(
+        "The web UI arrives in milestone 3. Watching {} for new activity (Ctrl-C to stop).",
+        adapter.root().display()
+    );
+    let root = adapter.root().to_path_buf();
+    watch::watch(&root, || {
+        let mut writer = IngestWriter::new(&mut store);
+        match adapter.poll(&mut writer) {
+            Ok(s) if s.events_emitted > 0 => {
+                println!("+{} events", s.events_emitted);
+            }
+            Ok(_) => {}
+            Err(e) => tracing::warn!(error = %e, "live import failed; will retry"),
+        }
+        true
+    });
+    Ok(ExitCode::SUCCESS)
 }
 
 #[cfg(test)]

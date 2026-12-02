@@ -8,7 +8,10 @@ use rusqlite::Connection;
 use crate::Error;
 
 /// `(version, sql)` in ascending order.
-const MIGRATIONS: &[(i64, &str)] = &[(1, include_str!("../migrations/0001_init.sql"))];
+const MIGRATIONS: &[(i64, &str)] = &[
+    (1, include_str!("../migrations/0001_init.sql")),
+    (2, include_str!("../migrations/0002_message_usage.sql")),
+];
 
 /// Latest schema version this build understands.
 pub fn latest_version() -> i64 {

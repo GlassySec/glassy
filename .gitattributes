@@ -2,3 +2,6 @@
 *.png binary
 *.gif binary
 *.zst binary
+
+# Transcript fixtures are byte-exact on purpose (CRLF lines, partial last line).
+crates/ingest/tests/fixtures/** -text

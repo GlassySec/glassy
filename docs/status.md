@@ -1,66 +1,67 @@
 # Status and handoff
 
-_Last updated: 2026-11-29, at the end of the pre-M2 dev-container step._
+_Last updated: 2026-12-02, at the end of M2._
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 ## Done
 
+The repository uses **SHA-256 object ids** (to match the GitHub repo), and history was rewritten on 2026-12-02 to remove personal details. Ids are short SHA-256 prefixes.
+
 | Commit | What |
 |---|---|
-| `034a2d8` | Repo init: `.gitignore`, `.gitattributes` (LF everywhere, needed for stable hashes and snapshots), DECISIONS.md |
-| `c7413c0` | **M1**: workspace, event model, store schema and migrations, CLI skeleton, web scaffold, CI, deny.toml, docs/event-schema.md |
-| `a459ac9` | Dev container, pnpm conversion, SHA-pinned CI, cargo-audit, Dependabot, CLAUDE.md, docs/dev-environment.md |
+| `dde9359` | Repo init: `.gitignore`, `.gitattributes` (LF everywhere, needed for stable hashes and snapshots), DECISIONS.md |
+| `f5b567d` | **M1**: workspace, event model, store schema and migrations, CLI skeleton, web scaffold, CI, deny.toml, docs/event-schema.md |
+| `2a81cee` | Dev container, pnpm conversion, SHA-pinned CI, cargo-audit, Dependabot, CLAUDE.md, docs/dev-environment.md |
+| `b7569d6` | Handoff docs for the move into the container |
+| `3e4f4cf` | pnpm lockfile + `lucide-react` release-age exemption (DECISIONS #31) |
+| `4621815` | Dev container made portable: opt-in host transcripts, Codespaces-aware firewall (DECISIONS #32) |
+| M2 commit | **M2**: Claude Code transcript adapter, incremental import, watcher, `import`/`up` (DECISIONS #33–43) |
 
-M1 last passed **natively on Windows**, before the move to pnpm and the container:
+### M2 results (in the dev container, 2026-12-02)
 
 | Check | Result |
 |---|---|
-| `cargo fmt` | clean |
-| `clippy -D warnings` | clean |
-| `cargo test` | 23 tests pass |
-| `cargo deny check` | advisories, bans, licenses and sources all ok |
-| web lint, typecheck, tests, build | lint and typecheck clean, 2 tests pass, build ok (npm at the time) |
+| `cargo fmt`, `clippy -D warnings` | clean |
+| `cargo test --workspace` | all pass (unit, adapter snapshots, store end-to-end, CLI binary) |
+| web lint, typecheck, tests | clean, 2 tests pass |
+| Smoke test against a local transcript directory (throwaway DB, aggregate checks only) | clean: no malformed or unknown records; re-import is a no-op; no orphan results; every subagent event linked |
+| `blackbox up` live mode | new files and appended lines appear within about 1 s |
 
-## Pre-M2 steps (all done 2026-12-02)
+What M2 delivers:
+- **`crates/ingest`:**
+  - `jsonl` is a generic incremental reader: cursor = offset after the last `\n` plus a head hash over `min(4 KiB, offset)`; partial lines are left for the next poll; rewrites and truncation trigger a rescan.
+  - `adapters/claude_code.rs` normalizes the transcripts, and `watch` is notify plus a 5 s polling fallback.
+- **`crates/store`:** `IngestWriter` (an `ObservationSink`) writes blobs (zstd), session upserts, events, `file_touches` and `message_usage`. Events and the cursor commit atomically, and session aggregates are recomputed on commit.
+- **`crates/core`:** `time::parse_rfc3339_ms` and `preview::{make_preview, redact}`. `redact` is still pass-through, to be replaced in M6.
+- **`blackbox import [--path]`** (projects dir, project dir, or one file) and **`blackbox up`** (import, then watch; the server comes in M3).
+- **Tests:**
+  - fixtures in `crates/ingest/tests/fixtures/projects/-tmp-demo/` (byte-exact via `.gitattributes`): normal, edits+spill, subagent, messy;
+  - insta snapshots in `crates/ingest/tests/snapshots/`;
+  - store end-to-end in `crates/store/tests/import.rs`;
+  - the CLI binary in `crates/cli/tests/import.rs`.
 
-1. Clone into WSL at `~/projects/blackbox` and open it in the dev container. **The container image has never been built.** Its scripts were written without being run; only `bash -n` was checked. Expect to fix small issues on the first build.
-2. Run `cd web && pnpm install`. This generates `web/pnpm-lock.yaml`. CI fails until it's committed, because CI runs `--frozen-lockfile`.
-   - If pnpm stops with `ERR_PNPM_IGNORED_BUILDS`, review the package. Add `pkg: false` under `allowBuilds` in `web/pnpm-workspace.yaml` if its native binary comes through optionalDependencies. Use `true` only if it genuinely needs the script, and write a DECISIONS entry explaining why.
-3. Re-run the M1 checks in the container and commit the lockfile. **Done:** everything passed in the container; the lockfile is committed with the lucide exemption (DECISIONS #31).
-4. The user says "start M2".
+Known gaps carried forward:
+- **Not yet written by M2:** FTS rows (M7) and ledger rows (M5, which backfills from the retained raw blobs).
+- **Subagent `.meta.json` timing:** it's read when the subagent file is polled. If it appears *after* the subagent's first lines were imported, those early events keep `parent_id = NULL`; later events are linked. This only matters in live mode, so revisit in M8.
+- **Dedupe on conflict is "first wins"** (no field merging yet; M8).
+- **No 1 GB benchmark yet** (M9).
 
-## Next: M2, the Claude Code transcript adapter
+## Next: M3, the minimal read API
 
-Scope:
-- `crates/ingest/src/adapters/claude_code.rs`, registered in `all_adapters()`.
-- Claude dir resolution: `BLACKBOX_CLAUDE_DIR` (`blackbox_core::product::CLAUDE_DIR_ENV`), otherwise the home dir plus `.claude`. Read `<dir>/projects/**`.
-  - In the container that resolves to `/host-claude/projects`, which is **read-only and must never be copied into the repo**.
-- Incremental JSONL reader:
-  - cursor = byte offset after the last `\n`, plus `head_hash` of the first 4 KiB;
-  - partial trailing lines are left for the next poll;
-  - tolerate malformed lines and unknown record types: `tracing::warn!` with path:line, count in `PollStats`, never panic.
-- Store each raw line as a zstd blob (`blobs` table, sha256 of the uncompressed bytes). Events reference it through `raw_blob`, `raw_origin` and `raw_line`.
-- Normalize into `Session` and `Event`. The transcript facts are below.
-- Write **redaction-ready** previews. The real redaction engine arrives in M6, so add a pass-through hook now with truncation of about 4 KiB and full output in blobs.
-- `blackbox import [--path]` with terminal progress. `blackbox up` imports, and the server comes in M3.
-- `notify` watcher, debounced at 250 ms.
-- Synthetic fixtures under `crates/ingest/tests/fixtures/`:
-  - normal session
-  - subagent (main file plus `subagents/agent-*.jsonl` plus `.meta.json`)
-  - Edit/Write with `structuredPatch`
-  - Bash failure with `Exit code N`
-  - spilled long output (`tool-results/*.txt`)
-  - malformed line
-  - unknown record type
-  - partially written last line
-  - a huge session, generated in the test rather than committed
-- insta snapshots of the normalized events.
-- Dependencies to add, each justified in the commit or DECISIONS:
-  - `zstd` (raw retention)
-  - `chrono` (RFC 3339 timestamps); `time` would also do, so pick one
-  - `notify` (watcher)
-  - possibly `rayon` (parallel parse). Measure first; std threads may suffice.
-- I removed the internal path dependencies (`blackbox-store` and friends) and `chrono`/`zstd` from `[workspace.dependencies]` in M1 because Cargo 1.100 warns on unused workspace deps. **Add them back when they're used.**
+From the plan:
+- axum on 127.0.0.1;
+- per-launch token → `HttpOnly; SameSite=Strict` cookie via `/auth?t=…`, then a redirect;
+- a `Host`/`Origin` guard;
+- `GET /api/v1/sessions` and `GET /api/v1/sessions/:id/events`;
+- the embedded UI (rust-embed);
+- `blackbox up` serves and opens the browser;
+- API integration tests, including token and Host/Origin checks.
+
+Notes for M3:
+- Order events by `(ts, seq)`.
+- The tool card joins a call with its `tool_result` through `parent_id`. Results inherit `tool_name`.
+- Subagent events have `agent_id` and `parent_id` = the launching `subagent` event.
+- "Reveal" (raw content) must read blobs (`Store::read_blob`); previews are the only text in columns.
 
 ## Claude Code transcript format (learned from real files; not written down elsewhere)
 
@@ -113,6 +114,7 @@ There are 21 types. Most are undocumented internals.
 
 - `message.content` is a **string** for a real user prompt. It can also be an **array of `tool_result` blocks**: `tool_use_id`, `content` (a string **or** an array of `{type:text,text}`), and sometimes `is_error`.
 - `isMeta: true` marks injected or meta messages, which shouldn't count as prompts.
+- **Subagent transcripts reuse the parent prompt's `promptId`** on the subagent's task prompt (seen consistently in real subagent transcripts). So `Prompt` dedupe keys are main-thread only (DECISIONS #40).
 - `toolUseResult` is the structured result, and its shape varies by tool. **It is sometimes a plain string**, for example on errors or rejections.
   - **Bash / PowerShell:** `stdout`, `stderr`, `interrupted`, `isImage`, `noOutputExpected`, sometimes `persistedOutputPath` and `persistedOutputSize` (spilled output), `bashEditDiff`, `gitOperation`. There is **no exit code field**. On failure, the `tool_result` text starts with `Exit code N` and `is_error: true`. Parse that (best-effort). Without an error, record 0 as `inferred_success`.
   - **Write / Edit:** `type`, `filePath`, `content`, `structuredPatch` (diff hunks ready to use: `oldStart`/`oldLines`/`newStart`/`newLines`/`lines`), `originalFile`, `userModified`.
@@ -146,6 +148,10 @@ There are 21 types. Most are undocumented internals.
 
 ## Gotchas hit so far
 
+- **The repo is SHA-256.** GitHub refuses a push from a SHA-1 repo ("does not support this repository's hash algorithm"). It was converted with `git fast-export | git fast-import` into a `--object-format=sha256` repo. Git 2.47 handles it fine.
+- **Commit identity:** `momo774 <momo774@users.noreply.github.com>` is set in the repo config (the container's global gitconfig differs). Commit with `TZ=UTC` so no timezone leaks.
+- The bundled SQLite rejects double-quoted string literals (`"x"`); use single quotes. For ad-hoc DB checks in the container (there's no `sqlite3` CLI), Node 24's `node:sqlite` works read-only.
+- In `perl -pe 's|…|…|'`, a `\|` inside the pattern is alternation, not a literal pipe, and it silently matched at the start of a file once. Use another delimiter.
 - `offset` is an SQL keyword. The column is called `byte_offset`.
 - FTS5 trigram queries must be quoted phrases (`"\"id_rsa\""`), and need at least 3 characters.
 - `sha2` 0.11 works with `hex::encode(&digest[..16])`.
@@ -158,7 +164,7 @@ There are 21 types. Most are undocumented internals.
 
 ## Open questions (ask the user when relevant; don't block on them)
 
-- **Repository URL:** `Cargo.toml` has the placeholder `https://github.com/OWNER/blackbox`.
+- ~~Repository URL~~: resolved; `https://github.com/momo774/blackbox` (in `Cargo.toml`).
 - **Published name:** `blackbox` is probably taken on crates.io and npm, so `npx blackbox` needs a free name. Decide before M9's cargo-dist config.
 - **OWASP ASI IDs:** to verify before M6.
 - **pnpm build-script approvals:** settle them once the first `pnpm install` has run in the container.
@@ -166,6 +172,4 @@ There are 21 types. Most are undocumented internals.
 
 ## Decisions in progress (not yet in DECISIONS.md)
 
-- **M2 parallelism:** start single-threaded with a fast line splitter (`memchr` comes in through serde_json) and measure against the 1 GB target before adding `rayon`.
-- **M2 previews:** truncate to about 4 KiB at a UTF-8 boundary, keep the full output in blobs, and mark `truncated`. Spilled `tool-results/*.txt` files are read and stored as blobs at import, so they survive cleanup too.
-- **Session `ended_at`:** the last record timestamp. There's no explicit end record; a hook `SessionEnd` can refine it in M8.
+None. The M2 choices are recorded as DECISIONS #33–43.
