@@ -26,8 +26,8 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 ## 2. Decisions only you can make
 
 - [ ] **Confirm the name.** The package is `glassbox-agent` and the command is `glassbox` (DECISIONS #82). If it changes again, tell the agent; `docs/RENAMING.md` describes how.
-- [ ] **Copyright holder for `LICENSE`/`NOTICE`.** Apache-2.0 needs a holder in the notice, for example a company name or "The glassbox authors". **Don't use a personal name or email unless you want it public.** Tell the agent which; it writes the files.
-- [ ] **How people report security issues.** Recommended: GitHub's *private vulnerability reporting* (no email address published). See section 3. The agent writes `SECURITY.md` to match.
+- [x] **Copyright holder:** "The glassbox authors" (`LICENSE` and `NOTICE` are in place). Change it only if you want a company name there later.
+- [x] **Security reports:** `SECURITY.md` points reporters to GitHub's private vulnerability reporting. **You still have to switch that on** (section 3).
 - [ ] **OWASP Agentic Top 10 ids** on the risk rules are marked *unverified*. Before v0.1.0, check them against the official list at genai.owasp.org (or allowlist that domain so the agent can).
 - [ ] **macOS and Windows code signing:** sign, or ship unsigned for v0.1? Unsigned binaries work, but macOS Gatekeeper and Windows SmartScreen show warnings. Signing needs an Apple Developer account (about $99/year) and a Windows code-signing certificate. Unsigned is fine for an early release; the npm and Homebrew installs mostly avoid the prompts.
 
@@ -38,10 +38,11 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
   - Ask the **agent** to update `Cargo.toml` `repository`, the README clone commands, and `docs/RENAMING.md`.
 - [ ] **Make the repository public** (when you're ready). First ask the **agent** to run `scripts/check-public-safety.sh --history` one more time and review the result. Everything already in history becomes public.
 - [ ] *Settings → Code security*:
-  - [ ] Private vulnerability reporting: **Enable**.
+  - [ ] Private vulnerability reporting: **Enable**. Required: `SECURITY.md` and the issue form send reporters there.
   - [ ] Dependabot alerts and security updates: **Enable**.
   - [ ] Secret scanning and **push protection**: **Enable** (free for public repos).
 - [ ] *Settings → Branches*: optionally protect `main` (require the CI checks to pass). Note: the agent currently pushes straight to `main`. If you require pull requests, tell it to open PRs instead.
+- [ ] **New maintainers:** when someone joins, point them to `MAINTAINERS.md` and `CONTRIBUTING.md`. Before their first commit they set up a private email, UTC commits, the safety hooks and their own `.git/info/safety-patterns`. Give them the smallest role that works (Write, not Admin).
 - [ ] *About* (repo home page): a description ("Local-first flight recorder and session replay for AI coding agents"), topics (`claude-code`, `ai-agents`, `observability`, `security`, `rust`), and later a social preview image.
 
 ## 4. Registry accounts (You, once)
@@ -63,8 +64,9 @@ Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io 
 **The agent prepares; you press the button.**
 
 1. **Agent (milestone M9):**
+   - Already done: `LICENSE`, `NOTICE`, `SECURITY.md`, `CONTRIBUTING.md`, `MAINTAINERS.md`, `CHANGELOG.md`, issue and PR templates, and the `public-safety` CI check.
    - cargo-dist configuration: release binaries for macOS, Linux and Windows, the npm installer package `glassbox-agent`, and the Homebrew formula;
-   - `LICENSE`, `NOTICE` (with your section-2 choice), `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `docs/architecture.md`;
+   - `docs/architecture.md`;
    - `glassbox demo`, the performance pass, fuzzing, `purge`;
    - then a version bump to `0.1.0` and a release-notes draft.
 

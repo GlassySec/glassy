@@ -185,3 +185,11 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - **Compatibility with the working name:** `setup`/`doctor` recognize old `blackbox hook` commands, and a leftover `blackbox` data directory is reported with move instructions (never moved automatically). A carried-over `blackbox.db` is used as is.
     - **Not renamed on purpose:** the GitHub repo (only the maintainers can rename it), and the dev container's compose project and workspace path (renaming them would orphan existing volumes, including the in-container Claude Code login). See `docs/RENAMING.md`.
     - **The maintainer-only steps to finalize and release** (accounts, tokens, repo settings, tagging) are tracked in `docs/MAINTAINER_TODO.md`.
+
+## Open-source governance
+
+83. **Public-repo rules for everyone, not just this workstation.**
+    - `CONTRIBUTING.md` (three rules: no secrets, no personal information, no real agent data or statistics derived from it), `MAINTAINERS.md` (identity, hooks with personal patterns per maintainer, reviewing sensitive paths such as workflows, the dev container, scripts, build files and dependencies, incident response, tokens, releases, security reports), `SECURITY.md` (private reporting through GitHub, scope and documented limits), a PR template with the safety checklist, and issue forms that warn against pasting transcripts or secrets. Blank issues are disabled, and security goes to the private channel.
+    - A `public-safety` CI job runs `scripts/check-public-safety.sh --range` on every push and PR: content, new file names and commit messages, but not contributors' git identities, which are theirs to choose.
+    - Hooks and CI invoke the script through `bash`. Its executable bit was recorded as 644 because the repo uses `core.filemode=false` (created on Windows); that's now fixed in the index.
+    - **License:** the official Apache-2.0 text (byte-identical to apache.org's `LICENSE-2.0.txt`, verified by SHA-256), with "The glassbox authors" as copyright holder in `NOTICE`, a common form for multi-contributor projects that names no individual.

@@ -1,0 +1,24 @@
+# Changelog
+
+All notable changes to glassbox are recorded here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and versions follow [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+The first release (0.1.0) is in preparation; nothing has been published yet.
+
+### Added
+- **Import of Claude Code sessions:** past and live, from `~/.claude/projects` on macOS, Linux and Windows. It covers subagents, edits with diffs, spilled long outputs and best-effort exit codes. Raw records are kept compressed, so history survives Claude Code's transcript cleanup.
+- **Optional Claude Code hook** (`glassbox setup claude-code`) for sub-second live updates. Hook and transcript reports of the same action merge into one event.
+- **Local web UI** on `127.0.0.1`:
+  - a sessions list, and a session replay with tool cards, inline diffs and nested subagents;
+  - keyboard navigation and a command palette (Ctrl/Cmd+K);
+  - full-text search with filters, a risk feed, a files view, and live updates.
+- **Risk highlighting:** user-extensible TOML rules for secret reads, destructive commands, remote code execution, network uploads, new domains and MCP servers, package installs and publishes, and changes to CI, agent or shell-startup files, plus prompt-injection heuristics. Findings explain what matched. OWASP Agentic Top 10 mappings are marked unverified.
+- **Secret redaction** in everything the timeline shows, search, risk explanations and exports.
+- **Tamper-evident ledger:** a hash chain over every ingested record, Ed25519-signed checkpoints, and `glassbox verify`.
+- **Export:** a self-contained, offline HTML report (strict CSP, no network), Markdown and JSON.
+- **Commands:** `glassbox` / `up`, `import`, `search`, `export`, `verify`, `setup claude-code`, `doctor`, `hook`.
+- Security policy, contribution and maintainer guides, and public-repo safety checks in CI.
+
+### Changed
+- The project was renamed from its working name `blackbox` to **glassbox** (package `glassbox-agent`). Old hook entries and an old data directory are recognized; see `docs/RENAMING.md`.

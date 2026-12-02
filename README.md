@@ -152,6 +152,10 @@ All development happens in an isolated dev container (Rust, Node 24, pnpm, and a
 | [docs/event-schema.md](docs/event-schema.md) | The event model, dedupe keys, the ledger |
 | [docs/api.md](docs/api.md) | The local HTTP API and its security rules |
 | [docs/PUBLIC_REPO_SAFETY.md](docs/PUBLIC_REPO_SAFETY.md) | Rules every commit must follow (no secrets, no personal data) |
+| [CONTRIBUTING.md](CONTRIBUTING.md) | How to contribute, and the public-repo rules (no secrets, no personal data, no real transcripts) |
+| [MAINTAINERS.md](MAINTAINERS.md) | Extra rules for maintainers: reviews, sensitive changes, incidents, releases |
+| [SECURITY.md](SECURITY.md) | How to report a vulnerability privately, and what's in scope |
+| [CHANGELOG.md](CHANGELOG.md) | What changed in each release |
 | [docs/MAINTAINER_TODO.md](docs/MAINTAINER_TODO.md) | What the maintainers still need to do to release (accounts, repo settings, tagging) |
 | [docs/RENAMING.md](docs/RENAMING.md) | The name, and compatibility with the old working name |
 
@@ -159,4 +163,4 @@ Before each milestone commit: `cargo fmt --all`, `cargo clippy --workspace --all
 
 ## License
 
-Apache-2.0 (as declared in the package metadata). The full license text will be added before the first release.
+[Apache License 2.0](LICENSE). Copyright 2026 The glassbox authors (see [NOTICE](NOTICE)).

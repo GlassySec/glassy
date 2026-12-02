@@ -66,7 +66,8 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `2544140` | **M7b**: export (HTML/MD/JSON), Playwright e2e in CI (DECISIONS #71–74) |
 | `369dfcc` | **M8**: hook, spool adapter, cross-source merge, `setup claude-code`, `doctor`, MSRV 1.89 (DECISIONS #75–80) |
 | `46a23c4` | Renaming checklist (DECISIONS #81) |
-| rename commit | Rename to **glassbox** (package `glassbox-agent`), compatibility for the old name, `docs/MAINTAINER_TODO.md` (DECISIONS #82) |
+| `b60a8e6` | Rename to **glassbox** (package `glassbox-agent`), compatibility for the old name, `docs/MAINTAINER_TODO.md` (DECISIONS #82) |
+| governance commit | LICENSE, NOTICE, SECURITY, CONTRIBUTING, MAINTAINERS, CHANGELOG, issue and PR templates, `public-safety` CI job (DECISIONS #83) |
 
 ### M2 results (in the dev container, 2026-12-02)
 

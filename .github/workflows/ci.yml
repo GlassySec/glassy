@@ -55,6 +55,25 @@ jobs:
           path: web/dist
           retention-days: 3
 
+  public-safety:
+    name: Public-repo safety (no secrets or personal data added)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Scan what this push or pull request adds
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && github.event.pull_request.base.sha || github.event.before }}
+          HEAD_SHA: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.sha || github.sha }}
+        run: |
+          # New branches and first pushes have no "before"; scan the head commit then.
+          if [ -z "$BASE" ] || [[ "$BASE" =~ ^0+$ ]] || ! git cat-file -e "$BASE" 2>/dev/null; then
+            BASE="$HEAD_SHA~1"
+          fi
+          bash scripts/check-public-safety.sh --range "$BASE..$HEAD_SHA"
+
   guard:
     name: Product does not depend on the dev container
     runs-on: ubuntu-latest

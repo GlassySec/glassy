@@ -23,11 +23,12 @@ Nothing committed may contain:
      - UUIDs, since real session ids are UUIDs (fixtures use ids like `sess-normal`);
      - forbidden files (`.env*`, `local.env`, `*.db`, `*.key`, `*.pem`, `id_*`, credentials, `settings.local.json`) and `.jsonl` outside `crates/ingest/tests/fixtures/`;
      - identity: commits must use a noreply email (`<handle>@users.noreply.github.com`) and a `+0000` timezone.
-2. **Personal identifiers stay local.** The maintainer's own names, emails and private project names are listed in `.git/info/safety-patterns`, one regex per line. That file lives inside `.git`, so it is never committed or pushed, and this file never needs to name them. Create it on every clone.
-3. **Hooks:** a local `pre-commit` runs the staged check and `pre-push` runs `--history`. Hooks aren't versioned, so install them on each clone:
+2. **Personal identifiers stay local.** **Each maintainer** lists their own names, emails, usernames and private project names in `.git/info/safety-patterns` in their own clone, one regex per line. That file lives inside `.git`, so it is never committed or pushed, and this file never needs to name them. Create it on every clone.
+3. **CI:** the `public-safety` job runs `scripts/check-public-safety.sh --range` on every push and pull request. It checks what was added (content, new file names, commit messages) against the public patterns, for everyone. Identity rules aren't checked there: they're for maintainers, and the hooks enforce them.
+4. **Hooks:** a local `pre-commit` runs the staged check and `pre-push` runs `--history`. Hooks aren't versioned, so install them on each clone:
    ```bash
-   printf '#!/usr/bin/env bash\nexec "$(git rev-parse --show-toplevel)/scripts/check-public-safety.sh"\n' > .git/hooks/pre-commit
-   printf '#!/usr/bin/env bash\nexec "$(git rev-parse --show-toplevel)/scripts/check-public-safety.sh" --history\n' > .git/hooks/pre-push
+   printf '#!/usr/bin/env bash\nexec bash "$(git rev-parse --show-toplevel)/scripts/check-public-safety.sh"\n' > .git/hooks/pre-commit
+   printf '#!/usr/bin/env bash\nexec bash "$(git rev-parse --show-toplevel)/scripts/check-public-safety.sh" --history\n' > .git/hooks/pre-push
    chmod +x .git/hooks/pre-commit .git/hooks/pre-push
    ```
    Never bypass them (`--no-verify`, `core.hooksPath`). If the check is wrong, fix the check in its own reviewed commit.
@@ -35,7 +36,7 @@ Nothing committed may contain:
 ## Checklist for every commit
 
 - [ ] Re-read this file.
-- [ ] Identity is `momo774 <momo774@users.noreply.github.com>` (set in the repo config), and the commit runs with `TZ=UTC`.
+- [ ] Identity is your GitHub **noreply** address (`<id>+<username>@users.noreply.github.com`, shown at github.com/settings/emails), set in this repo's git config, and the commit runs with `TZ=UTC`.
 - [ ] `git diff --cached` reviewed **by eye**. The scanner is a safety net, not a substitute.
 - [ ] No content, names, paths, ids or statistics derived from real transcripts (`/host-claude`, `~/.claude`) in code, docs, fixtures, snapshots or the **commit message**. Describe real-data checks generically ("a smoke test against a local transcript directory passed").
 - [ ] Fixtures and examples are synthetic: placeholder paths (`/tmp/demo`, `<you>`, `/path/to/...`), synthetic ids, `example.com`/`.test` domains.

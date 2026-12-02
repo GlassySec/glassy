@@ -4,6 +4,12 @@
 #   scripts/check-public-safety.sh            check what is staged for commit
 #   scripts/check-public-safety.sh --history  check every commit, message and
 #                                             blob reachable from any ref (before a push)
+#   scripts/check-public-safety.sh --range BASE..HEAD
+#                                             check what a push or pull request adds:
+#                                             added lines, new file names and commit
+#                                             messages in that range (used by CI for
+#                                             everyone; skips the maintainer-only
+#                                             identity rules)
 #
 # Exits non-zero and lists findings if anything looks like a secret, personal
 # data, or real (non-synthetic) agent data. Personal identifiers are never
@@ -16,7 +22,15 @@
 set -uo pipefail
 
 mode="staged"
-[ "${1:-}" = "--history" ] && mode="history"
+range=""
+case "${1:-}" in
+    --history) mode="history" ;;
+    --range)
+        mode="range"
+        range="${2:-}"
+        [ -n "$range" ] || { echo "usage: $0 --range BASE..HEAD" >&2; exit 2; }
+        ;;
+esac
 
 root="$(git rev-parse --show-toplevel)" || exit 2
 cd "$root" || exit 2
@@ -126,6 +140,18 @@ if [ "$mode" = "staged" ]; then
         printf '%s' "$path" | grep -qE "$skip_content" && continue
         scan_text "$path" < <(git diff --cached --no-color -U0 -- "$path" | grep '^+' | grep -v '^+++' | sed 's/^+//')
     done < <(git diff --cached --name-only -z --diff-filter=ACMR)
+elif [ "$mode" = "range" ]; then
+    echo "public-safety: checking what $range adds" >&2
+    # Contributors' own git identities are their business; the noreply and
+    # UTC rules apply to maintainers via the local hooks.
+    while read -r c; do
+        scan_text "commit $c message" < <(git log -1 --format='%B' "$c")
+    done < <(git rev-list "$range")
+    while IFS= read -r -d '' path; do
+        check_path "$path"
+        printf '%s' "$path" | grep -qE "$skip_content" && continue
+        scan_text "$path" < <(git diff --no-color -U0 "$range" -- "$path" | grep '^+' | grep -v '^+++' | sed 's/^+//')
+    done < <(git diff --name-only -z --diff-filter=ACMR "$range")
 else
     echo "public-safety: checking all history (commits, messages, blobs)" >&2
     while read -r c; do

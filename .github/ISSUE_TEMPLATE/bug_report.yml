@@ -1,0 +1,46 @@
+name: Bug report
+description: Something doesn't work as documented.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **This issue will be public.** glassbox records agent activity, so its output can contain secrets and personal data.
+        **Don't paste transcripts, prompts, command output, database files or logs** without removing API keys, tokens, passwords, names, emails and home-directory paths first.
+        Security problems: don't use this form; see SECURITY.md.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: Use synthetic data where you can.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: glassbox version (`glassbox --version`)
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: Operating system
+      placeholder: e.g. macOS 15, Ubuntu 24.04, Windows 11
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `glassbox doctor` (with paths and names removed)
+      render: text
+  - type: checkboxes
+    id: privacy
+    attributes:
+      label: Privacy check
+      options:
+        - label: I removed secrets and personal details from everything I pasted.
+          required: true
