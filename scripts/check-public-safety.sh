@@ -70,7 +70,9 @@ pii_patterns=(
 )
 # Matches that are fine: placeholders, synthetic domains, the container user,
 # the noreply identities, and GitHub's own placeholder addresses.
-allow='(<you>|/home/dev\b|/home/\$|/Users/<|noreply@anthropic\.com|users\.noreply\.github\.com|@example\.(com|org)|@[a-z0-9.-]+\.(test|invalid|example)\b|@types/|@tanstack/|@eslint/|@vitejs/|@testing-library/|@tailwindcss/|@anthropic-ai/|git@github\.com)'
+# Also the cargo-dist release bot (admin+bot@axo.dev) and the standard
+# Homebrew prefix (/home/linuxbrew), both in the generated release.yml.
+allow='(<you>|/home/dev\b|/home/\$|/Users/<|noreply@anthropic\.com|users\.noreply\.github\.com|@example\.(com|org)|@[a-z0-9.-]+\.(test|invalid|example)\b|@types/|@tanstack/|@eslint/|@vitejs/|@testing-library/|@tailwindcss/|@anthropic-ai/|git@github\.com|admin\+bot@axo\.dev|/home/linuxbrew\b)'
 
 personal_patterns=()
 if [ -f "$personal_file" ]; then
