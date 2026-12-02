@@ -1,7 +1,45 @@
 # Status and handoff
 
-_Last updated: 2026-12-02, at the end of M6._
+_Last updated: 2026-12-02, end of day (after M6; next: M7)._
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
+
+## Resume here (state at end of 2026-12-02)
+
+**Where things are:**
+- M1–M6 are done, committed and pushed to `main`.
+- **Next is M7** (see "Next: M7" below).
+- The working tree is clean.
+- Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
+
+**Waiting on the user (agents: remind them; don't do these yourself):**
+1. **Before the next container rebuild:** copy `.devcontainer/local.env.example` to `.devcontainer/local.env` and set `BLACKBOX_HOST_CLAUDE_PROJECTS` to the Windows `.claude/projects` path (as WSL sees it). Otherwise `/host-claude` is empty after the rebuild.
+2. **Rebuild the container** (it adds the GitHub CLI). Then run `gh auth login` in a container terminal with a fine-grained token limited to this repo (Actions: read, Pull requests: read and write). After that, agents can check CI and handle PRs.
+3. **Close Dependabot PR #1** (`@types/node` 24 → 26): don't merge it (DECISIONS #59). The config now ignores those majors.
+4. **Check that CI is green** after the latest pushes, especially the Windows ACL test fix (`cd0db04`) and M6.
+5. Optional: allowlist `static.rust-lang.org`, so agents can compile-check Windows-only code locally.
+
+**Decisions still open (defaults in brackets):**
+- **Playwright browser tests (M7):** [run in CI only] or allowlist their download hosts.
+- **Published crate/npm name** before M9 packaging (`blackbox` is probably taken).
+- **VS Code marketplace/server hosts on the firewall allowlist:** [keep].
+- **OWASP ids** on risk rules: shipped "unverified". Verify before release.
+- Remove the `lucide-react@1.84.0` release-age exemption once that version is more than 3 days old (DECISIONS #31).
+
+**Known gaps and risks (not bugs, but don't lose track):**
+- **Not yet verified:** the dev container rebuild with the new opt-in mount and firewall switch; Codespaces; and the UI in a real browser beyond the user's quick look. There are no Playwright tests yet.
+- **Not yet confirmed:** that CI's `cargo deny` and `cargo audit` accept every dependency added since M2. They aren't installed locally.
+- **Not reflected in the UI:** session titles, project paths and branch names aren't redacted, and the README says so.
+- **Live mode:** a subagent's first events can stay unlinked if its `.meta.json` appears late.
+- **Merging:** on a dedupe conflict, the first copy wins. Merging arrives with the hook in M8.
+- **Coverage gaps:** records newer than the latest checkpoint aren't covered by a signature, and the signing key is local. Both are documented.
+- **Not done yet:** the performance benchmark (1 GB) and the fuzz targets (M9).
+- **Data in the container** (`~/.local/share/blackbox`) is lost on rebuild.
+
+**Remaining milestones:**
+- **M7:** search, live updates, risk feed, files view, export, command palette, Playwright.
+- **M8:** Claude Code hook (spool), cross-source merge, `setup claude-code`, `doctor`.
+- **M9:** `demo`, packaged installers via cargo-dist (so anyone on any OS can install without Rust or pnpm), LICENSE/SECURITY/CONTRIBUTING, performance pass, fuzzing.
+
 
 ## Done
 
@@ -22,6 +60,7 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `340ccf4` | **M5**: tamper-evident ledger, signed checkpoints, `blackbox verify` (DECISIONS #53–57) |
 | `49078d0`, `cd0db04`, `9a26661` | README; Windows ACL policy and test fixes for CI (DECISIONS #58); Dependabot `@types/node` rule (#59) |
 | `ee3e791` | **M6**: risk engine, rules file, redaction (DECISIONS #60–64) |
+| `04a3530` | GitHub CLI in the dev container, logged out by default (DECISIONS #65) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
