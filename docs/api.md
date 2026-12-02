@@ -1,0 +1,34 @@
+# Local HTTP API (v1)
+
+`blackbox up` serves the API and the embedded UI on `127.0.0.1` only (`--port`, default: any free port). Everything is read-only `GET`.
+
+## Authentication and request rules
+
+1. On start, `blackbox` prints a sign-in link, `http://127.0.0.1:<port>/auth?t=<token>`. The token is 256 random bits, new on every launch.
+2. `GET /auth?t=<token>` sets the cookie `blackbox_<port>` (a separate random value; `HttpOnly; SameSite=Strict; Path=/`) and redirects to `/`, which removes the token from the address bar. The link stays valid until the process exits.
+3. Every other path needs that cookie. Without it, `/api/*` returns `401 {"error":"unauthorized"}` and pages return a short HTML explanation.
+4. On every request, including `/auth`:
+   - `Host` must be exactly `127.0.0.1:<port>` or `localhost:<port>`, otherwise `403`. This defeats DNS rebinding.
+   - If `Origin` is present, it must be `http://127.0.0.1:<port>` or `http://localhost:<port>`. `Sec-Fetch-Site: cross-site` is refused. Both return `403`.
+   - Methods other than `GET`/`HEAD` return `405`.
+5. Every response carries `Content-Security-Policy: default-src 'self'; img-src 'self' data:; connect-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`, plus `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cross-Origin-{Opener,Resource}-Policy: same-origin`. API responses use `Cache-Control: no-store`.
+
+All text in responses comes from **preview columns** (redacted, at most 4 KiB). It is untrusted data: clients must render it as text, never as HTML.
+
+## Endpoints
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/meta` | `{name, version, api}` |
+| `GET /api/v1/sessions?limit&offset` | `{sessions: [Session]}`, most recent first. `limit` defaults to 1000 (max 10000). |
+| `GET /api/v1/sessions/{id}` | `Session`, or `404` |
+| `GET /api/v1/sessions/{id}/events?limit&offset` | `{events: [Event], total, next_offset}` in display order `(ts, seq)`. `limit` defaults to 10000 (max 50000). `404` if the session doesn't exist. |
+
+**Session:** `id, agent, project_path, git_branch, title, started_at, ended_at, models[], tokens{input, output, cache_read, cache_creation}, cost_usd, action_count, files_changed, event_count, risk_max, risk_counts`.
+
+**Event:** `id, parent_id, agent_id, seq, ts, kind, tool_name, tool_use_id, prompt_id, text, input, input_truncated, output{preview, bytes, truncated, has_full}, exit_code, exit_code_origin, is_error, duration_ms, model, file{path, op, hunks[]}, sources[], risk_max, raw{origin, line}`.
+- `input` is parsed JSON when the preview is complete; when `input_truncated` is set, it's the cut preview as a string.
+- A tool call and its `tool_result` share `tool_use_id`, and the result's `parent_id` is the call's `id`.
+- Kinds and fields are described in `docs/event-schema.md`. Timestamps are ms since the epoch (UTC).
+
+The UI is served from the same origin. Unknown extension-less paths return `index.html` (client-side routes). A build without `web/dist` serves a short "UI not built" page instead.

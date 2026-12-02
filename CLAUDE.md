@@ -42,7 +42,7 @@ blackbox is a local-first flight recorder and session replay for AI coding agent
 - `crates/server`: axum API, SSE, and the embedded UI.
 - `crates/cli`: the `blackbox` binary.
 - `web/`: React, TypeScript, Vite, Tailwind, shadcn conventions. Raw HTML rendering is banned by lint, because transcript content is hostile.
-- Docs: `docs/event-schema.md`, `docs/dev-environment.md`, `DECISIONS.md`.
+- Docs: `docs/event-schema.md`, `docs/api.md`, `docs/dev-environment.md`, `DECISIONS.md`.
 
 ## Environment notes
 

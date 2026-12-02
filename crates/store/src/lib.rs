@@ -5,6 +5,7 @@
 pub mod ingest;
 pub mod migrate;
 pub mod paths;
+pub mod read;
 
 use std::path::Path;
 
@@ -25,6 +26,10 @@ pub enum Error {
         "database schema version {found} is newer than this build supports ({supported}); upgrade blackbox"
     )]
     SchemaTooNew { found: i64, supported: i64 },
+    #[error(
+        "database schema version {found} is older than this build ({supported}); run `blackbox import` to upgrade it"
+    )]
+    SchemaTooOld { found: i64, supported: i64 },
     #[error("could not determine a data directory for this platform; set BLACKBOX_DATA_DIR")]
     NoDataDir,
 }
@@ -50,6 +55,25 @@ impl Store {
     pub fn open_data_dir(dir: &DataDir) -> Result<Self, Error> {
         dir.ensure()?;
         Self::open(&dir.db_path())
+    }
+
+    /// Open an existing database read-only (API readers). It is never
+    /// migrated; a database at a different schema version is refused.
+    pub fn open_read_only(path: &Path) -> Result<Self, Error> {
+        let conn = Connection::open_with_flags(
+            path,
+            rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
+        )?;
+        conn.busy_timeout(std::time::Duration::from_secs(5))?;
+        let found = migrate::current_version(&conn)?;
+        let supported = migrate::latest_version();
+        if found > supported {
+            return Err(Error::SchemaTooNew { found, supported });
+        }
+        if found < supported {
+            return Err(Error::SchemaTooOld { found, supported });
+        }
+        Ok(Self { conn })
     }
 
     /// In-memory database for tests.

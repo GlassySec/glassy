@@ -17,6 +17,7 @@ path = "src/main.rs"
 blackbox-core.workspace = true
 blackbox-ingest.workspace = true
 blackbox-store.workspace = true
+blackbox-server.workspace = true
 anyhow.workspace = true
 clap.workspace = true
 tracing.workspace = true

@@ -1,6 +1,6 @@
 # Status and handoff
 
-_Last updated: 2026-12-02, at the end of M2._
+_Last updated: 2026-12-02, at the end of M3._
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 ## Done
@@ -15,7 +15,8 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and histo
 | `b7569d6` | Handoff docs for the move into the container |
 | `3e4f4cf` | pnpm lockfile + `lucide-react` release-age exemption (DECISIONS #31) |
 | `4621815` | Dev container made portable: opt-in host transcripts, Codespaces-aware firewall (DECISIONS #32) |
-| M2 commit | **M2**: Claude Code transcript adapter, incremental import, watcher, `import`/`up` (DECISIONS #33–43) |
+| `bc93fdc` | **M2**: Claude Code transcript adapter, incremental import, watcher, `import`/`up` (DECISIONS #33–43) |
+| M3 commit | **M3**: local read API, auth and guards, embedded UI, `up` serves (DECISIONS #44–48, `docs/api.md`) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
@@ -46,22 +47,38 @@ Known gaps carried forward:
 - **Dedupe on conflict is "first wins"** (no field merging yet; M8).
 - **No 1 GB benchmark yet** (M9).
 
-## Next: M3, the minimal read API
+### M3 results (2026-12-02)
 
-From the plan:
-- axum on 127.0.0.1;
-- per-launch token → `HttpOnly; SameSite=Strict` cookie via `/auth?t=…`, then a redirect;
-- a `Host`/`Origin` guard;
-- `GET /api/v1/sessions` and `GET /api/v1/sessions/:id/events`;
-- the embedded UI (rust-embed);
-- `blackbox up` serves and opens the browser;
-- API integration tests, including token and Host/Origin checks.
+- **`crates/server`:**
+  - auth flow, Host/Origin/Sec-Fetch-Site guards, CSP and security headers;
+  - `/api/v1/{meta, sessions, sessions/{id}, sessions/{id}/events}`;
+  - the embedded UI (`build.rs`) with client-side-route fallback;
+  - `start()` on 127.0.0.1 in its own thread. The API is documented in `docs/api.md`.
+- **`crates/store/src/read.rs`:** serializable `SessionSummary`/`EventView`/`EventPage`, plus `Store::open_read_only`, which refuses a different schema version.
+- **`blackbox up`:** imports, serves, prints the sign-in link, opens the browser (`--no-open` to skip) and keeps watching.
+- **Tests (`crates/server/tests/api.rs`):**
+  - unauthenticated and forged-cookie refusal;
+  - Host rebinding variants, Origin and `Sec-Fetch-Site`, `405` for POST;
+  - paging and order, call/result joins, hunks;
+  - hostile content comes back only as JSON data;
+  - a real-socket test of `start()`.
+- **Verified by hand:** `up --no-open` on the fixtures, then curl: login 303 + cookie → index (CSP) → hashed JS asset (immutable) → API; no cookie → 401; foreign Host → 403.
 
-Notes for M3:
-- Order events by `(ts, seq)`.
-- The tool card joins a call with its `tool_result` through `parent_id`. Results inherit `tool_name`.
-- Subagent events have `agent_id` and `parent_id` = the launching `subagent` event.
-- "Reveal" (raw content) must read blobs (`Store::read_blob`); previews are the only text in columns.
+## Next: M4, the UI (sessions list and session replay)
+
+From the plan: a polished **sessions list** (virtualized; project, start, duration, agent, model, actions, files changed, risk badges, cost; filters) and **session replay**, the hero screen:
+- a timeline of prompts, assistant markdown and per-tool cards;
+- shell cards with a "best-effort" exit-code chip and collapsible output;
+- inline diffs and nested subagents;
+- risky-event glow and a minimap;
+- `j`/`k` and `n`/`N` keyboard navigation;
+- dark and light themes.
+
+Notes for M4:
+- **Data:** the API is in `docs/api.md`. Join `tool_result` to its call by `parent_id`; group subagent events under the `subagent` call through `agent_id`/`parent_id`.
+- **Dependencies the plan names:** TanStack Query and Virtual, react-router, react-markdown (no raw HTML), jsdiff. Each needs a justification, and the 3-day `minimumReleaseAge` applies.
+- **Dev loop:** add a Vite proxy for `/api` and `/auth` to a running `blackbox up --port <n>`. Cookies ignore ports, so logging in through the proxy works.
+- **Tests:** Vitest component tests with XSS payloads (prompts, commands, file names, outputs). Rendering stays text-only; lint already bans raw HTML.
 
 ## Claude Code transcript format (learned from real files; not written down elsewhere)
 

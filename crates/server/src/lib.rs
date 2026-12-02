@@ -1,10 +1,408 @@
-//! Local HTTP server: authenticated JSON API, Server-Sent Events and the
-//! embedded web UI. Implemented in milestone 3.
+//! Local HTTP server: the authenticated JSON API and the embedded web UI.
 //!
-//! Security model (see SECURITY.md): binds to 127.0.0.1 only, per-launch
-//! token exchanged for an HttpOnly SameSite=Strict cookie, Host and Origin
-//! validation against DNS rebinding and cross-site requests, strict CSP.
+//! Security model (see `docs/plan.md`, "Server security"):
+//! - Binds to `127.0.0.1` only.
+//! - A random per-launch token is exchanged at `/auth?t=…` for an `HttpOnly;
+//!   SameSite=Strict` cookie, then the browser is redirected so the token
+//!   leaves the address bar. Everything else requires the cookie.
+//! - `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (DNS rebinding).
+//!   A present `Origin` must be this server, and `Sec-Fetch-Site: cross-site`
+//!   is refused (cross-site requests).
+//! - Strict CSP and related headers on every response. Transcript content is
+//!   hostile; the UI never renders raw HTML.
 #![forbid(unsafe_code)]
+
+mod assets;
+
+use std::net::{Ipv4Addr, SocketAddr, TcpListener};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use axum::Router;
+use axum::extract::{Path as UrlPath, Query, Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::get;
+use blackbox_store::{Store, read};
+use serde::Deserialize;
+use serde_json::json;
 
 /// Version prefix of the JSON API (`/api/v1/...`).
 pub const API_VERSION: &str = "v1";
+
+/// Content-Security-Policy for every response.
+pub const CSP: &str = "default-src 'self'; img-src 'self' data:; connect-src 'self'; \
+    script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; \
+    frame-ancestors 'none'; form-action 'self'";
+
+const MAX_SESSIONS_PAGE: i64 = 10_000;
+const MAX_EVENTS_PAGE: i64 = 50_000;
+
+struct Inner {
+    db_path: PathBuf,
+    token: String,
+    cookie_name: String,
+    cookie_value: String,
+    port: u16,
+}
+
+/// Shared server state. Cheap to clone.
+#[derive(Clone)]
+pub struct AppState(Arc<Inner>);
+
+impl AppState {
+    /// `token` is what the login URL carries; the cookie value is a separate
+    /// random secret, so the two can't be confused.
+    pub fn new(db_path: impl Into<PathBuf>, token: String, port: u16) -> std::io::Result<Self> {
+        Ok(Self(Arc::new(Inner {
+            db_path: db_path.into(),
+            token,
+            cookie_name: format!("blackbox_{port}"),
+            cookie_value: random_hex(32)?,
+            port,
+        })))
+    }
+
+    pub fn token(&self) -> &str {
+        &self.0.token
+    }
+}
+
+/// 2×`bytes` hex characters from the OS CSPRNG.
+pub fn random_hex(bytes: usize) -> std::io::Result<String> {
+    let mut buf = vec![0u8; bytes];
+    getrandom::fill(&mut buf).map_err(|e| std::io::Error::other(e.to_string()))?;
+    Ok(hex::encode(buf))
+}
+
+/// Constant-time string equality (for secrets).
+fn ct_eq(a: &str, b: &str) -> bool {
+    let (a, b) = (a.as_bytes(), b.as_bytes());
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+/// The full application, for serving and for tests.
+pub fn router(state: AppState) -> Router {
+    Router::new()
+        .route("/auth", get(auth))
+        .route("/api/v1/meta", get(meta))
+        .route("/api/v1/sessions", get(sessions))
+        .route("/api/v1/sessions/{id}", get(session))
+        .route("/api/v1/sessions/{id}/events", get(events))
+        .route("/api/{*rest}", get(api_not_found))
+        .fallback(get(assets::serve))
+        .layer(middleware::from_fn_with_state(state.clone(), guard))
+        .with_state(state)
+}
+
+fn security_headers(h: &mut HeaderMap) {
+    let set = |h: &mut HeaderMap, k: header::HeaderName, v: &'static str| {
+        h.insert(k, HeaderValue::from_static(v));
+    };
+    set(h, header::CONTENT_SECURITY_POLICY, CSP);
+    set(h, header::X_CONTENT_TYPE_OPTIONS, "nosniff");
+    set(h, header::X_FRAME_OPTIONS, "DENY");
+    set(h, header::REFERRER_POLICY, "no-referrer");
+    h.insert(
+        header::HeaderName::from_static("cross-origin-opener-policy"),
+        HeaderValue::from_static("same-origin"),
+    );
+    h.insert(
+        header::HeaderName::from_static("cross-origin-resource-policy"),
+        HeaderValue::from_static("same-origin"),
+    );
+    if !h.contains_key(header::CACHE_CONTROL) {
+        set(h, header::CACHE_CONTROL, "no-store");
+    }
+}
+
+fn plain(status: StatusCode, msg: &'static str) -> Response {
+    (
+        status,
+        [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
+        msg,
+    )
+        .into_response()
+}
+
+fn host_ok(headers: &HeaderMap, port: u16) -> bool {
+    let Some(host) = headers.get(header::HOST).and_then(|h| h.to_str().ok()) else {
+        return false;
+    };
+    host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}")
+}
+
+fn origin_ok(headers: &HeaderMap, port: u16) -> bool {
+    match headers.get(header::ORIGIN).map(|o| o.to_str()) {
+        None => true,
+        Some(Ok(o)) => {
+            o == format!("http://127.0.0.1:{port}") || o == format!("http://localhost:{port}")
+        }
+        Some(Err(_)) => false,
+    }
+}
+
+fn has_session_cookie(headers: &HeaderMap, name: &str, value: &str) -> bool {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|kv| kv.trim().split_once('='))
+        .any(|(k, v)| k == name && ct_eq(v, value))
+}
+
+/// Host/Origin/fetch-site checks, authentication, and security headers.
+async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Response {
+    let s = &state.0;
+    let headers = req.headers();
+    let mut resp = if !host_ok(headers, s.port) {
+        plain(
+            StatusCode::FORBIDDEN,
+            "Forbidden: unexpected Host header.\n",
+        )
+    } else if !origin_ok(headers, s.port)
+        || headers
+            .get("sec-fetch-site")
+            .is_some_and(|v| v.as_bytes() == b"cross-site")
+    {
+        plain(StatusCode::FORBIDDEN, "Forbidden: cross-site request.\n")
+    } else if !matches!(*req.method(), Method::GET | Method::HEAD) {
+        plain(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed.\n")
+    } else if req.uri().path() == "/auth"
+        || has_session_cookie(headers, &s.cookie_name, &s.cookie_value)
+    {
+        next.run(req).await
+    } else if req.uri().path().starts_with("/api/") {
+        (
+            StatusCode::UNAUTHORIZED,
+            axum::Json(json!({ "error": "unauthorized" })),
+        )
+            .into_response()
+    } else {
+        assets::unauthorized_page()
+    };
+    security_headers(resp.headers_mut());
+    resp
+}
+
+#[derive(Deserialize)]
+struct AuthQuery {
+    t: Option<String>,
+}
+
+async fn auth(State(state): State<AppState>, Query(q): Query<AuthQuery>) -> Response {
+    let s = &state.0;
+    if !q.t.as_deref().is_some_and(|t| ct_eq(t, &s.token)) {
+        return assets::unauthorized_page();
+    }
+    let cookie = format!(
+        "{}={}; HttpOnly; SameSite=Strict; Path=/",
+        s.cookie_name, s.cookie_value
+    );
+    let mut resp = (StatusCode::SEE_OTHER, [(header::LOCATION, "/")]).into_response();
+    if let Ok(v) = HeaderValue::from_str(&cookie) {
+        resp.headers_mut().insert(header::SET_COOKIE, v);
+    }
+    resp
+}
+
+async fn meta() -> Response {
+    axum::Json(json!({
+        "name": blackbox_core::product::NAME,
+        "version": blackbox_core::product::VERSION,
+        "api": API_VERSION,
+    }))
+    .into_response()
+}
+
+async fn api_not_found() -> Response {
+    (
+        StatusCode::NOT_FOUND,
+        axum::Json(json!({ "error": "not found" })),
+    )
+        .into_response()
+}
+
+#[derive(Deserialize)]
+struct Page {
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+impl Page {
+    fn clamp(&self, default: i64, max: i64) -> (i64, i64) {
+        (
+            self.limit.unwrap_or(default).clamp(1, max),
+            self.offset.unwrap_or(0).max(0),
+        )
+    }
+}
+
+/// Run a read query on a fresh read-only connection off the async runtime.
+async fn with_db<T, F>(state: &AppState, f: F) -> Response
+where
+    T: serde::Serialize + Send + 'static,
+    F: FnOnce(&Store) -> Result<Option<T>, blackbox_store::Error> + Send + 'static,
+{
+    let path = state.0.db_path.clone();
+    let result = tokio::task::spawn_blocking(move || {
+        let store = Store::open_read_only(&path)?;
+        f(&store)
+    })
+    .await;
+    match result {
+        Ok(Ok(Some(v))) => axum::Json(v).into_response(),
+        Ok(Ok(None)) => api_not_found().await,
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "API query failed");
+            (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                axum::Json(json!({ "error": "database error" })),
+            )
+                .into_response()
+        }
+        Err(e) => {
+            tracing::warn!(error = %e, "API task failed");
+            StatusCode::INTERNAL_SERVER_ERROR.into_response()
+        }
+    }
+}
+
+async fn sessions(State(state): State<AppState>, Query(p): Query<Page>) -> Response {
+    let (limit, offset) = p.clamp(1_000, MAX_SESSIONS_PAGE);
+    with_db(&state, move |s| {
+        Ok(Some(
+            json!({ "sessions": read::list_sessions(s.conn(), limit, offset)? }),
+        ))
+    })
+    .await
+}
+
+async fn session(State(state): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
+    with_db(&state, move |s| read::get_session(s.conn(), &id)).await
+}
+
+async fn events(
+    State(state): State<AppState>,
+    UrlPath(id): UrlPath<String>,
+    Query(p): Query<Page>,
+) -> Response {
+    let (limit, offset) = p.clamp(10_000, MAX_EVENTS_PAGE);
+    with_db(&state, move |s| {
+        read::session_events(s.conn(), &id, limit, offset)
+    })
+    .await
+}
+
+/// A running server.
+pub struct Running {
+    pub addr: SocketAddr,
+    token: String,
+    shutdown: Option<tokio::sync::oneshot::Sender<()>>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl Running {
+    /// The one-time login URL to open in a browser.
+    pub fn login_url(&self) -> String {
+        format!(
+            "http://127.0.0.1:{}/auth?t={}",
+            self.addr.port(),
+            self.token
+        )
+    }
+
+    /// Stop serving and wait for the server thread.
+    pub fn stop(mut self) {
+        self.stop_inner();
+    }
+
+    fn stop_inner(&mut self) {
+        if let Some(tx) = self.shutdown.take() {
+            let _ = tx.send(());
+        }
+        if let Some(t) = self.thread.take() {
+            let _ = t.join();
+        }
+    }
+}
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.stop_inner();
+    }
+}
+
+/// Bind `127.0.0.1:<port>` (0 = any free port) and serve the database at
+/// `db_path` on a background thread.
+pub fn start(db_path: &Path, port: u16) -> std::io::Result<Running> {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+    listener.set_nonblocking(true)?;
+    let addr = listener.local_addr()?;
+    let token = random_hex(32)?;
+    let state = AppState::new(db_path, token.clone(), addr.port())?;
+    let app = router(state);
+    let (tx, rx) = tokio::sync::oneshot::channel::<()>();
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .build()?;
+    let thread = std::thread::Builder::new()
+        .name("blackbox-server".into())
+        .spawn(move || {
+            rt.block_on(async move {
+                let listener = match tokio::net::TcpListener::from_std(listener) {
+                    Ok(l) => l,
+                    Err(e) => {
+                        tracing::error!(error = %e, "server listener failed");
+                        return;
+                    }
+                };
+                let serve = axum::serve(listener, app).with_graceful_shutdown(async {
+                    let _ = rx.await;
+                });
+                if let Err(e) = serve.await {
+                    tracing::error!(error = %e, "server stopped");
+                }
+            });
+        })?;
+    Ok(Running {
+        addr,
+        token,
+        shutdown: Some(tx),
+        thread: Some(thread),
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn constant_time_eq() {
+        assert!(ct_eq("abc", "abc"));
+        assert!(!ct_eq("abc", "abd"));
+        assert!(!ct_eq("abc", "abcd"));
+    }
+
+    #[test]
+    fn cookie_parsing() {
+        let mut h = HeaderMap::new();
+        h.insert(
+            header::COOKIE,
+            HeaderValue::from_static("a=1; blackbox_1=secret; b=2"),
+        );
+        assert!(has_session_cookie(&h, "blackbox_1", "secret"));
+        assert!(!has_session_cookie(&h, "blackbox_1", "secreT"));
+        assert!(!has_session_cookie(&h, "blackbox_2", "secret"));
+    }
+
+    #[test]
+    fn tokens_are_random_and_long() -> std::io::Result<()> {
+        let (a, b) = (random_hex(32)?, random_hex(32)?);
+        assert_eq!(a.len(), 64);
+        assert_ne!(a, b);
+        Ok(())
+    }
+}
