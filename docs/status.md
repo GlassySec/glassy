@@ -156,7 +156,7 @@ Known gaps carried forward:
 
 `docs/PUBLIC_REPO_SAFETY.md`, `scripts/check-public-safety.sh`, and local `pre-commit`/`pre-push` hooks; see CLAUDE.md rule 6. History was rewritten (unpushed) to remove facts derived from real transcripts. **Every clone needs the hooks and `.git/info/safety-patterns` set up** (instructions in that doc).
 
-First push to `github.com/momo774/blackbox` on 2026-12-02, after a clean `--history` scan. **CI after the first push:** the Windows job failed `windows_acl_is_protected_and_single_user`. On the runner, a new directory gets *explicit* SYSTEM and Administrators entries from the default DACL, and `/inheritance:r` doesn't remove explicit entries. The fix is DECISIONS #58, with a language-independent SDDL test. It has only been verified by Windows CI, since the container can't build for Windows. The GitHub API returns 404 for this repo from the container, so CI results have to be relayed by the user.
+First push to `github.com/momo774/glassbox-agent` on 2026-12-02, after a clean `--history` scan. **CI after the first push:** the Windows job failed `windows_acl_is_protected_and_single_user`. On the runner, a new directory gets *explicit* SYSTEM and Administrators entries from the default DACL, and `/inheritance:r` doesn't remove explicit entries. The fix is DECISIONS #58, with a language-independent SDDL test. It has only been verified by Windows CI, since the container can't build for Windows. The GitHub API returns 404 for this repo from the container, so CI results have to be relayed by the user.
 
 `README.md` now exists. It must be updated with every milestone (CLAUDE.md workflow step 5).
 
@@ -336,7 +336,7 @@ There are 21 types. Most are undocumented internals.
 
 ## Open questions (ask the user when relevant; don't block on them)
 
-- ~~Repository URL~~: resolved; `https://github.com/momo774/blackbox` (in `Cargo.toml`).
+- ~~Repository URL~~: resolved; `https://github.com/momo774/glassbox-agent` (in `Cargo.toml`).
 - ~~Product name~~: `glassbox` / package `glassbox-agent` (DECISIONS #82).
 - **OWASP ASI IDs:** shipped marked "unverified" (user chose this, DECISIONS #64). Verify against the official list before release (or allowlist genai.owasp.org).
 - **pnpm build-script approvals:** settle them once the first `pnpm install` has run in the container.

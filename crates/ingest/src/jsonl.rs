@@ -189,6 +189,57 @@ pub fn cursor_at(
     })
 }
 
+/// Lines read between intermediate commits on huge files.
+pub const COMMIT_EVERY_LINES: u64 = 10_000;
+
+/// Read whatever is new in one JSONL file and hand each non-blank line to
+/// `parse`, committing the cursor every [`COMMIT_EVERY_LINES`] lines and at
+/// the end. `parse` counts its own malformed/unknown lines in the stats.
+pub fn poll_file(
+    path: &Path,
+    sink: &mut dyn crate::ObservationSink,
+    mut parse: impl FnMut(u64, &[u8], &mut crate::PollStats) -> Option<crate::Observation>,
+) -> Result<crate::PollStats, crate::IngestError> {
+    let io_err = |source| crate::IngestError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut stats = crate::PollStats {
+        files_scanned: 1,
+        ..crate::PollStats::default()
+    };
+    let mut file = File::open(path).map_err(io_err)?;
+    let st = stat(&file).map_err(io_err)?;
+    let prev = sink.cursor(&path.to_string_lossy())?;
+    let (offset, line_no) = match resume_point(&mut file, st, prev.as_ref()).map_err(io_err)? {
+        Resume::Unchanged => return Ok(stats),
+        Resume::At { offset, line_no } => (offset, line_no),
+        Resume::FromStart => (0, 0),
+    };
+    let mut reader = LineReader::new(&mut file, offset, line_no).map_err(io_err)?;
+    let mut batch = 0u64;
+    while let Some((n, line)) = reader.next_line().map_err(io_err)? {
+        stats.bytes_read += line.len() as u64 + 1;
+        if line.iter().all(u8::is_ascii_whitespace) {
+            continue;
+        }
+        stats.records_read += 1;
+        if let Some(obs) = parse(n, line, &mut stats) {
+            stats.events_emitted += obs.events.len() as u64;
+            sink.accept(obs)?;
+        }
+        batch += 1;
+        if batch >= COMMIT_EVERY_LINES {
+            let cur = reader.cursor(path, st, false).map_err(io_err)?;
+            sink.commit(&cur)?;
+            batch = 0;
+        }
+    }
+    let cur = reader.cursor(path, st, true).map_err(io_err)?;
+    sink.commit(&cur)?;
+    Ok(stats)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

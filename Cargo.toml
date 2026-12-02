@@ -7,7 +7,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
-repository = "https://github.com/momo774/blackbox"
+repository = "https://github.com/momo774/glassbox-agent"
 publish = false
 
 [workspace.lints.rust]

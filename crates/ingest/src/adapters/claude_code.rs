@@ -30,7 +30,7 @@ use glassbox_core::{
 };
 use serde_json::Value;
 
-use crate::jsonl::{self, LineReader, Resume};
+use crate::jsonl;
 use crate::{
     Blob, IngestError, MessageUsage, Observation, ObservationSink, PollStats, RawRecord,
     SourceAdapter,
@@ -56,9 +56,6 @@ const SKIPPED_TYPES: &[&str] = &[
     "permission-mode",
     "summary",
 ];
-
-/// Commit (events + cursor) at least this often inside one huge file.
-const COMMIT_EVERY_LINES: u64 = 10_000;
 
 /// Spilled tool outputs larger than this are not copied into the store.
 const MAX_SPILL_BYTES: u64 = 64 * 1024 * 1024;
@@ -152,48 +149,10 @@ impl ClaudeCodeAdapter {
         path: &Path,
         sink: &mut dyn ObservationSink,
     ) -> Result<PollStats, IngestError> {
-        let io_err = |source| IngestError::Io {
-            path: path.to_path_buf(),
-            source,
-        };
-        let mut stats = PollStats {
-            files_scanned: 1,
-            ..PollStats::default()
-        };
-        let mut file = File::open(path).map_err(io_err)?;
-        let st = jsonl::stat(&file).map_err(io_err)?;
-        let key = path.to_string_lossy();
-        let prev = sink.cursor(&key)?;
-        let (offset, line_no) =
-            match jsonl::resume_point(&mut file, st, prev.as_ref()).map_err(io_err)? {
-                Resume::Unchanged => return Ok(stats),
-                Resume::At { offset, line_no } => (offset, line_no),
-                Resume::FromStart => (0, 0),
-            };
-
         let mut ctx = FileCtx::new(&self.root, path);
-        let mut reader = LineReader::new(&mut file, offset, line_no).map_err(io_err)?;
-        let mut batch_lines = 0u64;
-        while let Some((n, line)) = reader.next_line().map_err(io_err)? {
-            stats.bytes_read += line.len() as u64 + 1;
-            if line.iter().all(u8::is_ascii_whitespace) {
-                continue;
-            }
-            stats.records_read += 1;
-            if let Some(obs) = self.parse_line(&mut ctx, n, line, &mut stats) {
-                stats.events_emitted += obs.events.len() as u64;
-                sink.accept(obs)?;
-            }
-            batch_lines += 1;
-            if batch_lines >= COMMIT_EVERY_LINES {
-                let cur = reader.cursor(path, st, false).map_err(io_err)?;
-                sink.commit(&cur)?;
-                batch_lines = 0;
-            }
-        }
-        let cur = reader.cursor(path, st, true).map_err(io_err)?;
-        sink.commit(&cur)?;
-        Ok(stats)
+        jsonl::poll_file(path, sink, |n, line, stats| {
+            self.parse_line(&mut ctx, n, line, stats)
+        })
     }
 
     fn parse_line(

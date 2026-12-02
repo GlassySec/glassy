@@ -33,9 +33,7 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 
 ## 3. GitHub repository settings (You)
 
-- [ ] **Rename the repository** `blackbox` → `glassbox`: *Settings → General → Repository name*. GitHub redirects the old URLs. Then:
-  - In WSL, in your clone: `git remote set-url origin https://github.com/momo774/glassbox.git`.
-  - Ask the **agent** to update `Cargo.toml` `repository`, the README clone commands, and `docs/RENAMING.md`.
+- [x] **Rename the repository**: done, it's `momo774/glassbox-agent`. In any **other** clone you have (for example in WSL outside the container), run `git remote set-url origin https://github.com/momo774/glassbox-agent.git`. Old URLs keep working via GitHub's redirect.
 - [ ] **Make the repository public** (when you're ready). First ask the **agent** to run `scripts/check-public-safety.sh --history` one more time and review the result. Everything already in history becomes public.
 - [ ] *Settings → Code security*:
   - [ ] Private vulnerability reporting: **Enable**. Required: `SECURITY.md` and the issue form send reporters there.

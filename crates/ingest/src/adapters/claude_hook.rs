@@ -13,7 +13,6 @@
 //! after the call `tool_response`/`error`, `is_interrupt`, `duration_ms`;
 //! `UserPromptSubmit` adds `prompt`.
 
-use std::fs::File;
 use std::path::{Path, PathBuf};
 
 use glassbox_core::ids::sha256_hex;
@@ -25,10 +24,8 @@ use glassbox_core::{
 use serde_json::Value;
 
 use super::claude_code::{classify_tool, file_change_from_result, file_for_call, parse_exit_code};
-use crate::jsonl::{self, LineReader, Resume};
+use crate::jsonl;
 use crate::{Blob, IngestError, Observation, ObservationSink, PollStats, RawRecord, SourceAdapter};
-
-const COMMIT_EVERY_LINES: u64 = 10_000;
 
 pub struct HookSpoolAdapter {
     dir: PathBuf,
@@ -79,57 +76,20 @@ impl HookSpoolAdapter {
         path: &Path,
         sink: &mut dyn ObservationSink,
     ) -> Result<PollStats, IngestError> {
-        let io_err = |source| IngestError::Io {
-            path: path.to_path_buf(),
-            source,
-        };
-        let mut stats = PollStats {
-            files_scanned: 1,
-            ..PollStats::default()
-        };
-        let mut file = File::open(path).map_err(io_err)?;
-        let st = jsonl::stat(&file).map_err(io_err)?;
-        let prev = sink.cursor(&path.to_string_lossy())?;
-        let (offset, line_no) =
-            match jsonl::resume_point(&mut file, st, prev.as_ref()).map_err(io_err)? {
-                Resume::Unchanged => return Ok(stats),
-                Resume::At { offset, line_no } => (offset, line_no),
-                Resume::FromStart => (0, 0),
-            };
         let origin = format!(
             "spool/{}",
             path.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
         );
-        let mut reader = LineReader::new(&mut file, offset, line_no).map_err(io_err)?;
-        let mut batch = 0u64;
-        while let Some((n, line)) = reader.next_line().map_err(io_err)? {
-            stats.bytes_read += line.len() as u64 + 1;
-            if line.iter().all(u8::is_ascii_whitespace) {
-                continue;
+        jsonl::poll_file(path, sink, |n, line, stats| {
+            let obs = parse_line(&origin, n, line);
+            if obs.is_none() {
+                tracing::warn!(path = %origin, line = n, "malformed spool line");
+                stats.malformed += 1;
             }
-            stats.records_read += 1;
-            match parse_line(&origin, n, line) {
-                Some(obs) => {
-                    stats.events_emitted += obs.events.len() as u64;
-                    sink.accept(obs)?;
-                }
-                None => {
-                    tracing::warn!(path = %origin, line = n, "malformed spool line");
-                    stats.malformed += 1;
-                }
-            }
-            batch += 1;
-            if batch >= COMMIT_EVERY_LINES {
-                let cur = reader.cursor(path, st, false).map_err(io_err)?;
-                sink.commit(&cur)?;
-                batch = 0;
-            }
-        }
-        let cur = reader.cursor(path, st, true).map_err(io_err)?;
-        sink.commit(&cur)?;
-        Ok(stats)
+            obs
+        })
     }
 }
 

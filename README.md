@@ -21,7 +21,7 @@ glassbox imports everything your coding agent did (prompts, replies, tool calls,
 Requires Rust (stable), Node.js 24 and pnpm (`corepack enable pnpm`).
 
 ```bash
-git clone https://github.com/momo774/blackbox.git && cd blackbox
+git clone https://github.com/momo774/glassbox-agent.git && cd glassbox-agent
 pnpm -C web install --frozen-lockfile && pnpm -C web build
 cargo install --path crates/cli
 glassbox demo     # try it on synthetic data first
