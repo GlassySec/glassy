@@ -21,6 +21,9 @@ ARG NODE_VERSION=24.22.3
 ARG NODE_SHA256_AMD64=4f2b175a6d53a5c617a80dba2676238a0688cef28c6da4eba35c7d844e66fcfb
 ARG NODE_SHA256_ARM64=6e51a2ada00f0011cc266f65d98922b403d7ad88f809ca2aa615a5fe1ce6e86c
 ARG PNPM_VERSION=12.23.0
+ARG GH_VERSION=2.106.0
+ARG GH_SHA256_AMD64=a476449fa9625413c54a3734eded62e9e480e49f421ff08e7f3b3879c059a033
+ARG GH_SHA256_ARM64=5e8a0c51e1a8345f36bd0b8bb88604b6a5388df16f3ab3e3b9b6d794fa223a67
 ARG CLAUDE_CODE_VERSION=2.1.332
 ARG USERNAME=dev
 ARG USER_UID=1000
@@ -50,6 +53,24 @@ RUN set -eux; \
     rm /tmp/node.tar.xz; \
     node --version; \
     corepack enable pnpm
+
+# GitHub CLI (official release tarball, sha256-verified): lets an agent read
+# CI results and manage PRs once the user runs `gh auth login` with a token
+# scoped to this repo. The token lives only in the container (not a volume),
+# so a rebuild logs it out.
+RUN set -eux; \
+    arch="$(dpkg --print-architecture)"; \
+    case "$arch" in \
+      amd64) gh_sha="$GH_SHA256_AMD64" ;; \
+      arm64) gh_sha="$GH_SHA256_ARM64" ;; \
+      *) echo "unsupported architecture: $arch" >&2; exit 1 ;; \
+    esac; \
+    curl -fsSLo /tmp/gh.tar.gz "https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_${arch}.tar.gz"; \
+    echo "${gh_sha}  /tmp/gh.tar.gz" | sha256sum -c -; \
+    tar -xzf /tmp/gh.tar.gz -C /tmp; \
+    install -m 0755 "/tmp/gh_${GH_VERSION}_linux_${arch}/bin/gh" /usr/local/bin/gh; \
+    rm -rf /tmp/gh.tar.gz "/tmp/gh_${GH_VERSION}_linux_${arch}"; \
+    gh --version
 
 # Non-root user, and mount points for the named volumes (owned by the user so
 # fresh volumes inherit the right ownership; container-init.sh re-checks).

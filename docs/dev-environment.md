@@ -14,6 +14,7 @@ Linux, macOS and Windows without Docker.
 | Node | 24 LTS from the official tarball, sha256-verified |
 | pnpm | 12.23.0 via corepack, pinned with a hash in `web/package.json` |
 | Claude Code | 2.1.332, auto-update disabled. Bump it in the Dockerfile. |
+| GitHub CLI | `gh` 2.106.0, sha256-verified. Not logged in by default (see "GitHub CLI" below). |
 | User | `dev` (non-root, **no sudo**) |
 | Network | default-deny firewall with an allowlist (see below; off by default in Codespaces) |
 
@@ -175,3 +176,7 @@ cd web; pnpm install --frozen-lockfile; pnpm lint; pnpm typecheck; pnpm test
 ```
 
 CI runs the same native checks on Windows, macOS and Linux on every push.
+
+## GitHub CLI (optional)
+
+`gh` is installed but **not logged in**. To let an agent read CI results or manage pull requests, open a terminal in the container and run `gh auth login`. Use a **fine-grained token** limited to this repository, with *Actions: read* and *Pull requests: read and write*. The token is stored in `~/.config/gh` inside the container, not in a volume, so a rebuild logs it out. Anything running in the container can use it while it's there. `gh auth logout` removes it.

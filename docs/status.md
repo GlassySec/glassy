@@ -21,7 +21,7 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `32c9b67` | Public-repo safety: checklist, scanner, hooks (CLAUDE.md rule 6) |
 | `340ccf4` | **M5**: tamper-evident ledger, signed checkpoints, `blackbox verify` (DECISIONS #53–57) |
 | `49078d0`, `cd0db04`, `9a26661` | README; Windows ACL policy and test fixes for CI (DECISIONS #58); Dependabot `@types/node` rule (#59) |
-| M6 commit | **M6**: risk engine, rules file, redaction (DECISIONS #60–64) |
+| `ee3e791` | **M6**: risk engine, rules file, redaction (DECISIONS #60–64) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
