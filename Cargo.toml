@@ -40,8 +40,9 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 zstd = { version = "0.14.5", default-features = false }           # raw-record retention (zstd blobs); legacy-format decoding not needed
 notify = "8.2.1"                                                   # live transcript watching; 9.x needs Rust 1.91 > our MSRV 1.85
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }  # local HTTP API (127.0.0.1 only)
-tokio = { version = "1.54.1", features = ["rt", "net", "sync"] }  # runtime for axum; current-thread, in its own OS thread
+tokio = { version = "1.54.1", features = ["rt", "net", "sync", "time"] }  # runtime for axum; current-thread, in its own OS thread
 getrandom = "0.4.3"                                                # per-launch auth token (std has no stable CSPRNG); already in the tree
+futures-util = { version = "0.3.34", default-features = false }   # SSE stream combinators; already in the tree via axum/hyper
 ed25519-dalek = "3.0.0"                                            # signed ledger checkpoints (plan, M5)
 regex = "1.13.2"                                                   # risk-rule and redaction patterns; linear-time matching on hostile text
 toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }  # risk rules file format (plan)

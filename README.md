@@ -4,7 +4,7 @@
 
 blackbox imports everything your coding agent did (prompts, assistant messages, tool calls, shell commands, file edits, subagents) into a local database. You can then browse, replay and verify it in a fast web UI on your own machine. Nothing leaves your computer.
 
-> **Status: early development (pre-v0.1).** Sessions import, live recording, the sessions list and replay UI, risk highlighting, secret redaction and the tamper-evident ledger all work today. Search, live updates in the UI, export and the hook come next (see [Roadmap](#roadmap)). There is no packaged release yet; [run it from source](#quickstart-from-source).
+> **Status: early development (pre-v0.1).** Sessions import, live recording, the sessions list and replay UI, full-text search, risk highlighting and the risk feed, the files view, live updates, secret redaction and the tamper-evident ledger all work today. Export and the Claude Code hook come next (see [Roadmap](#roadmap)). There is no packaged release yet; [run it from source](#quickstart-from-source).
 
 <!-- GIF placeholder: replay of a session in the UI -->
 
@@ -21,6 +21,9 @@ blackbox imports everything your coding agent did (prompts, assistant messages, 
   Keyboard: `j`/`k` steps through events, `g`/`G` jumps to start/end, and `n`/`N` jumps between risky events.
 - **Keeps history after Claude Code deletes it.** Claude Code removes old transcripts after a while (`cleanupPeriodDays`). blackbox stores each raw record compressed in its own database, so replay and verification keep working.
 - **Highlights risky actions** without blocking anything: secret reads (`~/.ssh`, cloud credentials, `.env`), destructive commands (`rm -rf` outside the project, force pushes, `DROP TABLE`, `terraform destroy`), downloaded code piped into a shell, package installs and publishes, new domains and MCP servers, edits to CI, agent or shell-startup files, and tool output that looks like prompt injection (labeled as a heuristic). Each finding says why it was flagged and what matched (see [Risk rules](#risk-rules)).
+- **Searches everything:** substrings like `id_rsa`, `.env` or `"rm -rf"` across all sessions, with filters (`tool:Bash`, `path:.github`, `risk:high`, `project:`, `after:`, …), from the UI or with `blackbox search`.
+- **Risk feed and files view:** every finding grouped by rule, newest first; and which files agents touched most, and when. Everything links to the exact moment in the session replay.
+- **Updates live** while `blackbox` runs: new sessions and events appear without reloading. **Ctrl/Cmd+K** jumps to any page or session.
 - **Redacts secrets** (API keys, tokens, private keys, passwords in URLs, `Authorization` headers, `.env` values) from event previews and risk explanations: everything the timeline shows. (Session titles, project paths and branch names are shown as recorded.) The raw record is kept, unredacted, only in the local blob store.
 - **Makes tampering evident.** Every ingested record is appended to a hash chain, and the chain head is signed periodically. `blackbox verify` reports the first record that was edited, deleted or reordered (see [Tamper evidence](#tamper-evidence-honestly)).
 
@@ -46,8 +49,9 @@ blackbox                             # import, start the local UI, open the brow
 | `blackbox` / `blackbox up [--port N] [--no-open]` | Import, serve the UI on 127.0.0.1, open the browser, and keep watching for new activity. |
 | `blackbox import [--path DIR]` | Import without starting the server. `--path` takes a `projects` directory, one project directory, or one transcript file. |
 | `blackbox verify` | Check the tamper-evident ledger, every stored blob it references, and the signed checkpoints. Exit code 1 means a problem was found. |
+| `blackbox search "<query>" [--limit N]` | Search all sessions from the terminal, for example `blackbox search '.env risk:high'`. Query syntax: [docs/api.md](docs/api.md#search-risks-files-and-live-updates). Exit code 0 means matches, 1 none, 2 a malformed query. |
 
-`search`, `export`, `setup`, `doctor`, `purge` and `demo` are listed in `--help` but not implemented yet.
+`export`, `setup`, `doctor`, `purge` and `demo` are listed in `--help` but not implemented yet.
 
 ### Environment variables
 
@@ -123,7 +127,7 @@ v0.1 milestones (details in [docs/plan.md](docs/plan.md)):
 - [x] **M4** Sessions list and session replay UI
 - [x] **M5** Tamper-evident ledger, signed checkpoints, `verify`
 - [x] **M6** Risk rules (secret reads, destructive commands, remote code execution, …) and secret redaction
-- [ ] **M7** Search, risk feed, files view, live updates in the UI, export
+- [ ] **M7** Search, risk feed, files view, live updates in the UI (done), export (next)
 - [ ] **M8** Claude Code hook, `setup claude-code`, `doctor`
 - [ ] **M9** `demo`, packaged releases (installers), docs, performance
 

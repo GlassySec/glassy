@@ -12,6 +12,7 @@ use crate::Error;
 
 const META_RULES: &str = "risk_rules_fingerprint";
 const META_REDACTION: &str = "redaction_version";
+const META_FTS: &str = "fts_version";
 
 /// `seen_entities`-backed state for "first time" rules.
 pub(crate) struct StoreSeen<'c> {
@@ -98,6 +99,7 @@ fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<(), Error> {
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct Refresh {
     pub reredacted: bool,
+    pub reindexed: bool,
     pub retagged: Option<u64>,
 }
 
@@ -111,6 +113,13 @@ pub(crate) fn refresh(conn: &Connection, rules: &RuleSet) -> Result<Refresh, Err
         let r = reredact_all(conn).and_then(|_| set_meta(conn, META_REDACTION, &want_redaction));
         finish(conn, r)?;
         done.reredacted = true;
+    }
+    let want_fts = crate::search::FTS_VERSION.to_string();
+    if done.reredacted || meta(conn, META_FTS)?.as_deref() != Some(want_fts.as_str()) {
+        conn.execute_batch("BEGIN IMMEDIATE")?;
+        let r = crate::search::rebuild(conn).and_then(|_| set_meta(conn, META_FTS, &want_fts));
+        finish(conn, r)?;
+        done.reindexed = true;
     }
     if meta(conn, META_RULES)?.as_deref() != Some(rules.fingerprint()) {
         conn.execute_batch("BEGIN IMMEDIATE")?;

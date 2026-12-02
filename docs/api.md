@@ -34,3 +34,31 @@ All text in responses comes from **preview columns** (redacted, at most 4 KiB). 
 - Kinds and fields are described in `docs/event-schema.md`. Timestamps are ms since the epoch (UTC).
 
 The UI is served from the same origin. Unknown extension-less paths return `index.html` (client-side routes). A build without `web/dist` serves a short "UI not built" page instead.
+
+## Search, risks, files and live updates
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/search?q=&limit&offset` | `{hits: [Hit], more}`, newest first. `limit` defaults to 100 (max 1000). A malformed query gets `400 {"error": "<what to fix>"}`. |
+| `GET /api/v1/risks?rule=&min=&limit&offset` | `{items: [RiskItem]}`, newest first. `rule` is a rule-id prefix; `min` is a minimum severity (`info` … `critical`). |
+| `GET /api/v1/risks/summary` | `{rules: [{rule_id, title, severity, count, last_ts, owasp_id, heuristic}]}`, most severe and most frequent first. |
+| `GET /api/v1/files?q=&sort=recent&limit&offset` | `{files: [{path, touches, edits, reads, sessions, last_ts}]}`, most touched first (or most recent with `sort=recent`). `q` filters by path substring. |
+| `GET /api/v1/files/touches?path=` | `{touches: [{event_id, session_id, session_title, ts, op}]}`, newest first. |
+| `GET /api/v1/stream` | Server-Sent Events: `ready` on connect, then `change` whenever stored data changes (new events, tags or sessions). The data is an opaque change token. Refetch on `change`. |
+
+**Hit:** `event_id, session_id, ts, kind, tool_name, risk_max, session_title, project_path, snippet[{text, hit}]`. `hit: true` marks matched text. Render segments as text; there is no markup anywhere.
+
+**RiskItem:** `event_id, session_id, session_title, project_path, ts, kind, tool_name, summary` (a one-line redacted preview: the command for shell calls) and `risk` (a risk tag).
+
+**Query language (`q`, and `blackbox search`):**
+- Free-text terms of **3+ characters** match as substrings (trigram index), and all are required. `"quoted phrases"` keep spaces.
+- Filters:
+  - `tool:Bash`, `tool:mcp__*`: tool name, with `*` as a wildcard.
+  - `kind:shell|edit|read|prompt|assistant|thinking|mcp|fetch|subagent|result|error|system`
+  - `path:.env`: file paths, and shell commands containing the text.
+  - `risk:any`, `risk:high` (that level or above), or `risk:secret-read` (a rule-id prefix).
+  - `project:<substring>`, `session:<id prefix>`
+  - `after:2026-01-31`, `before:2026-02-01T12:00:00Z` (UTC; `before` is exclusive).
+- Anything else with a colon (for example a URL) is plain text.
+
+To link to one event in the UI, use `/sessions/<session id>?event=<event id>`.

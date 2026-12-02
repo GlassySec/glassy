@@ -46,3 +46,15 @@ export function matchPath(pattern: string, path: string): Record<string, string>
   }
   return params;
 }
+
+/** The current query string's parameters (re-renders on navigation). */
+export function useSearchParams(): URLSearchParams {
+  const search = useSyncExternalStore(subscribe, () => window.location.search);
+  return new URLSearchParams(search);
+}
+
+/** Replace the current URL (no new history entry), e.g. as a filter changes. */
+export function replace(to: string) {
+  window.history.replaceState(null, "", to);
+  listeners.forEach((l) => l());
+}

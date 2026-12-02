@@ -128,3 +128,18 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - **When tagging runs:** at write time for new events. When the effective rules change (a fingerprint over the engine version, built-in rules and user rules), opening the store drops all tags and first-seen state and re-tags every event in time order.
 64. **OWASP Agentic Top 10 ids are attached but unverified** (the user chose this, 2026-12-02). The rules file, API docs and UI all say "(unverified)". Check them against the official list before release.
 65. **`gh` (GitHub CLI) is in the dev container**, pinned (2.106.0) and sha256-verified like Node and Rust, but never logged in by default. The user opts in with a fine-grained, single-repo token (Actions read, Pull requests read and write) so an agent can read CI and manage PRs. The token isn't kept in a volume, so a rebuild removes it. `api.github.com` was already allowlisted.
+
+## M7a: search, risk feed, files view, live updates, command palette
+
+66. **Search indexes redacted preview columns only.**
+    - One SQL expression builds each FTS row (tool name, file path, text, input and output previews), both at ingest (new events) and for full rebuilds.
+    - The index is rebuilt on start when `FTS_VERSION` changes or after a re-redaction, which also backfills existing databases.
+    - Highlights use private-use marker characters, stripped from indexed text so content can't forge them. The API returns `{text, hit}` segments, so no client ever renders markup.
+67. **The query language is small and forgiving.**
+    - Free-text terms need 3 or more characters, because trigram substring matching works from 3; all terms are required. Quoted phrases work.
+    - Filters: `tool:` (`*` globs), `kind:` (aliases like `shell` or `edit`), `path:` (file paths and shell commands), `risk:` (`any`, a minimum level, or a rule-id prefix), `project:`, `session:`, `after:`/`before:`.
+    - Unknown `key:value` tokens are plain text, since URLs contain colons. Errors say what to fix (HTTP 400, CLI exit code 2).
+    - Results are newest first.
+68. **Live updates are Server-Sent Events backed by polling a change token** (max event rowid, tag count and latest session update) once a second. That covers an importer in the same process (`up`) or another one (`blackbox import`) with no cross-process signaling. The stream is behind the same cookie and Origin guards. `futures-util` (already in the tree via axum) provides the stream, and tokio gained its `time` feature. **The server runtime must enable timers.** The first version didn't; the in-process test missed it and a real-socket test now covers it.
+69. **`blackbox search` makes transcript text terminal-safe:** every control character (including ESC and BEL) becomes a space before printing. Highlighting is ANSI bold only when stdout is a TTY, and `[brackets]` otherwise. Exit codes are 0 (matches), 1 (none) and 2 (bad query), like grep.
+70. **Command palette and deep links are hand-rolled** (about 150 lines; no cmdk or dialog library). Deep links are `/sessions/:id?event=<event id>`: the replay starts on the item containing that event, even inside a subagent, and scrolls to it.

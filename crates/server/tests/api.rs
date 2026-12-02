@@ -435,6 +435,197 @@ fn real_server_binds_loopback_and_guards() -> R {
         login.to_ascii_lowercase().contains("set-cookie: blackbox_"),
         "{login}"
     );
+
+    // The live stream works on the real runtime (timers enabled), not just
+    // in-process: an SSE frame must arrive over the socket.
+    let cookie = login
+        .lines()
+        .find(|l| l.to_ascii_lowercase().starts_with("set-cookie:"))
+        .and_then(|l| l.split_once(':').map(|(_, v)| v.trim()))
+        .and_then(|v| v.split(';').next())
+        .ok_or("no cookie")?
+        .to_owned();
+    let mut s = TcpStream::connect(("127.0.0.1", port))?;
+    s.set_read_timeout(Some(std::time::Duration::from_secs(5)))?;
+    write!(
+        s,
+        "GET /api/v1/stream HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nCookie: {cookie}\r\n\r\n"
+    )?;
+    let mut got = String::new();
+    let mut buf = [0u8; 4096];
+    while !got.contains("event: ready") {
+        let n = s
+            .read(&mut buf)
+            .map_err(|e| format!("no SSE frame over the socket: {e}; got {got:?}"))?;
+        if n == 0 {
+            return Err(format!("stream closed early: {got:?}").into());
+        }
+        got.push_str(&String::from_utf8_lossy(&buf[..n]));
+    }
+    assert!(got.starts_with("HTTP/1.1 200"), "{got}");
+    drop(s);
     running.stop();
     Ok(())
+}
+
+#[test]
+fn search_risks_and_files_endpoints() -> R {
+    let env = setup()?;
+    let app = app(&env)?;
+    rt()?.block_on(async {
+        let cookie = login(&app).await?;
+        let get_json = |path: String| {
+            let req = get(&path)
+                .header(header::COOKIE, cookie.clone())
+                .body(Body::empty());
+            let app = app.clone();
+            async move {
+                let resp = send(&app, req?).await?;
+                let status = resp.status();
+                Ok::<_, Box<dyn std::error::Error>>((status, body_json(resp).await?))
+            }
+        };
+
+        // Substring search with highlighted segments (trigram: "cannot find").
+        let (st, v) = get_json("/api/v1/search?q=%22cannot%20find%22".into()).await?;
+        assert_eq!(st, StatusCode::OK);
+        let hits = v["hits"].as_array().ok_or("hits")?;
+        assert_eq!(hits.len(), 1, "{v}");
+        assert_eq!(hits[0]["session_id"], "sess-normal");
+        assert_eq!(hits[0]["kind"], "tool_result");
+        let seg = hits[0]["snippet"].as_array().ok_or("snippet")?;
+        assert!(
+            seg.iter().any(|s| s["hit"] == true
+                && s["text"]
+                    .as_str()
+                    .is_some_and(|t| t.eq_ignore_ascii_case("cannot find"))),
+            "{v}"
+        );
+
+        // Filters: tool + path, risk level, kind.
+        let (_, v) = get_json("/api/v1/search?q=tool%3AEdit%20path%3Alib.rs".into()).await?;
+        assert_eq!(
+            v["hits"].as_array().map(Vec::len),
+            Some(2),
+            "the Edit call and its result: {v}"
+        );
+        let (_, v) = get_json("/api/v1/search?q=risk%3Alow".into()).await?;
+        assert!(
+            v["hits"].as_array().is_some_and(|h| h
+                .iter()
+                .all(|x| x["risk_max"] != "none" && x["risk_max"] != "info")),
+            "{v}"
+        );
+        let (_, v) = get_json("/api/v1/search?q=kind%3Aprompt%20session%3Asess-sub".into()).await?;
+        assert_eq!(
+            v["hits"].as_array().map(Vec::len),
+            Some(2),
+            "main and subagent prompts: {v}"
+        );
+
+        // Bad queries explain themselves.
+        let (st, v) = get_json("/api/v1/search?q=ab".into()).await?;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+        assert!(
+            v["error"].as_str().unwrap_or("").contains("at least 3"),
+            "{v}"
+        );
+
+        // Risk feed and summary.
+        let (_, v) = get_json("/api/v1/risks/summary".into()).await?;
+        let rules: Vec<&str> = v["rules"]
+            .as_array()
+            .ok_or("rules")?
+            .iter()
+            .filter_map(|r| r["rule_id"].as_str())
+            .collect();
+        assert!(rules.contains(&"supply-chain.new-mcp-server"), "{v}");
+        let (_, v) = get_json("/api/v1/risks?rule=supply-chain".into()).await?;
+        let items = v["items"].as_array().ok_or("items")?;
+        assert!(!items.is_empty());
+        assert!(items.iter().all(|i| {
+            i["risk"]["rule_id"]
+                .as_str()
+                .is_some_and(|r| r.starts_with("supply-chain"))
+        }));
+        let (_, v) = get_json("/api/v1/risks?min=critical".into()).await?;
+        assert_eq!(
+            v["items"].as_array().map(Vec::len),
+            Some(0),
+            "fixtures have nothing critical"
+        );
+
+        // Files and their history.
+        let (_, v) = get_json("/api/v1/files".into()).await?;
+        let files = v["files"].as_array().ok_or("files")?;
+        assert_eq!(
+            files[0]["path"], "/tmp/demo/src/lib.rs",
+            "most touched first: {v}"
+        );
+        assert_eq!(files[0]["touches"], 3);
+        let (_, v) =
+            get_json("/api/v1/files/touches?path=%2Ftmp%2Fdemo%2Fsrc%2Flib.rs".into()).await?;
+        assert_eq!(v["touches"].as_array().map(Vec::len), Some(3), "{v}");
+        let (st, _) = get_json("/api/v1/files/touches".into()).await?;
+        assert_eq!(st, StatusCode::BAD_REQUEST);
+
+        // Everything new is behind the cookie too.
+        for path in [
+            "/api/v1/search?q=abc",
+            "/api/v1/risks",
+            "/api/v1/files",
+            "/api/v1/stream",
+        ] {
+            let r = send(&app, get(path).body(Body::empty())?).await?;
+            assert_eq!(r.status(), StatusCode::UNAUTHORIZED, "{path}");
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn live_stream_announces_changes() -> R {
+    let env = setup()?;
+    let app = app(&env)?;
+    rt()?.block_on(async {
+        let cookie = login(&app).await?;
+        let resp = send(&app, get("/api/v1/stream").header(header::COOKIE, cookie).body(Body::empty())?).await?;
+        assert_eq!(resp.status(), StatusCode::OK);
+        assert_eq!(resp.headers()[header::CONTENT_TYPE], "text/event-stream");
+        let mut body = resp.into_body().into_data_stream();
+        let first = next_text(&mut body).await?;
+        assert!(first.contains("event: ready"), "{first}");
+
+        // New activity arrives (as if from the importer).
+        let tmp = tempfile::tempdir()?;
+        std::fs::create_dir_all(tmp.path().join("p"))?;
+        std::fs::write(
+            tmp.path().join("p/live.jsonl"),
+            "{\"type\":\"user\",\"uuid\":\"l1\",\"sessionId\":\"live\",\"timestamp\":\"2026-03-01T00:00:00Z\",\"message\":{\"content\":\"hello live\"}}\n",
+        )?;
+        {
+            let mut store = Store::open(&env.db)?;
+            let mut w = IngestWriter::new(&mut store);
+            ClaudeCodeAdapter::new(tmp.path()).poll(&mut w)?;
+        }
+        let second = loop {
+            let t = next_text(&mut body).await?;
+            if t.contains("event:") {
+                break t;
+            }
+        };
+        assert!(second.contains("event: change"), "{second}");
+        Ok(())
+    })
+}
+
+/// The next SSE frame as text (10 s timeout).
+async fn next_text(body: &mut axum::body::BodyDataStream) -> Result<String, String> {
+    use futures_util::StreamExt;
+    match tokio::time::timeout(std::time::Duration::from_secs(10), body.next()).await {
+        Ok(Some(Ok(b))) => Ok(String::from_utf8_lossy(&b).into_owned()),
+        Ok(Some(Err(e))) => Err(format!("stream error: {e}")),
+        Ok(None) => Err("stream ended".into()),
+        Err(_) => Err("no SSE frame within 10 s".into()),
+    }
 }

@@ -285,3 +285,196 @@ fn attach_risks(
     }
     Ok(())
 }
+
+/// One rule in the risk feed's summary.
+#[derive(Debug, Clone, Serialize)]
+pub struct RuleSummary {
+    pub rule_id: String,
+    pub title: String,
+    pub severity: Severity,
+    pub count: i64,
+    pub last_ts: i64,
+    pub owasp_id: Option<String>,
+    pub heuristic: bool,
+}
+
+/// Every rule that fired, most severe and most frequent first.
+pub fn risk_summary(conn: &Connection) -> Result<Vec<RuleSummary>, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT t.rule_id, MAX(t.title), MAX(t.severity), count(*), MAX(e.ts), MAX(t.owasp_id), MAX(t.heuristic)
+         FROM risk_tags t JOIN events e ON e.id = t.event_id
+         GROUP BY t.rule_id
+         ORDER BY MAX(t.severity) DESC, count(*) DESC, t.rule_id",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(RuleSummary {
+            rule_id: r.get(0)?,
+            title: r.get(1)?,
+            severity: Severity::from_rank(r.get(2)?),
+            count: r.get(3)?,
+            last_ts: r.get(4)?,
+            owasp_id: r.get(5)?,
+            heuristic: r.get(6)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// One finding in the risk feed.
+#[derive(Debug, Clone, Serialize)]
+pub struct RiskItem {
+    pub event_id: String,
+    pub session_id: String,
+    pub session_title: Option<String>,
+    pub project_path: Option<String>,
+    pub ts: i64,
+    pub kind: String,
+    pub tool_name: Option<String>,
+    /// What the event was, in one line (redacted preview).
+    pub summary: String,
+    pub risk: blackbox_core::RiskTag,
+}
+
+/// Findings, newest first. `rule` matches a rule id prefix.
+pub fn risk_feed(
+    conn: &Connection,
+    rule: Option<&str>,
+    min_severity: Option<Severity>,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<RiskItem>, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT e.id, e.session_id, s.title, s.project_path, e.ts, e.kind, e.tool_name,
+                substr(COALESCE(e.file_path, e.input_preview, e.text_preview, e.output_preview, ''), 1, 200),
+                t.rule_id, t.severity, t.title, t.explanation, t.owasp_id, t.heuristic
+         FROM risk_tags t
+         JOIN events e ON e.id = t.event_id
+         JOIN sessions s ON s.id = e.session_id
+         WHERE (?1 IS NULL OR t.rule_id LIKE ?1 || '%') AND t.severity >= ?2
+         ORDER BY e.ts DESC, e.seq DESC, t.severity DESC
+         LIMIT ?3 OFFSET ?4",
+    )?;
+    let rows = stmt.query_map(
+        params![
+            rule,
+            min_severity.unwrap_or(Severity::Info).rank(),
+            limit,
+            offset
+        ],
+        |r| {
+            Ok(RiskItem {
+                event_id: r.get(0)?,
+                session_id: r.get(1)?,
+                session_title: r.get(2)?,
+                project_path: r.get(3)?,
+                ts: r.get(4)?,
+                kind: r.get(5)?,
+                tool_name: r.get(6)?,
+                summary: one_line(&r.get::<_, String>(7)?),
+                risk: blackbox_core::RiskTag {
+                    rule_id: r.get(8)?,
+                    severity: Severity::from_rank(r.get(9)?),
+                    title: r.get(10)?,
+                    explanation: r.get(11)?,
+                    owasp_id: r.get(12)?,
+                    heuristic: r.get(13)?,
+                },
+            })
+        },
+    )?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// A shell command's JSON input shows as its command; otherwise the text,
+/// on one line.
+fn one_line(s: &str) -> String {
+    let text = serde_json::from_str::<Value>(s)
+        .ok()
+        .and_then(|v| v.get("command").and_then(Value::as_str).map(str::to_owned))
+        .unwrap_or_else(|| s.to_owned());
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// A file and how agents touched it.
+#[derive(Debug, Clone, Serialize)]
+pub struct FileSummary {
+    pub path: String,
+    pub touches: i64,
+    pub edits: i64,
+    pub reads: i64,
+    pub sessions: i64,
+    pub last_ts: i64,
+}
+
+/// Files by most touches (or most recent with `recent`), optionally filtered
+/// by a path substring.
+pub fn files(
+    conn: &Connection,
+    filter: Option<&str>,
+    recent: bool,
+    limit: i64,
+    offset: i64,
+) -> Result<Vec<FileSummary>, Error> {
+    let order = if recent {
+        "MAX(ts) DESC"
+    } else {
+        "count(*) DESC, MAX(ts) DESC"
+    };
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT path, count(*), sum(op <> 'read'), sum(op = 'read'), count(DISTINCT session_id), MAX(ts)
+         FROM file_touches
+         WHERE ?1 IS NULL OR instr(lower(path), lower(?1)) > 0
+         GROUP BY path ORDER BY {order}, path LIMIT ?2 OFFSET ?3"
+    ))?;
+    let rows = stmt.query_map(params![filter, limit, offset], |r| {
+        Ok(FileSummary {
+            path: r.get(0)?,
+            touches: r.get(1)?,
+            edits: r.get(2)?,
+            reads: r.get(3)?,
+            sessions: r.get(4)?,
+            last_ts: r.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct FileTouch {
+    pub event_id: String,
+    pub session_id: String,
+    pub session_title: Option<String>,
+    pub ts: i64,
+    pub op: String,
+}
+
+/// Every touch of one path, newest first.
+pub fn file_touches(conn: &Connection, path: &str, limit: i64) -> Result<Vec<FileTouch>, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT f.event_id, f.session_id, s.title, f.ts, f.op
+         FROM file_touches f JOIN sessions s ON s.id = f.session_id
+         WHERE f.path = ?1 ORDER BY f.ts DESC LIMIT ?2",
+    )?;
+    let rows = stmt.query_map(params![path, limit], |r| {
+        Ok(FileTouch {
+            event_id: r.get(0)?,
+            session_id: r.get(1)?,
+            session_title: r.get(2)?,
+            ts: r.get(3)?,
+            op: r.get(4)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Changes whenever anything visible changes (new events, new tags, new
+/// sessions). Cheap: three indexed aggregates.
+pub fn change_token(conn: &Connection) -> Result<String, Error> {
+    Ok(conn.query_row(
+        "SELECT (SELECT COALESCE(max(rowid), 0) FROM events) || ':' ||
+                (SELECT count(*) FROM risk_tags) || ':' ||
+                (SELECT COALESCE(max(updated_at), 0) FROM sessions)",
+        [],
+        |r| r.get(0),
+    )?)
+}

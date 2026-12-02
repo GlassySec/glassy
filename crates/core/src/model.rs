@@ -145,6 +145,17 @@ pub enum Severity {
 }
 
 impl Severity {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Severity::None => "none",
+            Severity::Info => "info",
+            Severity::Low => "low",
+            Severity::Medium => "medium",
+            Severity::High => "high",
+            Severity::Critical => "critical",
+        }
+    }
+
     /// Integer rank stored in SQLite (`risk_max` columns).
     pub fn rank(self) -> i64 {
         self as i64
@@ -440,6 +451,13 @@ mod tests {
             Severity::Critical,
         ] {
             assert_eq!(Severity::from_rank(s.rank()), s);
+            assert_eq!(
+                serde_json::to_value(s)
+                    .ok()
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .as_deref(),
+                Some(s.as_str())
+            );
         }
         assert!(Severity::Critical > Severity::High);
         assert!(Severity::Info > Severity::None);

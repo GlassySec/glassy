@@ -143,3 +143,106 @@ export async function fetchAllEvents(id: string): Promise<AgentEvent[]> {
   }
   return out;
 }
+
+export interface SnippetSegment {
+  text: string;
+  hit: boolean;
+}
+
+export interface SearchHit {
+  event_id: string;
+  session_id: string;
+  ts: number;
+  kind: EventKind;
+  tool_name: string | null;
+  risk_max: Severity;
+  session_title: string | null;
+  project_path: string | null;
+  snippet: SnippetSegment[];
+}
+
+/** The server rejected the query; `message` says why (shown to the user). */
+export class BadQuery extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "BadQuery";
+  }
+}
+
+export async function searchEvents(q: string): Promise<{ hits: SearchHit[]; more: boolean }> {
+  const resp = await fetch(`/api/v1/search?q=${encodeURIComponent(q)}&limit=200`, {
+    credentials: "same-origin",
+    headers: { Accept: "application/json" },
+  });
+  if (resp.status === 400) {
+    const body = (await resp.json().catch(() => ({}))) as { error?: string };
+    throw new BadQuery(body.error ?? "This query can't be run.");
+  }
+  if (resp.status === 401) throw new SignInRequired();
+  if (!resp.ok) throw new Error(`HTTP ${resp.status} for search`);
+  return (await resp.json()) as { hits: SearchHit[]; more: boolean };
+}
+
+export interface RuleSummary {
+  rule_id: string;
+  title: string;
+  severity: Exclude<Severity, "none">;
+  count: number;
+  last_ts: number;
+  owasp_id: string | null;
+  heuristic: boolean;
+}
+
+export interface RiskItem {
+  event_id: string;
+  session_id: string;
+  session_title: string | null;
+  project_path: string | null;
+  ts: number;
+  kind: EventKind;
+  tool_name: string | null;
+  summary: string;
+  risk: RiskTag;
+}
+
+export async function fetchRiskSummary(): Promise<RuleSummary[]> {
+  return (await getJson<{ rules: RuleSummary[] }>("/api/v1/risks/summary")).rules;
+}
+
+export async function fetchRiskFeed(rule: string | null): Promise<RiskItem[]> {
+  const q = rule ? `&rule=${encodeURIComponent(rule)}` : "";
+  return (await getJson<{ items: RiskItem[] }>(`/api/v1/risks?limit=1000${q}`)).items;
+}
+
+export interface FileSummary {
+  path: string;
+  touches: number;
+  edits: number;
+  reads: number;
+  sessions: number;
+  last_ts: number;
+}
+
+export interface FileTouch {
+  event_id: string;
+  session_id: string;
+  session_title: string | null;
+  ts: number;
+  op: string;
+}
+
+export async function fetchFiles(filter: string, recent: boolean): Promise<FileSummary[]> {
+  const params = new URLSearchParams({ limit: "2000" });
+  if (filter) params.set("q", filter);
+  if (recent) params.set("sort", "recent");
+  return (await getJson<{ files: FileSummary[] }>(`/api/v1/files?${params}`)).files;
+}
+
+export async function fetchFileTouches(path: string): Promise<FileTouch[]> {
+  return (await getJson<{ touches: FileTouch[] }>(`/api/v1/files/touches?path=${encodeURIComponent(path)}`)).touches;
+}
+
+/** Link to one event inside its session's replay. */
+export function eventHref(sessionId: string, eventId: string): string {
+  return `/sessions/${encodeURIComponent(sessionId)}?event=${encodeURIComponent(eventId)}`;
+}

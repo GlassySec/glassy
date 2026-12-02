@@ -8,6 +8,7 @@ pub mod migrate;
 pub mod paths;
 pub mod read;
 pub mod risk;
+pub mod search;
 
 use std::path::Path;
 
@@ -145,6 +146,16 @@ impl Store {
     /// The saved ingest cursor for a source file.
     pub fn cursor(&self, path: &str) -> Result<Option<blackbox_ingest::FileCursor>, Error> {
         ingest::get_cursor(&self.conn, path)
+    }
+
+    /// Run a parsed search query (newest first).
+    pub fn search(
+        &self,
+        q: &search::Query,
+        limit: i64,
+        offset: i64,
+    ) -> Result<search::Results, Error> {
+        search::run(&self.conn, q, limit, offset)
     }
 
     /// Verify the ledger, its blobs and its checkpoints.

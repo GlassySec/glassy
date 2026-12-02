@@ -114,3 +114,65 @@ fn verify_passes_then_reports_tampering_at_the_record() -> R {
     assert!(String::from_utf8(key.stdout)?.contains("signing key was replaced"));
     Ok(())
 }
+
+#[test]
+fn search_prints_highlighted_hits_and_exit_codes() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    assert!(
+        blackbox(&data)
+            .arg("import")
+            .arg("--path")
+            .arg(fixtures())
+            .output()?
+            .status
+            .success()
+    );
+
+    let hit = blackbox(&data)
+        .args(["search", "\"cannot find\""])
+        .output()?;
+    let out = String::from_utf8(hit.stdout)?;
+    assert!(hit.status.success(), "{out}");
+    assert!(out.contains("[cannot find]"), "non-TTY highlight: {out}");
+    assert!(out.contains("session sess-normal"), "{out}");
+    assert!(out.contains("1 result."), "{out}");
+
+    let none = blackbox(&data).args(["search", "zzzzzz"]).output()?;
+    assert_eq!(none.status.code(), Some(1));
+    let bad = blackbox(&data).args(["search", "ab"]).output()?;
+    assert_eq!(bad.status.code(), Some(2));
+    assert!(String::from_utf8(bad.stderr)?.contains("at least 3 characters"));
+    Ok(())
+}
+
+#[test]
+fn search_output_never_carries_terminal_escapes() -> R {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().join("projects");
+    std::fs::create_dir_all(root.join("p"))?;
+    // A prompt containing an ANSI escape sequence (hostile content).
+    std::fs::write(
+        root.join("p/evil.jsonl"),
+        "{\"type\":\"user\",\"uuid\":\"e1\",\"sessionId\":\"evil\",\"timestamp\":\"2026-03-01T00:00:00Z\",\"message\":{\"content\":\"EVILMARK \\u001b[2J\\u001b]0;pwned\\u0007 done\"}}\n",
+    )?;
+    let data = tmp.path().join("data");
+    assert!(
+        blackbox(&data)
+            .arg("import")
+            .arg("--path")
+            .arg(&root)
+            .output()?
+            .status
+            .success()
+    );
+    let out = blackbox(&data).args(["search", "EVILMARK"]).output()?;
+    assert!(out.status.success());
+    assert!(
+        !out.stdout.contains(&0x1b),
+        "escape byte leaked to the terminal"
+    );
+    assert!(!out.stdout.contains(&0x07));
+    assert!(String::from_utf8(out.stdout)?.contains("EVILMARK"));
+    Ok(())
+}

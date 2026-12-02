@@ -1,13 +1,13 @@
 # Status and handoff
 
-_Last updated: 2026-12-02, end of day (after M6; next: M7)._
+_Last updated: 2026-12-03, after M7a (next: M7b, export)._
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 ## Resume here (state at end of 2026-12-02)
 
 **Where things are:**
-- M1–M6 are done, committed and pushed to `main`.
-- **Next is M7** (see "Next: M7" below).
+- M1–M6 and M7a are done, committed and pushed to `main`.
+- **M7a is done** (search, risk feed, files view, live updates, palette). **Next is M7b**: export (HTML, Markdown, JSON) and Playwright in CI (see "Next: M7b" below).
 - The working tree is clean.
 - Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
 
@@ -61,6 +61,8 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `49078d0`, `cd0db04`, `9a26661` | README; Windows ACL policy and test fixes for CI (DECISIONS #58); Dependabot `@types/node` rule (#59) |
 | `ee3e791` | **M6**: risk engine, rules file, redaction (DECISIONS #60–64) |
 | `04a3530` | GitHub CLI in the dev container, logged out by default (DECISIONS #65) |
+| `16c853d` | Status: resume-here handoff |
+| M7a commit | **M7a**: search (API, CLI, UI), risk feed, files view, live updates (SSE), command palette, deep links (DECISIONS #66–70) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
@@ -172,19 +174,38 @@ First push to `github.com/momo774/blackbox` on 2026-12-02, after a clean `--hist
   - API and UI tests.
 - A smoke test against a local transcript directory (throwaway DB, categories only) passed: import, `verify` OK, rules fired, and no raw tokens in explanations.
 
-## Next: M7, search, live UI, risk feed, files view, export
+### M7a results (2026-12-02/03)
 
-From the plan:
-- **Search:** FTS5 trigram rows written from **redacted** previews (now real), a query parser (`tool:`, `path:`, `risk:`, `project:`, `session:`, `after:`, `before:`), `highlight()`, and `blackbox search`.
-- **Live UI:** SSE live updates with a "live" pulse.
-- **New views:** a risk feed (newest first, grouped by rule) and a files view.
-- **Export:** a self-contained HTML entry (data as escaped JSON, strict CSP meta tag), plus Markdown and JSON, all redacted unless `--no-redact`.
-- **Command palette** (Ctrl/Cmd+K).
-- **Playwright:** needs browser downloads. The default is to run it in CI only (ask the user before adding firewall hosts).
+- **Search:**
+  - `store::search`: the query parser (terms, phrases, `tool:` `kind:` `path:` `risk:` `project:` `session:` `after:` `before:`), FTS rows from redacted previews (indexed at ingest; rebuilt or backfilled on start via `FTS_VERSION`), and highlight segments.
+  - `blackbox search` CLI: terminal-safe output, grep-like exit codes.
+- **API:** `/search`, `/risks`, `/risks/summary`, `/files`, `/files/touches`, and `/stream` (SSE `ready`/`change` from a polled change token). Documented in `docs/api.md`.
+- **UI:**
+  - nav (Sessions, Search, Risks, Files);
+  - a Search page (URL-driven, `<mark>` highlights, inline query errors);
+  - a Risk feed (rules with counts and "unverified"/"heuristic" labels, filter by rule);
+  - a Files view (most touched or most recent, expandable history);
+  - a Live indicator with auto-refetch, the Ctrl/Cmd+K command palette, and deep links `?event=`.
+- **Bug found and fixed during verification:** the server runtime had no timer driver, so SSE never streamed on the real server. In-process tests missed it. Fixed with `enable_time()`, and a real-socket SSE assertion now guards it.
+- **Tests:**
+  - query parser; API endpoints (search filters, 400s, risks, files, auth on every new route); SSE in-process and over a real socket;
+  - CLI search, including an ANSI-escape injection test;
+  - UI: search highlights inert, risk feed filter, files history, palette, deep link, live refetch.
+- A smoke test against a local transcript directory (throwaway DB, exit codes only) passed: four searches, no escape bytes, `verify` OK.
 
-Notes for M7:
-- FTS rows must not duplicate on rescans; insert only with new events, and rebuild them in `risk::refresh`-style passes when the redaction version changes.
-- Live updates: the server needs a change signal. Polling `max(events rowid)` or the ledger head every second from the SSE handler is the simple option, since the importer runs in the same process (`up`).
+## Next: M7b, export and browser tests (rest of M7)
+
+Done in M7a: search, live UI, risk feed, files view, command palette (see above). Remaining from the plan:
+
+- **Export:** `blackbox export <session> --format html|md|json [-o file] [--no-redact]`, plus an export action in the UI.
+  - **HTML:** a self-contained second Vite entry, with the session data embedded as escaped JSON and a strict CSP meta tag. It must open offline from a file, with no network.
+  - **Markdown and JSON:** generated in Rust from the same views the API serves.
+  - **Redaction:** everything is redacted by default, since previews already are. `--no-redact` reads raw blobs, and only from the CLI.
+- **Playwright:** open the app, see sessions, open a session, search, export. It needs browser downloads, so the default is to **run it in CI only**; ask the user before adding firewall hosts.
+
+Notes for M7b:
+- The HTML export must not load anything remote (CSP `default-src 'none'`, with inline script and style only via the embedded bundle). Test it with XSS payloads like the replay tests do.
+- Escape the embedded JSON for `<script>` context: `<` becomes `\u003c`, and also escape U+2028/U+2029.
 
 ## Claude Code transcript format (learned from real files; not written down elsewhere)
 

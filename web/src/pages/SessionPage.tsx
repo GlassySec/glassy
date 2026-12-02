@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { ArrowLeft, Clock, Coins, Cpu, FolderGit2, GitBranch, Layers, Radio } from "lucide-react";
@@ -18,7 +18,7 @@ import {
 } from "@/lib/format";
 import { useHotkeys } from "@/lib/hotkeys";
 import { Link } from "@/components/Link";
-import { buildTimeline, itemKey, itemSeverity, type Item } from "@/lib/timeline";
+import { buildTimeline, itemIndexOf, itemKey, itemSeverity, type Item } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 
 function Meta({ icon, children, title }: { icon: ReactNode; children: ReactNode; title?: string }) {
@@ -121,9 +121,10 @@ function Minimap({ items, active, onJump }: { items: Item[]; active: number; onJ
   );
 }
 
-function Timeline({ items }: { items: Item[] }) {
+function Timeline({ items, focusEvent }: { items: Item[]; focusEvent?: string | null }) {
   const scrollRef = useRef<HTMLDivElement>(null);
-  const [active, setActive] = useState(-1);
+  // Deep links (`?event=`) start on the item containing that event.
+  const [active, setActive] = useState(() => (focusEvent ? itemIndexOf(items, focusEvent) : -1));
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual returns unmemoizable functions; this build doesn't use the React Compiler.
   const virtualizer = useVirtualizer({
     count: items.length,
@@ -136,6 +137,11 @@ function Timeline({ items }: { items: Item[] }) {
     () => items.flatMap((it, i) => (itemSeverity(it) !== "none" ? [i] : [])),
     [items],
   );
+  // Bring a deep-linked item into view once, when the timeline first renders.
+  const initial = useRef(active);
+  useEffect(() => {
+    if (initial.current >= 0) virtualizer.scrollToIndex(initial.current, { align: "center" });
+  }, [virtualizer]);
 
   const go = (i: number) => {
     if (!items.length) return;
@@ -187,7 +193,7 @@ function Timeline({ items }: { items: Item[] }) {
   );
 }
 
-export function SessionPage({ id }: { id: string }) {
+export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: string | null }) {
   const session = useQuery({ queryKey: ["session", id], queryFn: () => fetchSession(id) });
   const events = useQuery({ queryKey: ["events", id], queryFn: () => fetchAllEvents(id) });
   const items = useMemo(() => buildTimeline(events.data ?? []), [events.data]);
@@ -212,7 +218,7 @@ export function SessionPage({ id }: { id: string }) {
           If the session is still running, new activity appears after a reload.
         </EmptyState>
       ) : (
-        <Timeline items={items} />
+        <Timeline items={items} focusEvent={focusEvent} />
       )}
     </div>
   );

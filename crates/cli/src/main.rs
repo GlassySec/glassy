@@ -48,8 +48,12 @@ enum Command {
     Verify,
     /// Full-text search across all sessions, printed to the terminal.
     Search {
-        /// Query, e.g. `id_rsa` or `tool:Bash path:.env risk:high`.
+        /// Query, e.g. `id_rsa` or `tool:Bash path:.env risk:high`. Filters: tool:, kind:,
+        /// path:, risk:, project:, session:, after:, before: (see docs/api.md).
         query: String,
+        /// Maximum number of results.
+        #[arg(long, default_value_t = 50)]
+        limit: i64,
     },
     /// Export a session as a shareable, redacted report.
     Export {
@@ -138,7 +142,8 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Up { port, no_open } => return up(port, no_open),
         Command::Import { path } => return import_cmd(path),
         Command::Verify => return verify_cmd(),
-        Command::Search { .. } | Command::Export { .. } => 7,
+        Command::Search { query, limit } => return search_cmd(&query, limit),
+        Command::Export { .. } => 7,
         Command::Setup { .. } | Command::Doctor => 8,
         Command::Purge { .. } | Command::Demo { .. } => 9,
         Command::Hook => return Ok(ExitCode::SUCCESS),
@@ -278,6 +283,98 @@ fn verify_cmd() -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
+/// Make transcript text safe to print: hostile content could otherwise
+/// carry terminal escape sequences. Control characters become spaces.
+fn terminal_safe(s: &str) -> String {
+    s.chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect()
+}
+
+fn search_cmd(query: &str, limit: i64) -> anyhow::Result<ExitCode> {
+    let parsed = match blackbox_store::search::parse(query) {
+        Ok(q) => q,
+        Err(e) => {
+            eprintln!("{}: {e}", product::NAME);
+            return Ok(ExitCode::from(2));
+        }
+    };
+    let dir = DataDir::resolve()?;
+    if !dir.db_path().exists() {
+        println!(
+            "Nothing recorded yet. Run `{}` or `{} import` first.",
+            product::NAME,
+            product::NAME
+        );
+        return Ok(ExitCode::from(1));
+    }
+    let store = Store::open_read_only(&dir.db_path()).context("opening the database")?;
+    let results = store.search(&parsed, limit.clamp(1, 1000), 0)?;
+    let color = std::io::stdout().is_terminal();
+    let (bold, plain) = if color {
+        ("\x1b[1;33m", "\x1b[0m")
+    } else {
+        ("", "")
+    };
+    for h in &results.hits {
+        let title = h.session_title.as_deref().unwrap_or("Untitled session");
+        let project = h
+            .project_path
+            .as_deref()
+            .and_then(|p| p.rsplit(['/', '\\']).find(|s| !s.is_empty()))
+            .unwrap_or("?");
+        let what = match &h.tool_name {
+            Some(t) => format!("{} {t}", h.kind),
+            None => h.kind.clone(),
+        };
+        let risk = if h.risk_max == blackbox_core::Severity::None {
+            String::new()
+        } else {
+            format!("  [risk: {}]", h.risk_max.as_str())
+        };
+        println!(
+            "{}  {}  ({})  {}{}",
+            blackbox_core::time::format_rfc3339_utc(h.ts),
+            terminal_safe(title),
+            terminal_safe(project),
+            what,
+            risk
+        );
+        let snippet: String = h
+            .snippet
+            .iter()
+            .map(|s| {
+                let t = terminal_safe(&s.text);
+                if s.hit {
+                    if color {
+                        format!("{bold}{t}{plain}")
+                    } else {
+                        format!("[{t}]")
+                    }
+                } else {
+                    t
+                }
+            })
+            .collect();
+        println!(
+            "    {}",
+            snippet.split_whitespace().collect::<Vec<_>>().join(" ")
+        );
+        println!("    session {}", h.session_id);
+    }
+    match results.hits.len() {
+        0 => {
+            println!("No matches.");
+            return Ok(ExitCode::from(1));
+        }
+        n if results.more => {
+            println!("\n{n} results shown; more exist (use --limit or narrow the query).")
+        }
+        n => println!("\n{n} result{}.", if n == 1 { "" } else { "s" }),
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
     let mut adapter = adapter_for(None)?;
     let dir = DataDir::resolve()?;
@@ -368,7 +465,7 @@ mod tests {
     fn parses_structured_search() -> Result<(), clap::Error> {
         let cli = Cli::try_parse_from(["blackbox", "search", "tool:Bash path:.env"])?;
         assert!(
-            matches!(cli.command, Some(Command::Search { query }) if query == "tool:Bash path:.env")
+            matches!(cli.command, Some(Command::Search { query, limit: 50 }) if query == "tool:Bash path:.env")
         );
         Ok(())
     }

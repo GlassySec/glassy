@@ -143,3 +143,25 @@ export function itemRisks(item: Item): RiskTag[] {
   }
   return [...byRule.values()].sort((a, b) => RANK[b.severity] - RANK[a.severity]);
 }
+
+/** Does this item show the event (as itself, its call/result, or a subagent step)? */
+function itemContains(item: Item, eventId: string): boolean {
+  switch (item.type) {
+    case "message":
+    case "result":
+      return item.event.id === eventId;
+    case "tool":
+      return item.call.id === eventId || item.result?.id === eventId;
+    case "subagent":
+      return (
+        item.call.id === eventId ||
+        item.result?.id === eventId ||
+        item.children.some((c) => itemContains(c, eventId))
+      );
+  }
+}
+
+/** Index of the top-level item showing `eventId`, or -1. */
+export function itemIndexOf(items: Item[], eventId: string): number {
+  return items.findIndex((it) => itemContains(it, eventId));
+}

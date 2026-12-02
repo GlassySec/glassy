@@ -90,6 +90,12 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/sessions", get(sessions))
         .route("/api/v1/sessions/{id}", get(session))
         .route("/api/v1/sessions/{id}/events", get(events))
+        .route("/api/v1/search", get(search))
+        .route("/api/v1/risks", get(risks))
+        .route("/api/v1/risks/summary", get(risk_summary))
+        .route("/api/v1/files", get(files))
+        .route("/api/v1/files/touches", get(file_touches))
+        .route("/api/v1/stream", get(stream))
         .route("/api/{*rest}", get(api_not_found))
         .fallback(get(assets::serve))
         .layer(middleware::from_fn_with_state(state.clone(), guard))
@@ -347,6 +353,7 @@ pub fn start(db_path: &Path, port: u16) -> std::io::Result<Running> {
     let (tx, rx) = tokio::sync::oneshot::channel::<()>();
     let rt = tokio::runtime::Builder::new_current_thread()
         .enable_io()
+        .enable_time() // SSE polling and keep-alives
         .build()?;
     let thread = std::thread::Builder::new()
         .name("blackbox-server".into())
@@ -405,4 +412,146 @@ mod tests {
         assert_ne!(a, b);
         Ok(())
     }
+}
+
+#[derive(Deserialize)]
+struct SearchParams {
+    q: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+async fn search(State(state): State<AppState>, Query(p): Query<SearchParams>) -> Response {
+    let parsed = match blackbox_store::search::parse(p.q.as_deref().unwrap_or("")) {
+        Ok(q) => q,
+        Err(e) => {
+            return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": e.0 }))).into_response();
+        }
+    };
+    let limit = p.limit.unwrap_or(100).clamp(1, 1000);
+    let offset = p.offset.unwrap_or(0).max(0);
+    with_db(&state, move |s| Ok(Some(s.search(&parsed, limit, offset)?))).await
+}
+
+#[derive(Deserialize)]
+struct RiskParams {
+    rule: Option<String>,
+    min: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+fn severity_param(v: Option<&str>) -> Option<blackbox_core::Severity> {
+    use blackbox_core::Severity as S;
+    Some(match v? {
+        "info" => S::Info,
+        "low" => S::Low,
+        "medium" => S::Medium,
+        "high" => S::High,
+        "critical" => S::Critical,
+        _ => return None,
+    })
+}
+
+async fn risks(State(state): State<AppState>, Query(p): Query<RiskParams>) -> Response {
+    let (limit, offset) = Page {
+        limit: p.limit,
+        offset: p.offset,
+    }
+    .clamp(200, 5_000);
+    let min = severity_param(p.min.as_deref());
+    with_db(&state, move |s| {
+        Ok(Some(json!({
+            "items": read::risk_feed(s.conn(), p.rule.as_deref().filter(|r| !r.is_empty()), min, limit, offset)?
+        })))
+    })
+    .await
+}
+
+async fn risk_summary(State(state): State<AppState>) -> Response {
+    with_db(&state, |s| {
+        Ok(Some(json!({ "rules": read::risk_summary(s.conn())? })))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct FilesParams {
+    q: Option<String>,
+    sort: Option<String>,
+    path: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i64>,
+}
+
+async fn files(State(state): State<AppState>, Query(p): Query<FilesParams>) -> Response {
+    let (limit, offset) = Page {
+        limit: p.limit,
+        offset: p.offset,
+    }
+    .clamp(500, 10_000);
+    let recent = p.sort.as_deref() == Some("recent");
+    with_db(&state, move |s| {
+        Ok(Some(json!({
+            "files": read::files(s.conn(), p.q.as_deref().filter(|q| !q.is_empty()), recent, limit, offset)?
+        })))
+    })
+    .await
+}
+
+async fn file_touches(State(state): State<AppState>, Query(p): Query<FilesParams>) -> Response {
+    let Some(path) = p.path.filter(|x| !x.is_empty()) else {
+        return (
+            StatusCode::BAD_REQUEST,
+            axum::Json(json!({ "error": "path is required" })),
+        )
+            .into_response();
+    };
+    let limit = p.limit.unwrap_or(500).clamp(1, 5_000);
+    with_db(&state, move |s| {
+        Ok(Some(
+            json!({ "touches": read::file_touches(s.conn(), &path, limit)? }),
+        ))
+    })
+    .await
+}
+
+/// How often the live stream checks for changes.
+const STREAM_POLL: std::time::Duration = std::time::Duration::from_secs(1);
+
+/// Server-Sent Events: a `change` event whenever stored data changes (new
+/// events, tags or sessions), so the UI can refetch. The importer may run in
+/// this process (`blackbox up`) or another one; polling a cheap change token
+/// covers both.
+async fn stream(State(state): State<AppState>) -> Response {
+    use axum::response::sse::{Event, KeepAlive, Sse};
+    let path = state.0.db_path.clone();
+    let events = futures_util::stream::unfold((path, None::<String>), |(path, last)| async move {
+        loop {
+            let p = path.clone();
+            let token = tokio::task::spawn_blocking(move || {
+                Store::open_read_only(&p).and_then(|s| read::change_token(s.conn()))
+            })
+            .await
+            .ok()
+            .and_then(Result::ok);
+            match token {
+                Some(t) if last.as_deref() != Some(t.as_str()) => {
+                    let name = if last.is_none() { "ready" } else { "change" };
+                    let ev = Event::default().event(name).data(t.clone());
+                    return Some((Ok::<_, std::convert::Infallible>(ev), (path, Some(t))));
+                }
+                _ => tokio::time::sleep(STREAM_POLL).await,
+            }
+        }
+    });
+    let mut resp = Sse::new(events)
+        .keep_alive(KeepAlive::default())
+        .into_response();
+    // Ask proxies (and the Vite dev proxy) not to buffer the stream.
+    resp.headers_mut().insert(
+        header::HeaderName::from_static("x-accel-buffering"),
+        HeaderValue::from_static("no"),
+    );
+    resp
 }

@@ -161,6 +161,7 @@ impl<'a> IngestWriter<'a> {
         for e in &obs.events {
             if insert_event(self.conn, e)? {
                 self.tag(e)?;
+                crate::search::index_event(self.conn, e.id.as_str())?;
             }
             self.touched.insert(e.session_id.clone());
         }
