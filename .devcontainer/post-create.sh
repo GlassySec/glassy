@@ -35,9 +35,15 @@ case "$store" in
     *) echo "  WARN pnpm store is '$store', expected /cache/pnpm-store (see docs/dev-environment.md)" ;;
 esac
 
+if [ -e /run/blackbox-firewall-off ]; then
+    echo "  WARN firewall is OFF (BLACKBOX_FIREWALL=off): outbound network is unrestricted."
+else
+    echo "  ok   firewall active (default-deny outbound)"
+fi
+
 if [ -e /host-claude/projects/.blackbox-placeholder ]; then
-    echo "  WARN /host-claude/projects is an EMPTY placeholder (host transcripts folder not found)."
-    echo "       Set BLACKBOX_HOST_CLAUDE_PROJECTS on the host and rebuild. See docs/dev-environment.md."
+    echo "  info /host-claude/projects is an empty placeholder (host transcripts are opt-in;"
+    echo "       see \"Host transcripts\" in docs/dev-environment.md)."
 elif touch /host-claude/projects/.write-test 2>/dev/null; then
     rm -f /host-claude/projects/.write-test
     echo "  FAIL /host-claude/projects is WRITABLE; it must be mounted read-only"

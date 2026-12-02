@@ -15,34 +15,51 @@ Linux, macOS and Windows without Docker.
 | pnpm | 12.23.0 via corepack, pinned with a hash in `web/package.json` |
 | Claude Code | 2.1.332, auto-update disabled. Bump it in the Dockerfile. |
 | User | `dev` (non-root, **no sudo**) |
-| Network | default-deny firewall with an allowlist (see below) |
+| Network | default-deny firewall with an allowlist (see below; off by default in Codespaces) |
 
 Versions live as `ARG`s at the top of `.devcontainer/Dockerfile`.
 
 ## Opening the project
 
-The repo lives in WSL for good file-system performance.
+The container works the same way with local Docker on Linux, macOS and Windows (WSL 2), and in GitHub Codespaces. It needs no personal configuration: by default it mounts no host data and runs the firewall (except in Codespaces; see below).
+
+### Local Docker (VS Code)
 
 1. **Prerequisites**
-   - Docker Desktop with WSL integration enabled for your distro.
+   - Docker (Docker Desktop, or Docker Engine on Linux). On Windows, enable WSL integration for your distro.
    - VS Code with the *Dev Containers* extension.
-2. **First-time clone into WSL** (from the Windows copy):
-   ```bash
-   git clone /mnt/c/path/to/blackbox ~/projects/blackbox
-   ```
-3. **Open and reopen in the container**
+2. **Clone the repo.** On Windows, clone it inside WSL (for example `~/projects/blackbox`), not under `/mnt/c`, for good file-system performance.
+3. **Open it in the container**
    ```bash
    code ~/projects/blackbox
    ```
-   Then run **Dev Containers: Reopen in Container**. The first build takes a few minutes. When it finishes, `post-create.sh` prints each tool's version and `ready`.
+   Then run **Dev Containers: Reopen in Container**. The first build takes a few minutes. When it finishes, `post-create.sh` prints each tool's version, the firewall state, and `ready`.
 4. **First steps inside the container**
    ```bash
-   cd web && pnpm install      # first time: creates web/pnpm-lock.yaml (commit it)
+   cd web && pnpm install --frozen-lockfile
    cd .. && cargo test --workspace
    pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test
    ```
 
-`BLACKBOX_IN_CONTAINER=1` is set in the container. The rules in `CLAUDE.md` use it so that agents only run toolchain commands here. Product code never reads it.
+### GitHub Codespaces
+
+Create a codespace from the repo ("Code → Codespaces"). Codespaces builds the same `compose.yaml`. `host-init.sh` runs on the codespace VM and detects Codespaces, so:
+
+- **The firewall is off by default.** See [Firewall in Codespaces](#firewall-in-codespaces).
+- There are no host transcripts. `/host-claude/projects` is an empty placeholder. To try the importer on real data in a codespace, run Claude Code there and use `BLACKBOX_CLAUDE_DIR=$HOME/.claude`.
+
+`BLACKBOX_IN_CONTAINER=1` is set in the container in both cases. The rules in `CLAUDE.md` use it so that agents only run toolchain commands here. Product code never reads it.
+
+## Local settings (`.devcontainer/local.env`)
+
+Personal dev-container settings go in **`.devcontainer/local.env`**. That file is git-ignored, so never force-add it. Copy `.devcontainer/local.env.example` to start. `host-init.sh` reads `KEY=value` lines from it without executing it. An environment variable of the same name, set on the host before the container is created, takes precedence.
+
+| Setting | Default | Meaning |
+|---|---|---|
+| `BLACKBOX_HOST_CLAUDE_PROJECTS` | unset (empty placeholder) | Host folder with Claude Code transcripts to mount read-only. See [Host transcripts](#host-transcripts-optional-read-only). |
+| `BLACKBOX_FIREWALL` | `on`, or `off` in Codespaces | `on` or `off`. See [Network firewall](#network-firewall). |
+
+Changes take effect on the next **Dev Containers: Rebuild Container** (or a container restart).
 
 ## Network firewall
 
@@ -58,6 +75,7 @@ How the firewall works:
   - established connections
   - TCP 443 and 80 to the IPs of the domains in `.devcontainer/allowlist.txt`, plus GitHub's published CIDRs.
 - Blocked: everything else, including SSH to any host, the host's LAN, and other ports to allowlisted hosts.
+- It is controlled by `BLACKBOX_FIREWALL` (`on` by default; `off` by default in Codespaces). See [Local settings](#local-settings-devcontainerlocalenv).
 - The script checks itself at startup: `example.com` must be blocked, and the GitHub, crates.io, npm and Anthropic endpoints must be reachable. **If the firewall can't be applied, the container stops** (it fails closed).
 - A background loop re-resolves the allowlist every 10 minutes and only adds IPs. CDN-hosted registries rotate their addresses.
 
@@ -77,6 +95,15 @@ Known limitations:
 - DNS-based allowlisting follows IP changes only on the refresh interval.
 - Data could in principle leave through DNS queries.
 - Anything you allow is reachable by everything in the container, including an agent.
+
+### Firewall in Codespaces
+
+In Codespaces the firewall is **off by default**. The VS Code server inside a codespace has to reach GitHub's port-forwarding tunnel and service hosts. Those are wildcard, frequently changing domains that a DNS-resolved IP allowlist can't cover reliably. Since the firewall fails closed, turning it on could stop the codespace from starting or connecting. `post-create.sh` prints `WARN firewall is OFF` so the state is never silent.
+
+A codespace is already an isolated, disposable VM with no access to your machine. Still, without the firewall an agent in it can reach any host. Keep secrets out of the codespace, and treat agent output with care.
+
+- **To try the firewall in a codespace anyway:** add a [Codespaces secret or variable](https://docs.github.com/en/codespaces/managing-your-codespaces/managing-your-account-specific-secrets-for-github-codespaces) `BLACKBOX_FIREWALL=on` for this repo, then rebuild. This hasn't been tested in Codespaces. If the codespace fails to start, remove the setting and rebuild.
+- **To turn the firewall off locally** (not recommended), set `BLACKBOX_FIREWALL=off` in `.devcontainer/local.env` and rebuild.
 
 ## Volumes
 
@@ -112,19 +139,19 @@ Code out.
 > files instead of hard-linking them. `post-create.sh` warns if pnpm isn't
 > using `/cache/pnpm-store`.
 
-## Read-only Claude Code transcripts
+## Host transcripts (optional, read-only)
 
-Your Windows Claude Code transcripts are mounted **read-only** at
-`/host-claude/projects`, so you can test imports against real data.
-`BLACKBOX_CLAUDE_DIR=/host-claude` points the importer there.
+**Opt-in.** By default an empty placeholder is mounted at `/host-claude/projects`, and nothing from your machine is visible in the container. To test imports against your own Claude Code transcripts, point the container at the host folder. Use the path as the Docker host sees it: in WSL, for example, `/mnt/c/Users/<you>/.claude/projects`.
 
-- **Default host path** (as WSL sees it): `/mnt/c/Users/<you>/.claude/projects`.
-- **Override:** set `BLACKBOX_HOST_CLAUDE_PROJECTS` in your WSL shell before you open the folder, then rebuild:
-  ```bash
-  export BLACKBOX_HOST_CLAUDE_PROJECTS=/mnt/c/Users/<you>/.claude/projects
-  code ~/projects/blackbox
-  ```
-- **If the folder doesn't exist**, `host-init.sh` prints a warning and mounts an empty placeholder instead. The build doesn't fail. `post-create.sh` repeats the warning.
+```bash
+# .devcontainer/local.env  (git-ignored)
+BLACKBOX_HOST_CLAUDE_PROJECTS=/path/to/.claude/projects
+```
+
+Then rebuild the container. Alternatively, export `BLACKBOX_HOST_CLAUDE_PROJECTS` in the host shell you launch VS Code from.
+
+- The folder is mounted **read-only** at `/host-claude/projects`. `BLACKBOX_CLAUDE_DIR=/host-claude` points the importer there.
+- If the configured folder doesn't exist, `host-init.sh` warns and mounts the empty placeholder. The build never fails. The resolved path is written only to the git-ignored `.devcontainer/.env`.
 - Only the `projects` folder is mounted, never the rest of `~/.claude`, which holds credentials.
 - **Never commit anything from `/host-claude`.** Fixtures are synthetic (see `CLAUDE.md`).
 

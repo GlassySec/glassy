@@ -9,11 +9,11 @@
   "overrideCommand": false,
   "shutdownAction": "stopCompose",
 
-  // Host folder with Claude Code transcripts, mounted READ-ONLY at
-  // /host-claude/projects. Override by setting BLACKBOX_HOST_CLAUDE_PROJECTS
-  // in your WSL shell before opening the folder. If the folder doesn't exist,
-  // an empty placeholder is mounted and a warning is printed.
-  "initializeCommand": "bash \"${localWorkspaceFolder}/.devcontainer/host-init.sh\" \"${localEnv:BLACKBOX_HOST_CLAUDE_PROJECTS}\"",
+  // Runs on the host (or the Codespaces VM) before the container is created.
+  // Host transcripts are OPT-IN (empty placeholder by default) and the
+  // firewall is on except in Codespaces. Configure both with env vars or the
+  // git-ignored .devcontainer/local.env; see docs/dev-environment.md.
+  "initializeCommand": "bash \"${localWorkspaceFolder}/.devcontainer/host-init.sh\"",
 
   "postCreateCommand": "bash .devcontainer/post-create.sh",
 

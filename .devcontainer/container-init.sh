@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Container entrypoint (runs as root on every start, before anyone attaches).
-#   1. apply the firewall; if that fails the container exits (fail closed)
+#   1. apply the firewall; if that fails the container exits (fail closed).
+#      BLACKBOX_FIREWALL=off (set by host-init.sh, default in Codespaces)
+#      skips it and leaves a marker that post-create.sh reports.
 #   2. make sure the named volumes are owned by the dev user
 #   3. periodically re-resolve the allowlist (CDN IPs rotate)
 #   4. hand off to CMD (sleep infinity)
@@ -10,7 +12,19 @@ set -euo pipefail
 
 DEV_USER=dev
 
-/usr/local/bin/init-firewall.sh
+# host-init.sh normally decides (on/off). "auto" (no .env) re-detects
+# Codespaces here so a codespace never fails closed by accident.
+fw="${BLACKBOX_FIREWALL:-auto}"
+if [ "$fw" = "auto" ]; then
+    if [ "${CODESPACES:-}" = "true" ]; then fw=off; else fw=on; fi
+fi
+if [ "$fw" = "off" ]; then
+    echo "[firewall] DISABLED (BLACKBOX_FIREWALL=off): outbound network is unrestricted" >&2
+    touch /run/blackbox-firewall-off
+else
+    rm -f /run/blackbox-firewall-off
+    /usr/local/bin/init-firewall.sh
+fi
 
 for dir in \
     "/home/$DEV_USER/.cargo/registry" \
@@ -25,7 +39,7 @@ for dir in \
     fi
 done
 
-(
+[ -e /run/blackbox-firewall-off ] || (
     while sleep 600; do
         /usr/local/bin/init-firewall.sh --refresh || echo "[firewall] refresh failed" >&2
     done

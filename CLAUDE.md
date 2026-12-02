@@ -46,5 +46,5 @@ blackbox is a local-first flight recorder and session replay for AI coding agent
 
 ## Environment notes
 
-- In the container, `BLACKBOX_CLAUDE_DIR=/host-claude` points the importer at the read-only host transcripts (`/host-claude/projects`). Outside the container the importer defaults to the normal Claude Code directory.
-- The container firewall is default-deny. If a command fails on the network, the domain is probably not allowlisted. Tell the user instead of working around it. Only the user edits `.devcontainer/allowlist.txt` and rebuilds.
+- In the container, `BLACKBOX_CLAUDE_DIR=/host-claude` points the importer at `/host-claude/projects`. Host transcripts are **opt-in** (`.devcontainer/local.env`, see `docs/dev-environment.md`), so it is often an empty placeholder. Outside the container the importer defaults to the normal Claude Code directory.
+- The container firewall is default-deny (unless `BLACKBOX_FIREWALL=off`, the Codespaces default). If a command fails on the network, the domain is probably not allowlisted. Tell the user instead of working around it. Only the user edits `.devcontainer/allowlist.txt` and rebuilds.

@@ -1,7 +1,8 @@
 # blackbox dev container service. Used by devcontainer.json.
 #
-# Mounts: ONLY the project folder (read-write) and, read-only, the host's
-# Claude Code transcripts (or an empty placeholder). Never the host home
+# Mounts: ONLY the project folder (read-write) and, read-only, either an
+# empty placeholder (default) or, if you opt in, the host's
+# Claude Code transcripts. Never the host home
 # directory, ~/.ssh, the Docker socket, or credentials. No SSH agent.
 #
 # BLACKBOX_HOST_CLAUDE_PROJECTS_RESOLVED comes from .devcontainer/.env, which
@@ -23,6 +24,8 @@ services:
     environment:
       BLACKBOX_IN_CONTAINER: "1"     # gates dev commands (CLAUDE.md); never read by the product
       BLACKBOX_CLAUDE_DIR: /host-claude
+      BLACKBOX_FIREWALL: ${BLACKBOX_FIREWALL:-auto}   # on|off|auto, from .env (host-init.sh); read by container-init.sh
+      CODESPACES: ${CODESPACES:-}                     # lets container-init.sh detect Codespaces if .env is missing
       CARGO_TARGET_DIR: /cache/cargo-target
       npm_config_store_dir: /cache/pnpm-store
       pnpm_config_store_dir: /cache/pnpm-store

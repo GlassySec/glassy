@@ -80,7 +80,7 @@ Source: structural analysis of real Claude Code transcripts. Only key names and 
   memory/*.md                            NOT transcripts, ignore
 ```
 
-`<encoded-cwd>` looks like `C--Users-<you>-projects-blackbox`. Don't decode it; use the `cwd` field.
+`<encoded-cwd>` looks like `C--Users-<you>-projects-blackbox` (the cwd with path separators and `:` replaced by `-`). Don't decode it; use the `cwd` field.
 
 ### Record `type`s seen
 
