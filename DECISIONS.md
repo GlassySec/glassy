@@ -207,3 +207,5 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
 86. **Unimplemented-command plumbing removed.** Every command is now implemented, so the "not implemented yet (milestone N)" path and its exit code 2 are gone.
 
 87. **Faster CI builds.** CI builds without debug info (`CARGO_PROFILE_DEV_DEBUG=0`), and the native-install check uses `cargo install --debug`, which reuses the test build instead of a full optimized rebuild. That rebuild was the slowest step, most of all on Windows. The check still proves that `cargo install` and the installed binary work on all three OSes; optimized builds are covered by the release workflow (cargo-dist).
+
+88. **#87 reverted.** CI went red after the speed-up, so `ci.yml` is back to its last good state (`41be169`): debug info stays on and the install check builds in release mode again. Speed it up again only after reading the failing logs.
