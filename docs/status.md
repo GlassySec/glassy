@@ -1,6 +1,6 @@
 # Status and handoff
 
-_Last updated: 2026-12-02, at the end of M5._
+_Last updated: 2026-12-02, at the end of M6._
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 ## Done
@@ -20,7 +20,8 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `9c55f33` | **M4**: sessions list and session replay UI (DECISIONS #49–52) |
 | `32c9b67` | Public-repo safety: checklist, scanner, hooks (CLAUDE.md rule 6) |
 | `340ccf4` | **M5**: tamper-evident ledger, signed checkpoints, `blackbox verify` (DECISIONS #53–57) |
-| next commit | README, Windows ACL policy fix for CI (DECISIONS #58), README upkeep rule |
+| `49078d0`, `cd0db04`, `9a26661` | README; Windows ACL policy and test fixes for CI (DECISIONS #58); Dependabot `@types/node` rule (#59) |
+| M6 commit | **M6**: risk engine, rules file, redaction (DECISIONS #60–64) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
@@ -112,17 +113,39 @@ First push to `github.com/momo774/blackbox` on 2026-12-02, after a clean `--hist
 
 `README.md` now exists. It must be updated with every milestone (CLAUDE.md workflow step 5).
 
-## Next: M6, the risk engine and write-time redaction
+### M6 results (2026-12-02)
+
+- **`core::redact`:** secret patterns with `[REDACTED:kind]`, run before truncation; re-applied to stored previews when the patterns change.
+- **`core::shell`:** a POSIX and PowerShell lexer that produces simple commands, with wrappers stripped.
+- **`core::risk` + `rules/default.toml`:** about 30 built-in rules, plus a user `rules.toml` (add, override, disable). The README example is tested.
+  - per-command matching, conservative outside-the-project logic, first-seen domains and MCP servers;
+  - redacted evidence in every explanation;
+  - OWASP ids marked unverified (DECISIONS #64).
+- **`store`:**
+  - tags new events at write time and rolls up session `risk_max`/`risk_counts`;
+  - `risk::refresh` on open re-redacts and re-tags when the redaction version or rule fingerprint changes;
+  - a broken `rules.toml` gives a clear error.
+- **API:** `risks[]` on events.
+- **UI:** a visible "Risk findings" list on risky cards (severity, title, explanation with evidence, "OWASP … (unverified)", a "heuristic" label), and a count on the session badge.
+- **Tests:**
+  - core: about 45 shell, PowerShell and file cases with their expected rules; redaction formats and false-positive guards;
+  - store end-to-end: a generated risky session, with tags, rollups, redaction versus raw, re-tagging on rule change, re-redaction on upgrade, and a broken-rules error;
+  - API and UI tests.
+- A smoke test against a local transcript directory (throwaway DB, categories only) passed: import, `verify` OK, rules fired, and no raw tokens in explanations.
+
+## Next: M7, search, live UI, risk feed, files view, export
 
 From the plan:
-- **Rules:** TOML, user-extensible, mapped to OWASP Agentic Top 10 ids. Coverage: secret reads, destructive commands, remote code execution, new domains and MCP servers, package installs and publish commands, edits outside the project and to CI/agent/rc files, prompt-injection-looking results (labeled heuristic).
-- **Shell parsing:** brush-parser plus a PowerShell tokenizer, with a regex fallback.
-- **Redaction:** `core::preview::redact` becomes real (API keys, tokens, private keys, passwords in URLs, Authorization headers) before previews, and FTS later.
-- **Plumbing:** `risk_tags` rows and `risk_max` on events and sessions. The UI glow and badges already read `risk_max`, and the API needs the tags with explanations.
+- **Search:** FTS5 trigram rows written from **redacted** previews (now real), a query parser (`tool:`, `path:`, `risk:`, `project:`, `session:`, `after:`, `before:`), `highlight()`, and `blackbox search`.
+- **Live UI:** SSE live updates with a "live" pulse.
+- **New views:** a risk feed (newest first, grouped by rule) and a files view.
+- **Export:** a self-contained HTML entry (data as escaped JSON, strict CSP meta tag), plus Markdown and JSON, all redacted unless `--no-redact`.
+- **Command palette** (Ctrl/Cmd+K).
+- **Playwright:** needs browser downloads. The default is to run it in CI only (ask the user before adding firewall hosts).
 
-Notes for M6:
-- **Open question:** the OWASP ASI01–ASI10 ids aren't verified. genai.owasp.org is probably not on the firewall allowlist, so ask the user, or ship the rules with ids marked unverified.
-- **Re-tagging on upgrade:** existing events need re-tagging when rules change, so keep the tagging a pure function over stored previews and inputs, plus a re-tag pass.
+Notes for M7:
+- FTS rows must not duplicate on rescans; insert only with new events, and rebuild them in `risk::refresh`-style passes when the redaction version changes.
+- Live updates: the server needs a change signal. Polling `max(events rowid)` or the ledger head every second from the SSE handler is the simple option, since the importer runs in the same process (`up`).
 
 ## Claude Code transcript format (learned from real files; not written down elsewhere)
 
@@ -227,7 +250,7 @@ There are 21 types. Most are undocumented internals.
 
 - ~~Repository URL~~: resolved; `https://github.com/momo774/blackbox` (in `Cargo.toml`).
 - **Published name:** `blackbox` is probably taken on crates.io and npm, so `npx blackbox` needs a free name. Decide before M9's cargo-dist config.
-- **OWASP ASI IDs:** to verify before M6.
+- **OWASP ASI IDs:** shipped marked "unverified" (user chose this, DECISIONS #64). Verify against the official list before release (or allowlist genai.owasp.org).
 - **pnpm build-script approvals:** settle them once the first `pnpm install` has run in the container.
 - **Dev container firewall:** whether to keep the VS Code marketplace and server domains. They were added beyond the requested list; the user hasn't objected yet.
 

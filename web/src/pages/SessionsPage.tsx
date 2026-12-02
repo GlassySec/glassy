@@ -73,7 +73,7 @@ function SessionRow({ s, active }: { s: Session; active: boolean }) {
       </div>
       <div className="text-right tabular-nums">{s.files_changed}</div>
       <div>
-        <RiskBadge severity={s.risk_max} />
+        <RiskBadge severity={s.risk_max} count={s.risk_max === "none" ? undefined : s.risk_counts?.[s.risk_max]} />
       </div>
       <div
         className="text-right text-xs text-muted-foreground tabular-nums"

@@ -50,6 +50,18 @@ export type EventKind =
   | "error"
   | "system";
 
+export interface RiskTag {
+  rule_id: string;
+  severity: Exclude<Severity, "none">;
+  title: string;
+  /** Includes the matched evidence (already redacted). */
+  explanation: string;
+  /** OWASP Agentic Top 10 id. Not yet verified against the official list. */
+  owasp_id?: string | null;
+  /** True for rules that can misfire (e.g. prompt-injection detection). */
+  heuristic: boolean;
+}
+
 export interface AgentEvent {
   id: string;
   parent_id: string | null;
@@ -73,6 +85,8 @@ export interface AgentEvent {
   sources: string[] | null;
   risk_max: Severity;
   raw: { origin: string | null; line: number | null } | null;
+  /** Why the event is risky, highest severity first. */
+  risks?: RiskTag[];
 }
 
 export interface EventPage {

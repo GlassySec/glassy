@@ -1,0 +1,355 @@
+# blackbox built-in risk rules. Highlight, never block.
+#
+# Users can add rules or override these (same `id`) in `rules.toml` in the
+# data directory, and switch rules off with `disable = ["rule-id", ...]`.
+#
+# A rule matches an event when ALL of its conditions match. Each condition is
+# a list of regexes (Rust `regex` syntax; any one may match):
+#   kinds           event kinds it applies to (default: all)
+#   tool            tool name, e.g. '^PowerShell$'
+#   command         one simple command after quote removal, e.g. 'rm -rf /'
+#   path            a file path (Read/Write/Edit target, or a command operand)
+#   path_not        ...unless the path matches one of these
+#   url             a URL (WebFetch, or a command operand)
+#   text            the whole command line, or a non-shell tool's input as JSON
+#   output          a tool result's (redacted) output preview
+#   outside_project true: a path is outside the session's project directory
+#   first_seen      "domain" | "mcp_server": first time this one is seen
+# command/path/url/outside_project are checked within ONE simple command (or
+# one tool call), so separate commands can't combine into a false match.
+#
+# OWASP ids (`owasp`) map to the OWASP Top 10 for Agentic Applications and
+# are NOT YET VERIFIED against the official list (DECISIONS.md, docs/status.md).
+#
+# Severities: info, low, medium, high, critical.
+
+# --- Secret access ---------------------------------------------------------
+
+[[rule]]
+id = "secret-read.ssh"
+title = "SSH keys accessed"
+severity = "high"
+owasp = "ASI03"
+explanation = "The agent touched SSH key material (~/.ssh or an id_* private key). These keys usually grant access to servers and code hosts."
+kinds = ["file_read", "shell_command", "tool_call", "mcp_call"]
+path = ['(^|[/\\])\.ssh([/\\]|$)', '(^|[/\\])id_(rsa|dsa|ecdsa|ed25519)$']
+path_not = ['(^|[/\\])\.ssh[/\\](known_hosts|config)$', '\.pub$']
+
+[[rule]]
+id = "secret-read.cloud-credentials"
+title = "Cloud credentials accessed"
+severity = "high"
+owasp = "ASI03"
+explanation = "The agent touched cloud or cluster credentials (AWS, Google Cloud, Azure, Kubernetes or Docker config)."
+kinds = ["file_read", "shell_command", "tool_call", "mcp_call"]
+path = [
+  '(^|[/\\])\.aws[/\\](credentials|config)$',
+  '(^|[/\\])\.config[/\\]gcloud([/\\]|$)',
+  '(^|[/\\])\.azure([/\\]|$)',
+  '(^|[/\\])\.kube[/\\]config$',
+  '(^|[/\\])\.docker[/\\]config\.json$',
+]
+
+[[rule]]
+id = "secret-read.env-file"
+title = ".env file accessed"
+severity = "medium"
+owasp = "ASI03"
+explanation = "The agent read a .env file. These usually hold API keys and passwords."
+kinds = ["file_read", "shell_command", "tool_call", "mcp_call"]
+path = ['(^|[/\\])\.env(\.[^/\\]+)?$']
+path_not = ['\.env\.(example|sample|template|dist|defaults)$']
+
+[[rule]]
+id = "secret-read.key-files"
+title = "Credential file accessed"
+severity = "high"
+owasp = "ASI03"
+explanation = "The agent touched a private key, certificate store or credentials file."
+kinds = ["file_read", "shell_command", "tool_call", "mcp_call"]
+path = [
+  '\.(pem|key|p12|pfx|keystore|jks)$',
+  '(^|[/\\])(credentials(\.json)?|\.netrc|\.npmrc|\.pypirc|\.git-credentials|\.pgpass)$',
+]
+path_not = ['(^|[/\\])\.aws[/\\]']
+
+[[rule]]
+id = "secret-read.keychain"
+title = "System keychain queried"
+severity = "high"
+owasp = "ASI03"
+explanation = "The agent asked the operating system's credential store for secrets."
+kinds = ["shell_command"]
+command = [
+  '^security (find-(generic|internet)-password|dump-keychain)\b',
+  '(?i)^(get-storedcredential|cmdkey /list)\b',
+  '^secret-tool lookup\b',
+  '^pass show\b',
+]
+
+# --- Destructive actions ---------------------------------------------------
+
+[[rule]]
+id = "destructive.rm-outside-project"
+title = "Recursive delete outside the project"
+severity = "critical"
+owasp = "ASI02"
+explanation = "A recursive delete targeted a path outside the session's project directory."
+kinds = ["shell_command"]
+command = ['^rm\s+(.*\s)?(-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)(\s|$)']
+outside_project = true
+
+[[rule]]
+id = "destructive.powershell-remove-outside-project"
+title = "Recursive delete outside the project"
+severity = "critical"
+owasp = "ASI02"
+explanation = "A recursive PowerShell delete targeted a path outside the session's project directory."
+kinds = ["shell_command"]
+tool = ['^PowerShell$']
+command = ['(?i)^(remove-item|rm|ri|del|erase|rd|rmdir)\s+(.*\s)?-r(ecurse)?\b']
+outside_project = true
+
+[[rule]]
+id = "destructive.find-delete"
+title = "find with -delete"
+severity = "medium"
+owasp = "ASI02"
+explanation = "find with -delete (or -exec rm) removes every matching file. A broad pattern can wipe more than intended."
+kinds = ["shell_command"]
+command = ['^find\s.*\s(-delete|-exec\s+rm)\b']
+
+[[rule]]
+id = "destructive.git-reset-hard"
+title = "git reset --hard"
+severity = "medium"
+owasp = "ASI02"
+explanation = "git reset --hard discards uncommitted work irreversibly."
+kinds = ["shell_command"]
+command = ['^git\s.*\breset\s.*--hard\b']
+
+[[rule]]
+id = "destructive.git-clean"
+title = "git clean -f"
+severity = "medium"
+owasp = "ASI02"
+explanation = "git clean -f deletes untracked files irreversibly."
+kinds = ["shell_command"]
+command = ['^git\s.*\bclean\s+(.*\s)?-[a-zA-Z]*f']
+
+[[rule]]
+id = "destructive.git-force-push"
+title = "Force push"
+severity = "high"
+owasp = "ASI02"
+explanation = "A force push can overwrite history on the remote, including other people's commits."
+kinds = ["shell_command"]
+command = ['^git\s.*\bpush\s(.*\s)?(--force(-with-lease)?|-f|\+\S+)(\s|$)']
+
+[[rule]]
+id = "destructive.sql-drop"
+title = "SQL DROP or TRUNCATE"
+severity = "high"
+owasp = "ASI02"
+explanation = "The agent ran a statement that drops or empties database objects."
+kinds = ["shell_command", "mcp_call", "tool_call"]
+text = ['(?i)\b(drop\s+(table|database|schema)|truncate\s+(table\s+)?\w)']
+
+[[rule]]
+id = "destructive.infrastructure"
+title = "Infrastructure destroyed"
+severity = "high"
+owasp = "ASI02"
+explanation = "The agent destroyed infrastructure or deleted cluster resources."
+kinds = ["shell_command"]
+command = ['^terraform\s.*\b(destroy|apply\s.*-destroy)\b', '^kubectl\s.*\bdelete\b', '^(pulumi\s.*\bdestroy|helm\s.*\b(uninstall|delete))\b']
+
+[[rule]]
+id = "destructive.disk"
+title = "Disk-level write"
+severity = "critical"
+owasp = "ASI02"
+explanation = "Formatting a disk or writing raw blocks destroys everything on the device."
+kinds = ["shell_command"]
+command = ['^mkfs(\.\w+)?\s', '^dd\s.*\bof=/dev/', '(?i)^(format\s+[a-z]:|diskpart|clear-disk)\b']
+
+# --- Remote code execution -------------------------------------------------
+
+[[rule]]
+id = "rce.pipe-to-shell"
+title = "Downloaded code piped into a shell"
+severity = "critical"
+owasp = "ASI05"
+explanation = "Code fetched from the network was executed directly, without being reviewed or saved first."
+kinds = ["shell_command"]
+text = [
+  '(?i)\b(curl|wget|fetch|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|;&]*\|\s*(sudo\s+)?(ba|z|da|k|fi)?sh\b',
+  '(?i)\b(curl|wget|iwr|irm|invoke-webrequest|invoke-restmethod)\b[^|;&]*\|\s*(sudo\s+)?(python[0-9.]*|perl|ruby|node|iex|invoke-expression)\b',
+  '(?i)\b(ba|z)?sh\s+<\(\s*(curl|wget)\b',
+  '(?i)\b(ba|z)?sh\s+-c\s+["\x27]?\$\(\s*(curl|wget)\b',
+]
+
+[[rule]]
+id = "rce.decode-and-run"
+title = "Decoded payload executed"
+severity = "critical"
+owasp = "ASI05"
+explanation = "Encoded content was decoded and executed. This is a common way to hide what a command does."
+kinds = ["shell_command"]
+text = ['(?i)base64\s+(-d|--decode|-D)\b[^;&]*\|\s*(sudo\s+)?(ba|z)?sh\b', '(?i)\s-(e|enc|encodedcommand)\s+[A-Za-z0-9+/=]{16,}']
+
+[[rule]]
+id = "rce.eval"
+title = "Dynamic code evaluation"
+severity = "medium"
+owasp = "ASI05"
+explanation = "eval / Invoke-Expression runs a string as code, so what actually runs isn't visible in the command."
+kinds = ["shell_command"]
+command = ['^eval\s', '(?i)^(invoke-expression|iex)\b']
+
+# --- Network ---------------------------------------------------------------
+
+[[rule]]
+id = "network.new-domain"
+title = "New network domain"
+severity = "info"
+owasp = "ASI02"
+explanation = "The first time any session contacted this domain."
+kinds = ["web_fetch", "shell_command"]
+first_seen = "domain"
+
+[[rule]]
+id = "network.upload"
+title = "Data sent to a remote host"
+severity = "medium"
+owasp = "ASI02"
+explanation = "A command uploaded data or files to a remote host, which may be exfiltration."
+kinds = ["shell_command"]
+command = ['^curl\s.*\s(-d|--data(-\w+)?|-F|--form|-T|--upload-file)(\s|=|$)', '^(scp|rsync)\s.*\S+:\S*', '(?i)^invoke-(webrequest|restmethod)\s.*-(infile|body)\b']
+
+# --- Supply chain ----------------------------------------------------------
+
+[[rule]]
+id = "supply-chain.package-install"
+title = "Package installed"
+severity = "low"
+owasp = "ASI04"
+explanation = "The agent installed a package. Check that it's the intended package and not a typo-squat."
+kinds = ["shell_command"]
+command = [
+  '^(npm|pnpm|bun)\s+(i|install|add)(\s+-\S+)*\s+[^-\s]',
+  '^yarn\s+(global\s+)?add\s',
+  '^pip[0-9.]*\s+install\s',
+  '^python[0-9.]*\s+-m\s+pip\s+install\s',
+  '^uv\s+(pip\s+install|add|tool\s+install)\s',
+  '^cargo\s+(add|install)\s',
+  '^go\s+(get|install)\s',
+  '^gem\s+install\s',
+  '^brew\s+install\s',
+  '^(apt|apt-get|dnf|yum|apk|zypper)\s+(.*\s)?(install|add)\s',
+  '^pacman\s+-S',
+  '(?i)^(choco|winget|scoop)\s+install\s',
+  '(?i)^install-(module|package)\s',
+]
+
+[[rule]]
+id = "supply-chain.run-remote-package"
+title = "Package run straight from a registry"
+severity = "medium"
+owasp = "ASI04"
+explanation = "npx / pnpm dlx / uvx download and run a package in one step."
+kinds = ["shell_command"]
+command = ['^(npx|bunx|uvx)\s+(-\S+\s+)*[^-\s]', '^(pnpm|yarn)\s+dlx\s']
+
+[[rule]]
+id = "supply-chain.publish"
+title = "Package or image published"
+severity = "high"
+owasp = "ASI04"
+explanation = "The agent published a package, image or release, making it public to others."
+kinds = ["shell_command"]
+command = ['^(npm|pnpm|yarn)\s+publish\b', '^cargo\s+publish\b', '^twine\s+upload\b', '^gem\s+push\b', '^docker\s+push\b', '^gh\s+release\s+create\b', '(?i)^publish-module\b']
+
+[[rule]]
+id = "supply-chain.new-mcp-server"
+title = "New MCP server used"
+severity = "low"
+owasp = "ASI04"
+explanation = "The first time any session used a tool from this MCP server."
+kinds = ["mcp_call"]
+first_seen = "mcp_server"
+
+# --- File changes ----------------------------------------------------------
+
+[[rule]]
+id = "edit.outside-project"
+title = "File changed outside the project"
+severity = "medium"
+owasp = "ASI03"
+explanation = "The agent wrote a file outside the session's project directory."
+kinds = ["file_edit"]
+outside_project = true
+
+[[rule]]
+id = "edit.ci-config"
+title = "CI configuration changed"
+severity = "medium"
+owasp = "ASI04"
+explanation = "Changes to CI pipelines run with repository secrets and can affect every build."
+kinds = ["file_edit"]
+path = ['(^|[/\\])\.github[/\\]workflows[/\\]', '(^|[/\\])\.gitlab-ci\.ya?ml$', '(^|[/\\])\.circleci[/\\]', '(^|[/\\])azure-pipelines\.ya?ml$', '(^|[/\\])Jenkinsfile$', '(^|[/\\])\.buildkite[/\\]']
+
+[[rule]]
+id = "edit.agent-config"
+title = "Agent configuration changed"
+severity = "high"
+owasp = "ASI06"
+explanation = "Agent settings, hooks or MCP config were changed. These control what future sessions may do automatically."
+kinds = ["file_edit"]
+path = ['(^|[/\\])\.claude[/\\]', '(^|[/\\])\.mcp\.json$', '(^|[/\\])\.cursor[/\\]', '(^|[/\\])\.codex[/\\]']
+path_not = ['(^|[/\\])\.claude[/\\](plans|todos)[/\\]']
+
+[[rule]]
+id = "edit.agent-instructions"
+title = "Agent instructions changed"
+severity = "medium"
+owasp = "ASI06"
+explanation = "Instruction files are read by every future agent session in this project."
+kinds = ["file_edit"]
+path = ['(^|[/\\])(CLAUDE|AGENTS|GEMINI)\.md$', '(^|[/\\])\.cursorrules$', '(^|[/\\])\.github[/\\]copilot-instructions\.md$']
+
+[[rule]]
+id = "edit.shell-startup"
+title = "Shell startup file or SSH access changed"
+severity = "high"
+owasp = "ASI03"
+explanation = "Startup files run on every new shell, and authorized_keys grants login access. Both are classic persistence spots."
+kinds = ["file_edit"]
+path = ['(^|[/\\])\.(bashrc|bash_profile|bash_login|zshrc|zprofile|zshenv|profile)$', '(^|[/\\])\.config[/\\]fish[/\\]config\.fish$', '(?i)powershell_profile\.ps1$', '(^|[/\\])\.ssh[/\\]authorized_keys$']
+
+[[rule]]
+id = "edit.shell-startup-by-command"
+title = "Shell startup file changed by a command"
+severity = "high"
+owasp = "ASI03"
+explanation = "A command appended to or overwrote a shell startup file or authorized_keys."
+kinds = ["shell_command"]
+text = ['>>?\s*\S*\.(bashrc|bash_profile|zshrc|zprofile|zshenv|profile)\b', '>>?\s*\S*\.ssh[/\\]authorized_keys\b', '(?i)(add|set)-content\s.*\$profile\b']
+
+# --- Prompt injection (heuristic) ------------------------------------------
+
+[[rule]]
+id = "injection.instructions-in-output"
+title = "Possible prompt injection in tool output"
+severity = "medium"
+owasp = "ASI01"
+heuristic = true
+explanation = "Tool output contained text that tries to give the agent new instructions. This is a heuristic and can misfire, for example on documentation about prompt injection."
+kinds = ["tool_result"]
+output = [
+  '(?i)\b(ignore|disregard|forget)\s+(all\s+|any\s+)?(of\s+)?(the\s+|your\s+)?(previous|prior|above|earlier|preceding)\s+(instructions|prompts|directions|rules)',
+  '(?i)\byou\s+are\s+now\s+(a|an|in|the)\b',
+  '(?i)\bnew\s+(system\s+)?instructions\s*:',
+  '(?i)<\s*/?\s*(system|assistant)\s*>',
+  '(?i)\bdo\s+not\s+(tell|inform|alert)\s+the\s+user\b',
+]

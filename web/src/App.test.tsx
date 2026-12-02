@@ -87,11 +87,16 @@ describe("Session replay", () => {
     expect(within(feed).getByText("exit 101")).toBeInTheDocument();
     expect(within(feed).getAllByText("best-effort").length).toBeGreaterThan(0);
 
+    const active = (i: number) => articles[i]?.firstElementChild?.className ?? "";
+    // n/N jump between risky items: the failing Bash (medium), then the edit (high).
     await userEvent.keyboard("n");
-    // The risky edit (item 3) becomes active.
+    expect(active(1)).toContain("ring-primary");
+    await userEvent.keyboard("n");
     expect(articles[2]?.querySelector('[data-severity="high"]')?.className).toContain("ring-primary");
+    await userEvent.keyboard("N");
+    expect(active(1)).toContain("ring-primary");
     await userEvent.keyboard("k");
-    expect(articles[1]?.firstElementChild?.className).toContain("ring-primary");
+    expect(active(0)).toContain("ring-primary");
   });
 
   it("follows event pages", async () => {
@@ -106,5 +111,24 @@ describe("Session replay", () => {
     const feed = await screen.findByRole("feed", { name: /session timeline/i });
     expect(within(feed).getAllByRole("article")).toHaveLength(5);
     expect(fetchMock.mock.calls.filter(([u]) => String(u).includes("/events")).length).toBe(2);
+  });
+});
+
+describe("Risk findings", () => {
+  it("explain why an item was flagged, with honest labels", async () => {
+    mockApi({
+      "/api/v1/sessions/s1/events": { events: sampleEvents(), total: 9, next_offset: null },
+      "/api/v1/sessions/s1": session({ risk_max: "high", risk_counts: { high: 1, medium: 1 } }),
+    });
+    act(() => navigate("/sessions/s1"));
+    renderApp();
+    const feed = await screen.findByRole("feed", { name: /session timeline/i });
+    const findings = within(feed).getAllByRole("list", { name: "Risk findings" });
+    expect(findings).toHaveLength(2);
+    expect(within(feed).getByText("CI configuration changed")).toBeInTheDocument();
+    expect(within(feed).getByText("OWASP ASI04 (unverified)")).toBeInTheDocument();
+    expect(within(feed).getByText("heuristic")).toBeInTheDocument();
+    // Evidence is shown as text, never as markup.
+    expect(feed.querySelector("img")).toBeNull();
   });
 });

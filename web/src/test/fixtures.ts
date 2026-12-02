@@ -76,6 +76,17 @@ export function sampleEvents(): AgentEvent[] {
     exit_code: 101,
     exit_code_origin: "parsed_from_text",
     output: { preview: "Exit code 101\n" + XSS.img, bytes: 40, truncated: false, has_full: false },
+    risk_max: "medium",
+    risks: [
+      {
+        rule_id: "injection.instructions-in-output",
+        severity: "medium",
+        title: "Possible prompt injection in tool output",
+        explanation: "Heuristic.",
+        owasp_id: "ASI01",
+        heuristic: true,
+      },
+    ],
   });
   const edit = ev({
     id: "ed",
@@ -85,6 +96,16 @@ export function sampleEvents(): AgentEvent[] {
     file: { path: XSS.file, op: "edit" },
     input: { file_path: XSS.file },
     risk_max: "high",
+    risks: [
+      {
+        rule_id: "edit.ci-config",
+        severity: "high",
+        title: "CI configuration changed",
+        explanation: "CI runs with secrets. Matched: `" + XSS.img + "`",
+        owasp_id: "ASI04",
+        heuristic: false,
+      },
+    ],
   });
   const editRes = ev({
     id: "edr",

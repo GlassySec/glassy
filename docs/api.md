@@ -26,8 +26,10 @@ All text in responses comes from **preview columns** (redacted, at most 4 KiB). 
 
 **Session:** `id, agent, project_path, git_branch, title, started_at, ended_at, models[], tokens{input, output, cache_read, cache_creation}, cost_usd, action_count, files_changed, event_count, risk_max, risk_counts`.
 
-**Event:** `id, parent_id, agent_id, seq, ts, kind, tool_name, tool_use_id, prompt_id, text, input, input_truncated, output{preview, bytes, truncated, has_full}, exit_code, exit_code_origin, is_error, duration_ms, model, file{path, op, hunks[]}, sources[], risk_max, raw{origin, line}`.
+**Event:** `id, parent_id, agent_id, seq, ts, kind, tool_name, tool_use_id, prompt_id, text, input, input_truncated, output{preview, bytes, truncated, has_full}, exit_code, exit_code_origin, is_error, duration_ms, model, file{path, op, hunks[]}, sources[], risk_max, raw{origin, line}, risks[]`.
 - `input` is parsed JSON when the preview is complete; when `input_truncated` is set, it's the cut preview as a string.
+- `risks[]`: `{rule_id, severity, title, explanation, owasp_id, heuristic}`, highest severity first. `explanation` ends with the matched evidence, which is redacted. `owasp_id` mappings are **not yet verified**. `heuristic: true` marks rules that can misfire.
+- Session `risk_max` is the highest event severity, and `risk_counts` counts events per highest severity, e.g. `{"high": 2, "low": 5}`.
 - A tool call and its `tool_result` share `tool_use_id`, and the result's `parent_id` is the call's `id`.
 - Kinds and fields are described in `docs/event-schema.md`. Timestamps are ms since the epoch (UTC).
 

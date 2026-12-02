@@ -241,7 +241,27 @@ fn sessions_and_events_api() -> R {
         assert_eq!(normal["action_count"], 4);
         assert_eq!(normal["tokens"]["input"], 316);
         assert_eq!(normal["models"][1], "claude-opus-4-1");
-        assert_eq!(normal["risk_max"], "none");
+        // First MCP server (low) and first web domain (info) in this DB.
+        assert_eq!(normal["risk_max"], "low");
+        assert_eq!(normal["risk_counts"]["low"], 1);
+        assert_eq!(normal["risk_counts"]["info"], 1);
+        let evs = body_json(send(&app, call("/api/v1/sessions/sess-normal/events".into())?).await?)
+            .await?;
+        let mcp = evs["events"]
+            .as_array()
+            .ok_or("array")?
+            .iter()
+            .find(|e| e["kind"] == "mcp_call")
+            .ok_or("mcp call")?;
+        assert_eq!(mcp["risk_max"], "low");
+        assert_eq!(mcp["risks"][0]["rule_id"], "supply-chain.new-mcp-server");
+        assert!(
+            mcp["risks"][0]["explanation"]
+                .as_str()
+                .unwrap_or("")
+                .contains("`tracker`")
+        );
+        assert_eq!(mcp["risks"][0]["heuristic"], false);
 
         let missing = send(&app, call("/api/v1/sessions/nope".into())?).await?;
         assert_eq!(missing.status(), StatusCode::NOT_FOUND);

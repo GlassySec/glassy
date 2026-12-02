@@ -21,6 +21,9 @@ use crate::Error;
 /// File name of the checkpoint signing key, next to the database.
 pub const SIGNING_KEY_FILE: &str = "checkpoint-signing.key";
 
+/// Optional user risk rules, next to the database (see `crates/core/rules/default.toml`).
+pub const RULES_FILE: &str = "rules.toml";
+
 /// The blackbox data directory and the well-known files inside it.
 #[derive(Debug, Clone)]
 pub struct DataDir {

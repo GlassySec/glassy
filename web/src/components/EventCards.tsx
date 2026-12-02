@@ -18,13 +18,13 @@ import {
   Wrench,
 } from "lucide-react";
 
-import { Chip } from "@/components/Chips";
+import { Chip, RiskBadge } from "@/components/Chips";
 import { DiffView } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
-import type { AgentEvent } from "@/lib/api";
+import type { AgentEvent, RiskTag } from "@/lib/api";
 import { formatBytes, formatDuration, formatTime, shortModel } from "@/lib/format";
 import { riskRing } from "@/lib/risk";
-import { callSummary, itemSeverity, mcpParts, type Item } from "@/lib/timeline";
+import { callSummary, itemRisks, itemSeverity, mcpParts, type Item } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 
 function Rail({ icon, tone = "muted" }: { icon: ReactNode; tone?: "muted" | "primary" | "error" }) {
@@ -376,7 +376,6 @@ export function TimelineItemView({ item, active = false }: { item: Item; active?
   return (
     <div
       data-severity={severity}
-      title={severity !== "none" ? `Risk: ${severity}` : undefined}
       className={cn(
         "rounded-xl px-3 py-2.5 transition-colors",
         riskRing(severity),
@@ -384,6 +383,32 @@ export function TimelineItemView({ item, active = false }: { item: Item; active?
       )}
     >
       {body}
+      <RiskNotes risks={itemRisks(item)} />
     </div>
+  );
+}
+
+/** Why an item was flagged: one line per rule, always visible. */
+function RiskNotes({ risks }: { risks: RiskTag[] }) {
+  if (!risks.length) return null;
+  return (
+    <ul className="mt-2 ml-10 space-y-1.5" aria-label="Risk findings">
+      {risks.map((r) => (
+        <li key={r.rule_id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
+          <RiskBadge severity={r.severity} />
+          <span className="font-medium">{r.title}</span>
+          {r.heuristic ? <Chip title="Pattern-based guess; it can misfire.">heuristic</Chip> : null}
+          {r.owasp_id ? (
+            <span
+              className="text-[10px] text-muted-foreground"
+              title="OWASP Top 10 for Agentic Applications. This mapping hasn't been verified against the official list yet."
+            >
+              OWASP {r.owasp_id} (unverified)
+            </span>
+          ) : null}
+          <p className="w-full break-words text-muted-foreground">{r.explanation}</p>
+        </li>
+      ))}
+    </ul>
   );
 }

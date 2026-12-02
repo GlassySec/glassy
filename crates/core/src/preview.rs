@@ -10,10 +10,9 @@ use std::borrow::Cow;
 /// Maximum size of a stored preview, in bytes.
 pub const PREVIEW_MAX_BYTES: usize = 4096;
 
-/// Redaction hook. Until the redaction engine lands (milestone 6) this passes
-/// text through unchanged; every caller already routes content through it.
+/// Redact secrets (see [`crate::redact`]). Every preview goes through this.
 pub fn redact(text: &str) -> Cow<'_, str> {
-    Cow::Borrowed(text)
+    crate::redact::redact(text)
 }
 
 /// Longest prefix of `s` that is at most `max` bytes and ends on a char

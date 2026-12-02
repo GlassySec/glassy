@@ -102,3 +102,28 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
 
 58. **The Windows data-dir ACL is "protected, private", not "exactly one entry"** (refines #15). After `/inheritance:r` and the user's grant, broad groups (Everyone, Authenticated Users, Users, Guests, CREATOR OWNER) are explicitly removed. Explicit SYSTEM and Administrators entries, which Windows adds from the process's default DACL when nothing is inherited (as on CI runners), are allowed: both can take ownership of any file anyway, and OpenSSH applies the same rule to private keys. The test reads the SDDL (`icacls /save`, raw SIDs), so it doesn't depend on the display language.
 59. **Dependabot ignores major bumps of `@types/node`.** The types must match the Node major the project targets (24, per `engines`), otherwise code can type-check against APIs that don't exist at runtime. Moving to a new Node major is a deliberate change (Dockerfile, `engines`, CI and `@types/node` together), not an automatic PR.
+
+## M6: risk engine and redaction
+
+60. **A hand-rolled shell lexer replaces brush-parser** (supersedes part of #8). brush-parser 0.5 needs Rust 1.88 (above MSRV 1.85), parses far more bash than the rules need, and doesn't handle PowerShell. `core::shell` (about 250 lines, tested):
+    - splits a command line into simple commands at `; && || | &`, newlines, parentheses and braces, which also covers subshells, `$(…)` and PowerShell script blocks;
+    - removes quotes with POSIX or PowerShell rules (PowerShell keeps backslashes, for Windows paths);
+    - strips wrappers (`sudo`, `env A=1`, `xargs`, …);
+    - never fails.
+61. **New dependencies:**
+    - `regex`: rule patterns are user-editable, and matching runs over hostile text. Its linear-time guarantee rules out catastrophic backtracking.
+    - `toml` (parse and serde only): the plan specifies TOML rule files.
+62. **Redaction:**
+    - It's pattern-based: PEM private keys (including ones cut off by truncation), AWS key ids and secrets, GitHub, Anthropic, OpenAI, Slack, Google and Stripe keys, JWTs, `Authorization` headers, bearer tokens, and passwords in URLs.
+    - `.env`-style `UPPER_SECRET=value` values are always redacted. Code-style `password = "…"` values are redacted only when they contain a digit and are 8+ characters, so `token: String` stays readable.
+    - Matches become `[REDACTED:<kind>]`, keeping harmless context (header names, the URL's user).
+    - It runs before truncation, on every preview and on risk-rule evidence. Raw content is untouched in blobs.
+    - When `REDACTION_VERSION` changes, opening the store re-redacts stored previews; truncated ones are rebuilt from their full blob.
+63. **Risk engine:**
+    - **Rules:** built-in rules are in `crates/core/rules/default.toml`. An optional `rules.toml` in the data directory can add rules, override them (same `id`) or disable them (`disable = […]`). A broken rules file stops startup with a precise error instead of being silently ignored.
+    - **Matching:** command, path, URL and outside-project conditions are checked within one simple command or one tool call, so separate commands can't combine into a false match.
+    - **"Outside the project" is conservative.** An unknown project or an unexpandable variable counts as inside, so the engine never invents a critical finding. `~`, `$HOME` and `%USERPROFILE%` are expanded using the home directory implied by the project path.
+    - **"First seen" rules** (new domain, new MCP server) use `seen_entities`.
+    - **Evidence:** each tag's explanation ends with the matched evidence, redacted and clipped to 160 characters.
+    - **When tagging runs:** at write time for new events. When the effective rules change (a fingerprint over the engine version, built-in rules and user rules), opening the store drops all tags and first-seen state and re-tags every event in time order.
+64. **OWASP Agentic Top 10 ids are attached but unverified** (the user chose this, 2026-12-02). The rules file, API docs and UI all say "(unverified)". Check them against the official list before release.

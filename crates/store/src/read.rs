@@ -68,6 +68,9 @@ pub struct EventView {
     pub sources: Value,
     pub risk_max: Severity,
     pub raw: Option<RawView>,
+    /// Why the event is risky, highest severity first. The OWASP ids are
+    /// not yet verified against the official list.
+    pub risks: Vec<blackbox_core::RiskTag>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -198,6 +201,7 @@ fn event_row(r: &Row<'_>) -> rusqlite::Result<EventView> {
         sources: json_col(r, 23)?,
         risk_max: Severity::from_rank(r.get(26)?),
         raw: (origin.is_some() || line.is_some()).then_some(RawView { origin, line }),
+        risks: Vec::new(),
     })
 }
 
@@ -228,13 +232,56 @@ pub fn session_events(
          ORDER BY ts, seq
          LIMIT ?2 OFFSET ?3",
     )?;
-    let events: Vec<EventView> = stmt
+    let mut events: Vec<EventView> = stmt
         .query_map(params![session_id, limit, offset], event_row)?
         .collect::<Result<_, _>>()?;
+    attach_risks(conn, session_id, &mut events)?;
     let end = offset + events.len() as i64;
     Ok(Some(EventPage {
         next_offset: (end < total).then_some(end),
         events,
         total,
     }))
+}
+
+/// Fill `risks` for a page of events (one query for the whole session).
+fn attach_risks(
+    conn: &Connection,
+    session_id: &str,
+    events: &mut [EventView],
+) -> Result<(), Error> {
+    if !events.iter().any(|e| e.risk_max != Severity::None) {
+        return Ok(());
+    }
+    let mut by_event: std::collections::HashMap<String, Vec<blackbox_core::RiskTag>> =
+        std::collections::HashMap::new();
+    let mut stmt = conn.prepare_cached(
+        "SELECT t.event_id, t.rule_id, t.severity, t.title, t.explanation, t.owasp_id, t.heuristic
+         FROM risk_tags t JOIN events e ON e.id = t.event_id
+         WHERE e.session_id = ?1
+         ORDER BY t.severity DESC, t.rule_id",
+    )?;
+    let rows = stmt.query_map([session_id], |r| {
+        Ok((
+            r.get::<_, String>(0)?,
+            blackbox_core::RiskTag {
+                rule_id: r.get(1)?,
+                severity: Severity::from_rank(r.get(2)?),
+                title: r.get(3)?,
+                explanation: r.get(4)?,
+                owasp_id: r.get(5)?,
+                heuristic: r.get(6)?,
+            },
+        ))
+    })?;
+    for row in rows {
+        let (id, tag) = row?;
+        by_event.entry(id).or_default().push(tag);
+    }
+    for e in events.iter_mut() {
+        if let Some(tags) = by_event.remove(&e.id) {
+            e.risks = tags;
+        }
+    }
+    Ok(())
 }

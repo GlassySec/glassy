@@ -7,6 +7,7 @@ pub mod ledger;
 pub mod migrate;
 pub mod paths;
 pub mod read;
+pub mod risk;
 
 use std::path::Path;
 
@@ -37,6 +38,8 @@ pub enum Error {
         "the checkpoint signing key doesn't match the public key recorded in this database; restore the original key file"
     )]
     SigningKeyMismatch,
+    #[error("risk rules: {0} (fix or remove rules.toml in the data directory)")]
+    Rules(String),
     #[error("ledger: {0}")]
     Ledger(String),
     #[error("could not determine a data directory for this platform; set BLACKBOX_DATA_DIR")]
@@ -48,6 +51,8 @@ pub struct Store {
     conn: Connection,
     /// Chain id and signing key; `None` for read-only stores.
     identity: Option<ledger::Identity>,
+    /// Risk rules; `None` for read-only stores.
+    rules: Option<blackbox_core::risk::RuleSet>,
 }
 
 impl Store {
@@ -88,6 +93,7 @@ impl Store {
         Ok(Self {
             conn,
             identity: None,
+            rules: None,
         })
     }
 
@@ -105,7 +111,18 @@ impl Store {
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         migrate::migrate(&mut conn)?;
         let identity = Some(ledger::load_identity(&conn, key_path)?);
-        Ok(Self { conn, identity })
+        let user_rules = match key_path.map(|k| k.with_file_name(paths::RULES_FILE)) {
+            Some(p) if p.exists() => Some(std::fs::read_to_string(&p)?),
+            _ => None,
+        };
+        let rules = blackbox_core::risk::RuleSet::load(user_rules.as_deref())
+            .map_err(|e| Error::Rules(e.to_string()))?;
+        risk::refresh(&conn, &rules)?;
+        Ok(Self {
+            conn,
+            identity,
+            rules: Some(rules),
+        })
     }
 
     pub fn conn(&self) -> &Connection {
@@ -137,6 +154,10 @@ impl Store {
 
     pub(crate) fn identity(&self) -> Option<&ledger::Identity> {
         self.identity.as_ref()
+    }
+
+    pub(crate) fn rules(&self) -> Option<&blackbox_core::risk::RuleSet> {
+        self.rules.as_ref()
     }
 
     pub fn session_count(&self) -> Result<i64, Error> {

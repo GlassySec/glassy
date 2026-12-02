@@ -10,6 +10,9 @@ pub mod ledger;
 pub mod model;
 pub mod preview;
 pub mod product;
+pub mod redact;
+pub mod risk;
+pub mod shell;
 pub mod time;
 
 pub use ids::{DedupeKey, EventId, Phase};

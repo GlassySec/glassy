@@ -43,6 +43,8 @@ axum = { version = "0.8.9", default-features = false, features = ["http1", "json
 tokio = { version = "1.54.1", features = ["rt", "net", "sync"] }  # runtime for axum; current-thread, in its own OS thread
 getrandom = "0.4.3"                                                # per-launch auth token (std has no stable CSPRNG); already in the tree
 ed25519-dalek = "3.0.0"                                            # signed ledger checkpoints (plan, M5)
+regex = "1.13.2"                                                   # risk-rule and redaction patterns; linear-time matching on hostile text
+toml = { version = "1.2.3", default-features = false, features = ["parse", "serde", "std"] }  # risk rules file format (plan)
 
 # dev
 tempfile = "3.27.0"

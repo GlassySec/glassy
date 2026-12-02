@@ -4,7 +4,7 @@
 
 blackbox imports everything your coding agent did (prompts, assistant messages, tool calls, shell commands, file edits, subagents) into a local database. You can then browse, replay and verify it in a fast web UI on your own machine. Nothing leaves your computer.
 
-> **Status: early development (pre-v0.1).** Sessions import, live recording, the sessions list and replay UI, and the tamper-evident ledger all work today. Risk highlighting, search, export and the hook come next (see [Roadmap](#roadmap)). There is no packaged release yet; [run it from source](#quickstart-from-source).
+> **Status: early development (pre-v0.1).** Sessions import, live recording, the sessions list and replay UI, risk highlighting, secret redaction and the tamper-evident ledger all work today. Search, live updates in the UI, export and the hook come next (see [Roadmap](#roadmap)). There is no packaged release yet; [run it from source](#quickstart-from-source).
 
 <!-- GIF placeholder: replay of a session in the UI -->
 
@@ -20,6 +20,8 @@ blackbox imports everything your coding agent did (prompts, assistant messages, 
 
   Keyboard: `j`/`k` steps through events, `g`/`G` jumps to start/end, and `n`/`N` jumps between risky events.
 - **Keeps history after Claude Code deletes it.** Claude Code removes old transcripts after a while (`cleanupPeriodDays`). blackbox stores each raw record compressed in its own database, so replay and verification keep working.
+- **Highlights risky actions** without blocking anything: secret reads (`~/.ssh`, cloud credentials, `.env`), destructive commands (`rm -rf` outside the project, force pushes, `DROP TABLE`, `terraform destroy`), downloaded code piped into a shell, package installs and publishes, new domains and MCP servers, edits to CI, agent or shell-startup files, and tool output that looks like prompt injection (labeled as a heuristic). Each finding says why it was flagged and what matched (see [Risk rules](#risk-rules)).
+- **Redacts secrets** (API keys, tokens, private keys, passwords in URLs, `Authorization` headers, `.env` values) from event previews and risk explanations: everything the timeline shows. (Session titles, project paths and branch names are shown as recorded.) The raw record is kept, unredacted, only in the local blob store.
 - **Makes tampering evident.** Every ingested record is appended to a hash chain, and the chain head is signed periodically. `blackbox verify` reports the first record that was edited, deleted or reordered (see [Tamper evidence](#tamper-evidence-honestly)).
 
 ## Quickstart (from source)
@@ -66,8 +68,30 @@ blackbox                             # import, start the local UI, open the brow
   It's restricted to your user account: mode 0700 on Unix, and a private ACL on Windows.
 - **What's in it:** a SQLite database (sessions, events, the ledger) and `checkpoint-signing.key`.
   - The database holds a **copy of your agent transcripts** (all but some internal bookkeeping records): prompts, code, command output, file contents the agent read or wrote, and therefore any secrets that appeared in them. Raw content is kept compressed in a content-addressed blob table. The browsable previews are truncated to 4 KiB.
-  - Treat the data directory like your shell history or your `~/.claude` folder. Automatic redaction of secrets in previews is planned (M6).
+  - Treat the data directory like your shell history or your `~/.claude` folder. Previews, the UI and risk explanations are redacted, but detection is pattern-based: secrets in unusual formats can slip through, and the raw records always contain everything.
 - **The UI is locked to your browser session.** Each launch prints a random sign-in link. The server checks the `Host` and `Origin` headers against DNS-rebinding and cross-site requests, and serves a strict Content-Security-Policy. Transcript content is treated as hostile: it is never rendered as HTML, links open only on click, and remote images are never loaded.
+
+## Risk rules
+
+Rules are plain TOML. The built-in set is in [`crates/core/rules/default.toml`](crates/core/rules/default.toml), and its header documents every condition. To add your own, override one, or switch one off, create `rules.toml` in the data directory:
+
+```toml
+# <data dir>/rules.toml
+disable = ["supply-chain.package-install"]   # turn off a built-in rule
+
+[[rule]]
+id = "team.prod-cluster"
+title = "Touches the production cluster"
+severity = "high"                 # info | low | medium | high | critical
+explanation = "Commands against prod need a second pair of eyes."
+kinds = ["shell_command"]
+command = ['^kubectl\s.*--context[= ]prod\b']
+```
+
+- Changes apply the next time `blackbox` starts, and existing history is re-checked against the new rules.
+- A mistake in `rules.toml` stops startup with an error that says what's wrong.
+- Findings never block the agent; blackbox only records and highlights.
+- Each built-in rule names an [OWASP Top 10 for Agentic Applications](https://genai.owasp.org) category. **These mappings haven't been verified against the official list yet**, and the UI says so.
 
 ## Tamper evidence, honestly
 
@@ -98,7 +122,7 @@ v0.1 milestones (details in [docs/plan.md](docs/plan.md)):
 - [x] **M3** Local API with sign-in and request guards
 - [x] **M4** Sessions list and session replay UI
 - [x] **M5** Tamper-evident ledger, signed checkpoints, `verify`
-- [ ] **M6** Risk rules (secret reads, destructive commands, remote code execution, …) and secret redaction
+- [x] **M6** Risk rules (secret reads, destructive commands, remote code execution, …) and secret redaction
 - [ ] **M7** Search, risk feed, files view, live updates in the UI, export
 - [ ] **M8** Claude Code hook, `setup claude-code`, `doctor`
 - [ ] **M9** `demo`, packaged releases (installers), docs, performance

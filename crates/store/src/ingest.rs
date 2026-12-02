@@ -17,6 +17,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{Error, Store, ledger, now_ms};
 use blackbox_core::ledger::LedgerRecord;
+use blackbox_core::risk::RiskInput;
 
 /// Tool-call kinds counted as "actions" in the sessions list.
 const ACTION_KINDS: [EventKind; 7] = [
@@ -35,6 +36,9 @@ const ZSTD_LEVEL: i32 = 3;
 pub struct IngestWriter<'a> {
     conn: &'a Connection,
     identity: Option<&'a ledger::Identity>,
+    rules: Option<&'a blackbox_core::risk::RuleSet>,
+    /// Project path per session, cached within a batch (for risk rules).
+    projects: std::collections::HashMap<String, Option<String>>,
     in_tx: bool,
     touched: BTreeSet<String>,
     /// Ledger head within the open transaction (loaded on first append).
@@ -48,6 +52,8 @@ impl<'a> IngestWriter<'a> {
         Self {
             conn: store.conn(),
             identity: store.identity(),
+            rules: store.rules(),
+            projects: std::collections::HashMap::new(),
             in_tx: false,
             touched: BTreeSet::new(),
             head: None,
@@ -66,6 +72,33 @@ impl<'a> IngestWriter<'a> {
         self.in_tx = false;
         self.head = None;
         Ok(wrote)
+    }
+
+    /// Evaluate the risk rules for a newly inserted event.
+    fn tag(&mut self, e: &Event) -> Result<(), Error> {
+        let Some(rules) = self.rules else {
+            return Ok(());
+        };
+        if !self.projects.contains_key(&e.session_id) {
+            let p: Option<String> = self
+                .conn
+                .prepare_cached("SELECT project_path FROM sessions WHERE id = ?1")?
+                .query_row([&e.session_id], |r| r.get(0))
+                .optional()?
+                .flatten();
+            self.projects.insert(e.session_id.clone(), p);
+        }
+        let project = self.projects.get(&e.session_id).cloned().flatten();
+        let input = RiskInput {
+            kind: e.kind,
+            tool_name: e.tool_name.as_deref(),
+            input: e.input.as_ref(),
+            file_path: e.file.as_ref().map(|f| f.path.as_str()),
+            output: e.output.as_ref().map(|o| o.preview.as_str()),
+            project_path: project.as_deref(),
+        };
+        crate::risk::tag_event(self.conn, rules, &input, e.id.as_str(), e.timestamp)?;
+        Ok(())
     }
 
     /// Chain this observation unless its raw record is already in the ledger.
@@ -126,7 +159,9 @@ impl<'a> IngestWriter<'a> {
             self.touched.insert(s.id.clone());
         }
         for e in &obs.events {
-            insert_event(self.conn, e)?;
+            if insert_event(self.conn, e)? {
+                self.tag(e)?;
+            }
             self.touched.insert(e.session_id.clone());
         }
         if let Some(u) = &obs.usage {
@@ -304,14 +339,15 @@ fn upsert_session(conn: &Connection, s: &Session) -> Result<(), Error> {
     Ok(())
 }
 
-fn insert_event(conn: &Connection, e: &Event) -> Result<(), Error> {
+/// Insert a new event. Returns false if it already existed.
+fn insert_event(conn: &Connection, e: &Event) -> Result<bool, Error> {
     let exists = conn
         .prepare_cached("SELECT 1 FROM events WHERE id = ?1")?
         .exists([e.id.as_str()])?;
     if exists {
         // Same action seen again (re-import or rescan). Merging fields from
         // other sources arrives with the hook in milestone 8.
-        return Ok(());
+        return Ok(false);
     }
 
     let text_preview = e.text.as_deref().map(make_preview).map(|(p, _)| p);
@@ -399,7 +435,7 @@ fn insert_event(conn: &Connection, e: &Event) -> Result<(), Error> {
             e.timestamp
         ])?;
     }
-    Ok(())
+    Ok(true)
 }
 
 /// File changes are stored as JSON; they go through the same redaction hook
@@ -440,6 +476,8 @@ fn refresh_session_aggregates(conn: &Connection, sid: &str, now: i64) -> Result<
          WHERE id = ?1"
     ))?
     .execute(params![sid, now])?;
+    conn.prepare_cached(crate::risk::SESSION_RISK_SQL)?
+        .execute([sid])?;
     Ok(())
 }
 

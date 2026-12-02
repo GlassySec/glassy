@@ -2,7 +2,7 @@
 // joined with their results, and subagent activity is nested under the call
 // that launched it.
 
-import type { AgentEvent, EventKind, Severity } from "@/lib/api";
+import type { AgentEvent, EventKind, RiskTag, Severity } from "@/lib/api";
 
 const CALL_KINDS: ReadonlySet<EventKind> = new Set<EventKind>([
   "tool_call",
@@ -125,4 +125,21 @@ export function mcpParts(name: string | null): { server: string; tool: string } 
   if (!name?.startsWith("mcp__")) return null;
   const [server = "", ...rest] = name.slice(5).split("__");
   return { server, tool: rest.join("__") };
+}
+
+/**
+ * An item's own risk tags: a call's plus its result's, one per rule, highest
+ * severity first. Subagent steps keep their own tags on their own cards.
+ */
+export function itemRisks(item: Item): RiskTag[] {
+  const events =
+    item.type === "message" || item.type === "result"
+      ? [item.event]
+      : [item.call, ...(item.result ? [item.result] : [])];
+  const byRule = new Map<string, RiskTag>();
+  for (const t of events.flatMap((e) => e.risks ?? [])) {
+    const prev = byRule.get(t.rule_id);
+    if (!prev || RANK[t.severity] > RANK[prev.severity]) byRule.set(t.rule_id, t);
+  }
+  return [...byRule.values()].sort((a, b) => RANK[b.severity] - RANK[a.severity]);
 }

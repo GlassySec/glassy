@@ -126,3 +126,8 @@ Deduplication merges into the mutable `events` table. The **ledger** is a separa
 - **Limits, stated plainly:**
   - The signing key is on the same machine. Someone with full control of it can rewrite the chain and re-sign it, so local checkpoints detect accidental or partial tampering, not a determined local attacker. External witnesses (`witnesses[]`: timestamping authorities, transparency logs) are the planned answer.
   - Records after the latest checkpoint can be deleted undetected until the next checkpoint. `verify` reports how many are uncovered.
+
+## Risk tags and redaction
+
+- **Risk tags** (`risk_tags`, and `risks` in the API) are computed by the rules engine (`crates/core/src/risk.rs`, rules in `crates/core/rules/default.toml` plus an optional `rules.toml` in the data directory). They are computed at write time, and again for all events whenever the effective rules change. `events.risk_max` and `sessions.risk_max`/`risk_counts` summarize them. Tags never block anything.
+- **Redaction** (`crates/core/src/redact.rs`) runs before truncation on every preview column (`text_preview`, `input_preview`, `output_preview`, `file_change`) and on risk evidence. Raw blobs are never redacted. When the patterns change (`REDACTION_VERSION`), stored previews are re-redacted on the next start.
