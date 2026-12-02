@@ -133,8 +133,8 @@ export function SessionsPage() {
   if (!sessions.length) {
     return (
       <EmptyState icon={<Radio />} title="No sessions recorded yet">
-        Use Claude Code in any project; blackbox picks new sessions up live. To import from somewhere else,
-        run <code className="font-mono">blackbox import --path &lt;dir&gt;</code>.
+        Use Claude Code in any project; glassbox picks new sessions up live. To import from somewhere else,
+        run <code className="font-mono">glassbox import --path &lt;dir&gt;</code>.
       </EmptyState>
     );
   }

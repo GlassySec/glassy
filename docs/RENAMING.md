@@ -1,24 +1,33 @@
-# Renaming the product
+# Naming
 
-`blackbox` is a working name. When the final name is chosen, rename **everything** (command, docs, UI, data directory, environment variables) in one commit, following this list. Afterwards, `grep -ri blackbox` should only find history (`DECISIONS.md`, `CHANGELOG.md`) and the compatibility notes below.
+The product is **glassbox**: the command, UI, docs, data directory (`glassbox`) and environment variables (`GLASSBOX_*`). The **published package** will be **`glassbox-agent`** on crates.io and npm, because the bare name is taken on both. The working name before the rename (2026-12-03) was `blackbox`. See DECISIONS #81–82.
 
-## Checklist
+Nothing is published yet. Publishing is done by the maintainers; see [`MAINTAINER_TODO.md`](MAINTAINER_TODO.md).
 
-1. **Product constants.** In `crates/core/src/product.rs`, set `NAME`, `QUALIFIER` and `ORGANIZATION` (these drive the data directory), and the env-var names `DATA_DIR_ENV` and `CLAUDE_DIR_ENV`.
-2. **Crates.** Rename the package names in `crates/*/Cargo.toml` (`blackbox`, `blackbox-core`, …), the `[[bin]]` name and `default-run`, the workspace dependency keys in the root `Cargo.toml`, and every `use blackbox_*` path. Update `repository` once the GitHub repo is renamed.
-3. **Environment variables.** Rename `BLACKBOX_DATA_DIR`, `BLACKBOX_CLAUDE_DIR`, `BLACKBOX_LOG` (in `crates/cli/src/main.rs`) and `BLACKBOX_BIN`/`BLACKBOX_API`/`BLACKBOX_E2E_*` (web e2e and the Vite proxy). Product code should read only the new names.
-4. **Server and exports.**
-   - The session cookie is named `blackbox_<port>` (`crates/server/src/lib.rs`).
-   - The export file name is `blackbox-<id>.<ext>`, the HTML title says "blackbox export", and the HTML data element id is `blackbox-data`. Change the id in both `crates/server/src/export.rs` and `web/src/export/main.tsx`.
-   - The `generator` field uses `product::NAME` automatically.
-5. **Hook compatibility (important).** `setup::is_blackbox_hook` must keep recognizing the **old** `…/blackbox[.exe] hook` commands as well as the new name. Then `setup claude-code` replaces old hook entries instead of leaving dead ones, and `doctor` can say "points at the old binary".
-6. **Data directory migration.** The data dir name changes with step 1. Either:
-   - have the binary detect the old directory on first run and say how to move it (`mv` it, or set `<NEW>_DATA_DIR` to it); or
-   - document the move in the README and CHANGELOG.
+## Compatibility with the old name (keep these)
 
-   Don't move it automatically: it holds the signing key and the database.
-7. **Web.** `index.html` `<title>`, the header text in `web/src/App.tsx` and the export view, `Logo`, the localStorage key `blackbox.theme`, test fixtures and e2e expectations, and `name` in `web/package.json`.
-8. **Dev container.** The compose project `blackbox-dev`, `workspaceFolder` `/workspaces/blackbox`, `BLACKBOX_IN_CONTAINER`, `BLACKBOX_FIREWALL`, `BLACKBOX_HOST_CLAUDE_PROJECTS[_RESOLVED]`, and `/etc/blackbox-firewall`. Also the CI guard step that greps for the dev-only variable, and the `CLAUDE.md` rules that mention it.
-9. **Docs.** `README.md`, `CLAUDE.md`, `docs/*`, `.devcontainer/local.env.example`, and the CI workflow job names. Append a `DECISIONS.md` entry; don't rewrite old entries.
-10. **Outside the repo** (done by the maintainers): rename the GitHub repository, then update `git remote set-url` and `Cargo.toml` `repository`. Make sure the package names are free on crates.io and npm right before publishing.
-11. **Verify.** Run the full milestone checks, `scripts/check-public-safety.sh --history`, and `grep -ri blackbox` (only history and compatibility code should remain). Then do a manual `setup claude-code` over an install that has the old hook.
+- **Hook commands:** `setup` and `doctor` recognize `…/blackbox[.exe] hook` as well as `…/glassbox[.exe] hook`. Re-running `glassbox setup claude-code` replaces old hook entries instead of leaving dead ones (`crates/cli/src/setup.rs`).
+- **Old data directory:** if the default data directory doesn't exist but the old `blackbox` one does, `glassbox`, `glassbox import` and `glassbox doctor` print how to move it (or point `GLASSBOX_DATA_DIR` at it). It's never moved automatically, because it holds the signing key (`DataDir::legacy_to_migrate`).
+- **Old database file name:** a data directory that still holds `blackbox.db` (and no `glassbox.db`) is used as is, so moving the folder is enough (`DataDir::db_path`).
+- **Dev container gate:** containers built before the rename set `BLACKBOX_IN_CONTAINER=1`. `CLAUDE.md` accepts either until the container is rebuilt.
+
+## Still on the old name, on purpose
+
+| What | Why it wasn't renamed | When to change it |
+|---|---|---|
+| GitHub repository `momo774/blackbox` (and `repository` in `Cargo.toml`, the README clone URL) | Only the maintainers can rename the repo. GitHub redirects old URLs afterwards. | After the repo is renamed: update `Cargo.toml` `repository`, the README clone commands, and `git remote set-url origin …`. |
+| Dev container internals: compose project `blackbox-dev`, `workspaceFolder` `/workspaces/blackbox` | Renaming the compose project orphans the existing Docker volumes (Claude Code login in the container, build caches, shell history). Users never see these names. | Optional, any time: change `name:` in `.devcontainer/compose.yaml`, the `/workspaces/…` paths (compose, `devcontainer.json`, `container-init.sh`, docs), then rebuild and log in to Claude Code again. |
+| History: `DECISIONS.md`, earlier commit messages | History isn't rewritten. | Never. |
+
+## Renaming again
+
+If the name changes again, `git grep -i glassbox` finds every place. Follow the same pattern:
+- constants in `crates/core/src/product.rs`;
+- crate and package names, plus `use` paths;
+- environment variables;
+- cookie, export and element names;
+- web titles and keys;
+- dev container variables;
+- docs and CI.
+
+Keep compatibility for the previous name as above (hooks, data directory, database file), add a `DECISIONS.md` entry, and check that the new package names are free on crates.io and npm right before publishing.

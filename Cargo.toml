@@ -21,10 +21,10 @@ unwrap_used = "warn"
 
 # Every dependency is listed here with the reason it earns its place.
 [workspace.dependencies]
-blackbox-core = { path = "crates/core" }
-blackbox-ingest = { path = "crates/ingest" }
-blackbox-store = { path = "crates/store" }
-blackbox-server = { path = "crates/server" }
+glassbox-core = { path = "crates/core" }
+glassbox-ingest = { path = "crates/ingest" }
+glassbox-store = { path = "crates/store" }
+glassbox-server = { path = "crates/server" }
 
 serde = { version = "1.0.229", features = ["derive"] }             # (de)serialization of every model type
 serde_json = { version = "1.0.154", features = ["preserve_order"] }  # transcripts, API; preserve_order keeps users' settings.json key order on `setup`

@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use blackbox_ingest::ClaudeCodeAdapter;
-use blackbox_store::{DataDir, Error, IngestWriter, Store};
+use glassbox_ingest::ClaudeCodeAdapter;
+use glassbox_store::{DataDir, Error, IngestWriter, Store};
 use serde_json::{Value, json};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;

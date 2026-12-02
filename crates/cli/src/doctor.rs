@@ -1,8 +1,8 @@
-//! `blackbox doctor`: is everything set up and healthy?
+//! `glassbox doctor`: is everything set up and healthy?
 
 use std::path::Path;
 
-use blackbox_store::{DataDir, Store};
+use glassbox_store::{DataDir, Store};
 
 use crate::setup;
 
@@ -76,7 +76,7 @@ fn data_dir_checks(dir: &DataDir, out: &mut Vec<Check>) {
     if !root.exists() {
         out.push(warn(
             format!("Data directory {} doesn't exist yet", root.display()),
-            "Run `blackbox` or `blackbox import` to create it.",
+            "Run `glassbox` or `glassbox import` to create it.",
         ));
         return;
     }
@@ -109,7 +109,7 @@ fn database_checks(dir: &DataDir, now: i64, out: &mut Vec<Check>) {
     if !dir.db_path().exists() {
         out.push(warn(
             "No database yet",
-            "Run `blackbox` or `blackbox import`.",
+            "Run `glassbox` or `glassbox import`.",
         ));
         return;
     }
@@ -118,7 +118,7 @@ fn database_checks(dir: &DataDir, now: i64, out: &mut Vec<Check>) {
         Err(e) => {
             out.push(fail(
                 format!("Database can't be opened: {e}"),
-                "Run `blackbox import` (it upgrades the schema).",
+                "Run `glassbox import` (it upgrades the schema).",
             ));
             return;
         }
@@ -138,7 +138,7 @@ fn database_checks(dir: &DataDir, now: i64, out: &mut Vec<Check>) {
     if last.is_empty() {
         out.push(warn(
             "Nothing has been ingested yet",
-            "Use Claude Code, then run `blackbox`.",
+            "Use Claude Code, then run `glassbox`.",
         ));
     }
     for (source, ts) in last {
@@ -147,7 +147,7 @@ fn database_checks(dir: &DataDir, now: i64, out: &mut Vec<Check>) {
 }
 
 fn transcript_checks(out: &mut Vec<Check>) {
-    match blackbox_ingest::ClaudeCodeAdapter::from_env() {
+    match glassbox_ingest::ClaudeCodeAdapter::from_env() {
         Some(a) if a.root().is_dir() => {
             let n = a.transcript_files().len();
             out.push(ok(format!(
@@ -157,11 +157,11 @@ fn transcript_checks(out: &mut Vec<Check>) {
         }
         Some(a) => out.push(warn(
             format!("No Claude Code transcripts at {}", a.root().display()),
-            "Use Claude Code at least once (or set BLACKBOX_CLAUDE_DIR).",
+            "Use Claude Code at least once (or set GLASSBOX_CLAUDE_DIR).",
         )),
         None => out.push(warn(
             "Can't find your home directory",
-            "Set BLACKBOX_CLAUDE_DIR.",
+            "Set GLASSBOX_CLAUDE_DIR.",
         )),
     }
 }
@@ -170,7 +170,7 @@ fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
     let Some(path) = settings else {
         out.push(warn(
             "Can't locate Claude Code settings",
-            "Pass --settings to `blackbox setup claude-code`.",
+            "Pass --settings to `glassbox setup claude-code`.",
         ));
         return;
     };
@@ -193,7 +193,7 @@ fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
             .flatten()
             .flat_map(|e| e["hooks"].as_array().into_iter().flatten())
             .filter_map(|h| h["command"].as_str())
-            .filter(|c| setup::is_blackbox_hook(c))
+            .filter(|c| setup::is_glassbox_hook(c))
             .map(str::to_owned)
             .collect();
         if found.is_empty() {
@@ -203,8 +203,8 @@ fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
     }
     if commands.is_empty() {
         out.push(warn(
-            format!("The blackbox hook isn't installed ({})", path.display()),
-            "Optional: `blackbox setup claude-code` makes live updates faster. Transcripts are imported either way.",
+            format!("The glassbox hook isn't installed ({})", path.display()),
+            "Optional: `glassbox setup claude-code` makes live updates faster. Transcripts are imported either way.",
         ));
         return;
     }
@@ -217,7 +217,7 @@ fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
     } else {
         out.push(warn(
             format!("Hook missing for: {}", missing.join(", ")),
-            "Run `blackbox setup claude-code` again.",
+            "Run `glassbox setup claude-code` again.",
         ));
     }
     commands.sort();
@@ -234,17 +234,17 @@ fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
         if !prog_path.is_absolute() {
             out.push(warn(
                 format!("Hook command {cmd:?} relies on PATH"),
-                "Run `blackbox setup claude-code` to pin the full path.",
+                "Run `glassbox setup claude-code` to pin the full path.",
             ));
         } else if !is_executable(prog_path) {
             out.push(fail(
                 format!("Hook points to {prog}, which doesn't exist or isn't executable"),
-                "Run `blackbox setup claude-code` to point it at this binary.",
+                "Run `glassbox setup claude-code` to point it at this binary.",
             ));
         } else if cmd != current {
             out.push(warn(
                 format!("Hook runs {prog}, not this binary ({})", exe.display()),
-                "Run `blackbox setup claude-code` from the copy you want to use.",
+                "Run `glassbox setup claude-code` from the copy you want to use.",
             ));
         } else {
             out.push(ok(format!(
@@ -256,7 +256,7 @@ fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
 }
 
 fn spool_checks(dir: &DataDir, out: &mut Vec<Check>) {
-    let spool = blackbox_ingest::HookSpoolAdapter::new(dir.spool_dir());
+    let spool = glassbox_ingest::HookSpoolAdapter::new(dir.spool_dir());
     let files = spool.spool_files();
     if files.is_empty() {
         return;
@@ -275,7 +275,7 @@ fn spool_checks(dir: &DataDir, out: &mut Vec<Check>) {
     if pending > 0 {
         out.push(warn(
             format!("{pending} bytes of hook data are waiting in the spool"),
-            "They're imported the next time `blackbox` (or `blackbox import`) runs.",
+            "They're imported the next time `glassbox` (or `glassbox import`) runs.",
         ));
     } else {
         out.push(ok(format!(
@@ -311,7 +311,7 @@ mod tests {
     #[test]
     fn hook_checks_cover_missing_stale_and_current() -> std::io::Result<()> {
         let dir = tempfile::tempdir()?;
-        let exe = dir.path().join("blackbox");
+        let exe = dir.path().join("glassbox");
         std::fs::write(&exe, "")?;
         #[cfg(unix)]
         {
@@ -337,7 +337,7 @@ mod tests {
         assert_eq!(status(&out), [Status::Ok, Status::Ok]);
 
         let mut s = serde_json::json!({});
-        let _ = setup::apply(&mut s, Some("\"/nonexistent/blackbox\" hook"));
+        let _ = setup::apply(&mut s, Some("\"/nonexistent/glassbox\" hook"));
         std::fs::write(&settings, s.to_string())?;
         let mut out = Vec::new();
         hook_checks(Some(&settings), &exe, &mut out);

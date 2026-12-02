@@ -1,7 +1,7 @@
-//! `blackbox setup claude-code`: install (or `--remove`) the blackbox hook in
+//! `glassbox setup claude-code`: install (or `--remove`) the glassbox hook in
 //! Claude Code's user settings.
 //!
-//! It changes only `hooks` entries whose command runs `blackbox hook`, keeps
+//! It changes only `hooks` entries whose command runs `glassbox hook`, keeps
 //! everything else (including key order), never touches OTEL settings, is
 //! idempotent, backs up the file before any change, writes atomically, and
 //! refuses to touch a file that isn't valid JSON.
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-/// Hook events blackbox listens to, and whether they take a tool matcher.
+/// Hook events glassbox listens to, and whether they take a tool matcher.
 pub const EVENTS: [(&str, bool); 7] = [
     ("SessionStart", false),
     ("UserPromptSubmit", false),
@@ -26,7 +26,7 @@ pub const HOOK_TIMEOUT_SECS: u64 = 5;
 
 /// The settings file: `$CLAUDE_CONFIG_DIR/settings.json` (Claude Code's own
 /// override) or `~/.claude/settings.json`. Deliberately not
-/// `BLACKBOX_CLAUDE_DIR`, which only says where to *import* from.
+/// `GLASSBOX_CLAUDE_DIR`, which only says where to *import* from.
 pub fn default_settings_path() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(dir).join("settings.json"));
@@ -55,8 +55,9 @@ pub fn hook_command(exe: &Path) -> String {
     format!("\"{}\" hook", exe.display())
 }
 
-/// Does `cmd` run `blackbox hook` (any path, quoted or not)?
-pub fn is_blackbox_hook(cmd: &str) -> bool {
+/// Does `cmd` run `glassbox hook` (any path, quoted or not), or the
+/// pre-rename `blackbox hook`?
+pub fn is_glassbox_hook(cmd: &str) -> bool {
     let Some(prog) = cmd.trim().strip_suffix(" hook") else {
         return false;
     };
@@ -66,7 +67,10 @@ pub fn is_blackbox_hook(cmd: &str) -> bool {
         .next()
         .unwrap_or(prog)
         .to_ascii_lowercase();
-    name == "blackbox" || name == "blackbox.exe"
+    let name = name.strip_suffix(".exe").unwrap_or(&name);
+    // Old installs (before the rename) ran `blackbox hook`; recognize those
+    // too so `setup` replaces them and `doctor` reports them.
+    name == glassbox_core::product::NAME || name == glassbox_core::product::LEGACY_NAME
 }
 
 /// What changed, for the user.
@@ -112,7 +116,7 @@ pub fn apply(settings: &mut Value, command: Option<&str>) -> Result<Plan, String
                 let Some(cmd) = h.get("command").and_then(Value::as_str) else {
                     return true;
                 };
-                if !is_blackbox_hook(cmd) {
+                if !is_glassbox_hook(cmd) {
                     return true;
                 }
                 had_ours = true;
@@ -185,7 +189,7 @@ pub fn write_settings(
 ) -> std::io::Result<Option<PathBuf>> {
     let backup = if path.exists() {
         let b = path.with_file_name(format!(
-            "{}.blackbox-backup-{stamp}",
+            "{}.glassbox-backup-{stamp}",
             path.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
@@ -200,7 +204,7 @@ pub fn write_settings(
     };
     let mut text = serde_json::to_string_pretty(settings).map_err(std::io::Error::other)?;
     text.push('\n');
-    let tmp = path.with_extension("json.blackbox-tmp");
+    let tmp = path.with_extension("json.glassbox-tmp");
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, path)?;
     Ok(backup)
@@ -210,42 +214,45 @@ pub fn write_settings(
 mod tests {
     use super::*;
 
-    const CMD: &str = "\"/opt/bin/blackbox\" hook";
+    const CMD: &str = "\"/opt/bin/glassbox\" hook";
 
     #[test]
     fn verbatim_windows_paths_are_simplified() {
         assert_eq!(
-            simplify(Path::new(r"\\?\C:\Tools\blackbox.exe")),
-            PathBuf::from(r"C:\Tools\blackbox.exe")
+            simplify(Path::new(r"\\?\C:\Tools\glassbox.exe")),
+            PathBuf::from(r"C:\Tools\glassbox.exe")
         );
         assert_eq!(
             simplify(Path::new(r"\\?\UNC\server\share\b.exe")),
             PathBuf::from(r"\\?\UNC\server\share\b.exe")
         );
         assert_eq!(
-            simplify(Path::new("/usr/bin/blackbox")),
-            PathBuf::from("/usr/bin/blackbox")
+            simplify(Path::new("/usr/bin/glassbox")),
+            PathBuf::from("/usr/bin/glassbox")
         );
     }
 
     #[test]
     fn recognizes_our_command_only() {
         for c in [
-            "blackbox hook",
-            "\"/usr/local/bin/blackbox\" hook",
+            "glassbox hook",
+            "\"/usr/local/bin/glassbox\" hook",
+            r#""C:\Tools\glassbox.exe" hook"#,
+            "/x/glassbox hook",
+            // Pre-rename installs.
+            "\"/old/bin/blackbox\" hook",
             r#""C:\Tools\blackbox.exe" hook"#,
-            "/x/blackbox hook",
         ] {
-            assert!(is_blackbox_hook(c), "{c}");
+            assert!(is_glassbox_hook(c), "{c}");
         }
         for c in [
-            "blackbox hooks",
-            "notblackbox hook",
-            "echo blackbox hook-ish",
-            "my-blackbox hook",
+            "glassbox hooks",
+            "notglassbox hook",
+            "echo glassbox hook-ish",
+            "my-glassbox hook",
             "python hook.py",
         ] {
-            assert!(!is_blackbox_hook(c), "{c}");
+            assert!(!is_glassbox_hook(c), "{c}");
         }
     }
 
@@ -291,9 +298,24 @@ mod tests {
     }
 
     #[test]
+    fn upgrades_pre_rename_hooks() -> Result<(), String> {
+        let mut s = json!({});
+        apply(&mut s, Some("\"/old/bin/blackbox\" hook"))?;
+        let plan = apply(&mut s, Some(CMD))?;
+        assert_eq!(
+            plan.replaced.len(),
+            EVENTS.len(),
+            "old hooks are replaced, not duplicated"
+        );
+        assert_eq!(s["hooks"]["Stop"].as_array().map(Vec::len), Some(1));
+        assert_eq!(s["hooks"]["Stop"][0]["hooks"][0]["command"], CMD);
+        Ok(())
+    }
+
+    #[test]
     fn replaces_a_stale_path_and_removes_cleanly() -> Result<(), String> {
         let mut s = json!({});
-        apply(&mut s, Some("\"/old/place/blackbox\" hook"))?;
+        apply(&mut s, Some("\"/old/place/glassbox\" hook"))?;
         let plan = apply(&mut s, Some(CMD))?;
         assert_eq!(plan.replaced.len(), EVENTS.len());
         assert_eq!(s["hooks"]["Stop"].as_array().map(Vec::len), Some(1));

@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
-use blackbox_ingest::ClaudeCodeAdapter;
-use blackbox_server::{AppState, CSP, router};
-use blackbox_store::{DataDir, IngestWriter, Store};
+use glassbox_ingest::ClaudeCodeAdapter;
+use glassbox_server::{AppState, CSP, router};
+use glassbox_store::{DataDir, IngestWriter, Store};
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -119,7 +119,7 @@ fn unauthenticated_requests_are_refused() -> R {
         let forged = send(
             &app,
             get("/api/v1/sessions")
-                .header(header::COOKIE, format!("blackbox_{PORT}={TOKEN}"))
+                .header(header::COOKIE, format!("glassbox_{PORT}={TOKEN}"))
                 .body(Body::empty())?,
         )
         .await?;
@@ -414,7 +414,7 @@ fn raw_get(port: u16, host: &str, path: &str) -> R<String> {
 #[test]
 fn real_server_binds_loopback_and_guards() -> R {
     let env = setup()?;
-    let running = blackbox_server::start(&env.db, 0)?;
+    let running = glassbox_server::start(&env.db, 0)?;
     assert!(running.addr.ip().is_loopback());
     let port = running.addr.port();
     let url = running.login_url();
@@ -432,7 +432,7 @@ fn real_server_binds_loopback_and_guards() -> R {
     let login = raw_get(port, &format!("localhost:{port}"), path)?;
     assert!(login.starts_with("HTTP/1.1 303"), "{login}");
     assert!(
-        login.to_ascii_lowercase().contains("set-cookie: blackbox_"),
+        login.to_ascii_lowercase().contains("set-cookie: glassbox_"),
         "{login}"
     );
 
@@ -650,7 +650,7 @@ fn exports_are_redacted_self_contained_and_inert() -> R {
         assert!(
             resp.headers()[header::CONTENT_DISPOSITION]
                 .to_str()?
-                .starts_with("attachment; filename=\"blackbox-xss.json\"")
+                .starts_with("attachment; filename=\"glassbox-xss.json\"")
         );
         let v = body_json(resp).await?;
         assert_eq!(v["redacted"], true);
@@ -673,7 +673,7 @@ fn exports_are_redacted_self_contained_and_inert() -> R {
         );
 
         let resp = fetch("/api/v1/sessions/xss/export?format=html").await?;
-        if !blackbox_server::export::html_available() {
+        if !glassbox_server::export::html_available() {
             // Rust-only builds (no web/dist): a clear error, not a broken file.
             assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
             assert!(body_text(resp).await?.contains("pnpm -C web build"));
@@ -683,7 +683,7 @@ fn exports_are_redacted_self_contained_and_inert() -> R {
         let html = body_text(resp).await?;
         // Exactly one data block, one script, one style; nothing loaded from anywhere.
         assert_eq!(
-            html.matches("<script type=\"application/json\" id=\"blackbox-data\">")
+            html.matches("<script type=\"application/json\" id=\"glassbox-data\">")
                 .count(),
             1
         );
@@ -697,7 +697,7 @@ fn exports_are_redacted_self_contained_and_inert() -> R {
         // may load anything (no src= or href= attributes at all).
         let mut skeleton = html.clone();
         for (open, close) in [
-            ("id=\"blackbox-data\">", "</script>"),
+            ("id=\"glassbox-data\">", "</script>"),
             ("\n<script>", "</script>"),
             ("<style>", "</style>"),
         ] {
@@ -715,7 +715,7 @@ fn exports_are_redacted_self_contained_and_inert() -> R {
         );
         // The data block can't be closed by content.
         let start =
-            html.find("id=\"blackbox-data\">").ok_or("data block")? + "id=\"blackbox-data\">".len();
+            html.find("id=\"glassbox-data\">").ok_or("data block")? + "id=\"glassbox-data\">".len();
         let end = start + html[start..].find("</script>").ok_or("end of data")?;
         let data = &html[start..end];
         assert!(!data.contains('<') && !data.contains('>'), "escaped data");

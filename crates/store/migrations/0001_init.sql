@@ -1,4 +1,4 @@
--- blackbox schema v1.
+-- glassbox schema v1.
 -- Timestamps are INTEGER milliseconds since the Unix epoch (UTC).
 -- Privacy rule: raw, unredacted content lives ONLY in `blobs`. Every other
 -- text column (previews, FTS) holds redacted content.

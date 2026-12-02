@@ -13,7 +13,7 @@ pub mod watch;
 
 use std::path::PathBuf;
 
-use blackbox_core::{Agent, Event, Session, Source, TokenUsage};
+use glassbox_core::{Agent, Event, Session, Source, TokenUsage};
 
 pub use adapters::claude_code::ClaudeCodeAdapter;
 pub use adapters::claude_hook::HookSpoolAdapter;
@@ -55,7 +55,7 @@ pub struct Blob {
 impl Blob {
     pub fn new(bytes: Vec<u8>) -> Self {
         Self {
-            hash: blackbox_core::ids::sha256_hex(&bytes),
+            hash: glassbox_core::ids::sha256_hex(&bytes),
             bytes,
         }
     }
@@ -132,7 +132,7 @@ impl PollStats {
 ///   [`PollStats`] and logged with `tracing::warn!`, then skipped.
 /// - Be incremental: only read data not yet consumed, using the cursors the
 ///   [`ObservationSink`] persists.
-/// - Derive [`blackbox_core::DedupeKey`]s from cross-source ids where they
+/// - Derive [`glassbox_core::DedupeKey`]s from cross-source ids where they
 ///   exist so the same action from two sources merges into one event.
 pub trait SourceAdapter {
     /// Stable adapter name, e.g. `"claude_code_transcripts"`.

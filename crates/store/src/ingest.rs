@@ -10,14 +10,14 @@
 
 use std::collections::BTreeSet;
 
-use blackbox_core::preview::make_preview;
-use blackbox_core::{Event, EventKind, Session};
-use blackbox_ingest::{Blob, FileCursor, IngestError, Observation, ObservationSink};
+use glassbox_core::preview::make_preview;
+use glassbox_core::{Event, EventKind, Session};
+use glassbox_ingest::{Blob, FileCursor, IngestError, Observation, ObservationSink};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{Error, Store, ledger, now_ms};
-use blackbox_core::ledger::LedgerRecord;
-use blackbox_core::risk::RiskInput;
+use glassbox_core::ledger::LedgerRecord;
+use glassbox_core::risk::RiskInput;
 
 /// Tool-call kinds counted as "actions" in the sessions list.
 const ACTION_KINDS: [EventKind; 7] = [
@@ -36,7 +36,7 @@ const ZSTD_LEVEL: i32 = 3;
 pub struct IngestWriter<'a> {
     conn: &'a Connection,
     identity: Option<&'a ledger::Identity>,
-    rules: Option<&'a blackbox_core::risk::RuleSet>,
+    rules: Option<&'a glassbox_core::risk::RuleSet>,
     /// Project path per session, cached within a batch (for risk rules).
     projects: std::collections::HashMap<String, Option<String>>,
     in_tx: bool,
@@ -149,7 +149,7 @@ impl<'a> IngestWriter<'a> {
             return Err(Error::Ledger("this store is read-only".into()));
         }
         self.begin()?;
-        let raw_hash = blackbox_core::ids::sha256_hex(&obs.raw.bytes);
+        let raw_hash = glassbox_core::ids::sha256_hex(&obs.raw.bytes);
         put_blob(self.conn, &raw_hash, &obs.raw.bytes)?;
         for b in &obs.blobs {
             put_blob(self.conn, &b.hash, &b.bytes)?;
@@ -368,7 +368,7 @@ fn insert_event(conn: &Connection, e: &Event) -> Result<Upsert, Error> {
         .query_row([e.id.as_str()], |r| r.get(0))
         .optional()?;
     if let Some(sources) = existing {
-        let mut set: Vec<blackbox_core::Source> =
+        let mut set: Vec<glassbox_core::Source> =
             serde_json::from_str(&sources).unwrap_or_default();
         let before = set.len();
         for s in &e.sources {
@@ -560,7 +560,7 @@ fn merge_event(conn: &Connection, e: &Event, sources: &str) -> Result<(), Error>
 /// as every other preview. They are not truncated, because a cut JSON
 /// document would be unreadable; their size is bounded by the diff.
 fn make_preview_json(json: &str) -> String {
-    blackbox_core::preview::redact(json).into_owned()
+    glassbox_core::preview::redact(json).into_owned()
 }
 
 /// The readable key, falling back to the id (which hashes the same key) for

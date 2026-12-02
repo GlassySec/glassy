@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Default-deny outbound firewall for the blackbox dev container.
+# Default-deny outbound firewall for the glassbox dev container.
 #
 # Adapted from Anthropic's reference init-firewall.sh, made stricter:
 #   - no outbound SSH (TCP 22) to arbitrary hosts; git uses HTTPS
@@ -19,7 +19,7 @@
 set -euo pipefail
 IFS=$'\n\t'
 
-ALLOWLIST=/etc/blackbox-firewall/allowlist.txt
+ALLOWLIST=/etc/glassbox-firewall/allowlist.txt
 SET=allowed-domains
 
 log() { echo "[firewall] $*" >&2; }

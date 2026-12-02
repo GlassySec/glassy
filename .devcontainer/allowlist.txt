@@ -1,4 +1,4 @@
-# Outbound allowlist for the blackbox dev container firewall.
+# Outbound allowlist for the glassbox dev container firewall.
 #
 # One domain per line. Anything after the domain is ignored; '#' starts a
 # comment. Only HTTPS/HTTP (TCP 443/80) to these hosts is allowed, plus DNS to

@@ -11,7 +11,7 @@ use std::io::{self, BufRead, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 use std::time::UNIX_EPOCH;
 
-use blackbox_core::ids::sha256_hex;
+use glassbox_core::ids::sha256_hex;
 
 /// How many leading bytes `head_hash` covers (at most).
 pub const HEAD_HASH_BYTES: u64 = 4096;

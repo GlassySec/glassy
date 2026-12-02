@@ -1,6 +1,6 @@
 [package]
-name = "blackbox-store"
-description = "SQLite storage, full-text search, blob store and hash-chained ledger for blackbox."
+name = "glassbox-store"
+description = "SQLite storage, full-text search, blob store and hash-chained ledger for glassbox."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -9,8 +9,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-blackbox-core.workspace = true
-blackbox-ingest.workspace = true
+glassbox-core.workspace = true
+glassbox-ingest.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 zstd.workspace = true

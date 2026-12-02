@@ -47,7 +47,7 @@ function LiveIndicator({ state }: { state: LiveState }) {
   const help =
     state === "live"
       ? "New agent activity appears automatically."
-      : "Not receiving live updates. Is blackbox still running? Reload to retry.";
+      : "Not receiving live updates. Is glassbox still running? Reload to retry.";
   return (
     <span className="flex items-center gap-1.5 text-xs text-muted-foreground" title={help} aria-live="polite">
       <span
@@ -95,7 +95,7 @@ function Shell({ client }: { client: QueryClient }) {
       <header className="z-10 flex h-14 shrink-0 items-center gap-4 border-b bg-background/80 px-4 backdrop-blur">
         <Link to="/" className="flex items-center gap-3 rounded-md outline-none focus-visible:ring-2 focus-visible:ring-ring/50">
           <Logo className="size-7" />
-          <span className="font-semibold tracking-tight">blackbox</span>
+          <span className="font-semibold tracking-tight">glassbox</span>
         </Link>
         <nav aria-label="Main" className="flex items-center gap-1">
           {NAV.map((n) => (

@@ -3,8 +3,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use blackbox_ingest::{ClaudeCodeAdapter, PollStats};
-use blackbox_store::{DataDir, IngestWriter, Store};
+use glassbox_ingest::{ClaudeCodeAdapter, PollStats};
+use glassbox_store::{DataDir, IngestWriter, Store};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 

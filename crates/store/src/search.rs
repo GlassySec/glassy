@@ -6,8 +6,8 @@
 //! as `high` meaning "at least", or a rule-id prefix), `project:`,
 //! `session:`, `after:` and `before:` (RFC 3339 or `YYYY-MM-DD`, UTC).
 
-use blackbox_core::Severity;
-use blackbox_core::time::parse_rfc3339_ms;
+use glassbox_core::Severity;
+use glassbox_core::time::parse_rfc3339_ms;
 use rusqlite::types::Value as SqlValue;
 use rusqlite::{Connection, params_from_iter};
 use serde::Serialize;

@@ -62,10 +62,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: BLACKBOX_IN_CONTAINER must never be read by product code
+      - name: GLASSBOX_IN_CONTAINER must never be read by product code
         run: |
-          if grep -rn "BLACKBOX_IN_CONTAINER" crates web/src; then
-            echo "::error::BLACKBOX_IN_CONTAINER is dev-only (see CLAUDE.md) and must not appear in product code"
+          if grep -rn "GLASSBOX_IN_CONTAINER" crates web/src; then
+            echo "::error::GLASSBOX_IN_CONTAINER is dev-only (see CLAUDE.md) and must not appear in product code"
             exit 1
           fi
 
@@ -100,9 +100,9 @@ jobs:
       - name: Native install path (cargo install + run)
         shell: bash
         run: |
-          root="${RUNNER_TEMP}/blackbox-install"
+          root="${RUNNER_TEMP}/glassbox-install"
           cargo install --path crates/cli --locked --root "$root"
-          "$root/bin/blackbox" --version
+          "$root/bin/glassbox" --version
 
   e2e:
     name: End-to-end (Playwright, Chromium)
@@ -120,8 +120,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Build blackbox (with the UI and export bundle embedded)
-        run: cargo build -p blackbox --locked
+      - name: Build glassbox (with the UI and export bundle embedded)
+        run: cargo build -p glassbox-agent --locked
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
@@ -139,7 +139,7 @@ jobs:
       - name: Playwright
         working-directory: web
         env:
-          BLACKBOX_BIN: ${{ github.workspace }}/target/debug/blackbox
+          GLASSBOX_BIN: ${{ github.workspace }}/target/debug/glassbox
         run: pnpm e2e
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

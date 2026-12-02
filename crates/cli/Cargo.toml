@@ -1,5 +1,5 @@
 [package]
-name = "blackbox"
+name = "glassbox-agent"
 description = "A local-first flight recorder and session replay for AI coding agents."
 version.workspace = true
 edition.workspace = true
@@ -7,17 +7,17 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-default-run = "blackbox"
+default-run = "glassbox"
 
 [[bin]]
-name = "blackbox"
+name = "glassbox"
 path = "src/main.rs"
 
 [dependencies]
-blackbox-core.workspace = true
-blackbox-ingest.workspace = true
-blackbox-store.workspace = true
-blackbox-server.workspace = true
+glassbox-core.workspace = true
+glassbox-ingest.workspace = true
+glassbox-store.workspace = true
+glassbox-server.workspace = true
 anyhow.workspace = true
 directories.workspace = true
 serde_json.workspace = true

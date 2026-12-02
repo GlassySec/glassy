@@ -1,6 +1,6 @@
 [package]
-name = "blackbox-core"
-description = "Event model, normalization, risk rules and hash chain for blackbox."
+name = "glassbox-core"
+description = "Event model, normalization, risk rules and hash chain for glassbox."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

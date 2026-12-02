@@ -1,11 +1,11 @@
-//! Where blackbox keeps its data, and keeping it private.
+//! Where glassbox keeps its data, and keeping it private.
 //!
 //! Default location (via the `directories` crate, `data_local_dir`):
-//! - Linux:   `$XDG_DATA_HOME/blackbox` (usually `~/.local/share/blackbox`)
-//! - macOS:   `~/Library/Application Support/dev.blackbox.blackbox`
-//! - Windows: `%LOCALAPPDATA%\blackbox\blackbox\data`
+//! - Linux:   `$XDG_DATA_HOME/glassbox` (usually `~/.local/share/glassbox`)
+//! - macOS:   `~/Library/Application Support/dev.glassbox.glassbox`
+//! - Windows: `%LOCALAPPDATA%\glassbox\glassbox\data`
 //!
-//! Override with the `BLACKBOX_DATA_DIR` environment variable.
+//! Override with the `GLASSBOX_DATA_DIR` environment variable.
 //!
 //! Permissions: the directory is restricted to the current user on every OS —
 //! mode 0700 (files 0600) on Unix, and on Windows a protected ACL (inheritance
@@ -14,7 +14,7 @@
 use std::io;
 use std::path::{Path, PathBuf};
 
-use blackbox_core::product;
+use glassbox_core::product;
 
 use crate::Error;
 
@@ -24,14 +24,14 @@ pub const SIGNING_KEY_FILE: &str = "checkpoint-signing.key";
 /// Optional user risk rules, next to the database (see `crates/core/rules/default.toml`).
 pub const RULES_FILE: &str = "rules.toml";
 
-/// The blackbox data directory and the well-known files inside it.
+/// The glassbox data directory and the well-known files inside it.
 #[derive(Debug, Clone)]
 pub struct DataDir {
     root: PathBuf,
 }
 
 impl DataDir {
-    /// Resolve the data dir from `BLACKBOX_DATA_DIR` or the platform default.
+    /// Resolve the data dir from `GLASSBOX_DATA_DIR` or the platform default.
     pub fn resolve() -> Result<Self, Error> {
         if let Some(dir) = std::env::var_os(product::DATA_DIR_ENV).filter(|v| !v.is_empty()) {
             return Ok(Self::at(PathBuf::from(dir)));
@@ -45,6 +45,26 @@ impl DataDir {
         Ok(Self::at(dirs.data_local_dir().to_path_buf()))
     }
 
+    /// Where the default data directory was before the rename, if this
+    /// isn't an explicit override and that old directory still exists while
+    /// the new one doesn't (DECISIONS.md: never moved automatically; it holds
+    /// the signing key).
+    pub fn legacy_to_migrate(&self) -> Option<PathBuf> {
+        if std::env::var_os(product::DATA_DIR_ENV).is_some_and(|v| !v.is_empty())
+            || self.root.exists()
+        {
+            return None;
+        }
+        let old = directories::ProjectDirs::from(
+            product::QUALIFIER,
+            product::LEGACY_NAME,
+            product::LEGACY_NAME,
+        )?
+        .data_local_dir()
+        .to_path_buf();
+        (old != self.root && old.join("blackbox.db").exists()).then_some(old)
+    }
+
     pub fn at(root: impl Into<PathBuf>) -> Self {
         Self { root: root.into() }
     }
@@ -54,8 +74,16 @@ impl DataDir {
     }
 
     /// SQLite database (WAL mode adds `-wal` and `-shm` siblings).
+    /// The database file. A directory carried over from before the rename
+    /// may still hold `blackbox.db`; it is used as is (DECISIONS.md).
     pub fn db_path(&self) -> PathBuf {
-        self.root.join("blackbox.db")
+        let current = self.root.join("glassbox.db");
+        let legacy = self.root.join("blackbox.db");
+        if !current.exists() && legacy.exists() {
+            legacy
+        } else {
+            current
+        }
     }
 
     /// Ed25519 checkpoint signing key (milestone 5).

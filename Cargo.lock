@@ -130,91 +130,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3ded4057c258ba199e2d26386d3af3780957ecaee6c4ef4041c6b4b8b97c0b06"
 
 [[package]]
-name = "blackbox"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "blackbox-core",
- "blackbox-ingest",
- "blackbox-server",
- "blackbox-store",
- "clap",
- "directories",
- "serde_json",
- "tempfile",
- "tracing",
- "tracing-subscriber",
-]
-
-[[package]]
-name = "blackbox-core"
-version = "0.1.0"
-dependencies = [
- "ed25519-dalek",
- "hex",
- "insta",
- "regex",
- "serde",
- "serde_json",
- "sha2",
- "toml",
-]
-
-[[package]]
-name = "blackbox-ingest"
-version = "0.1.0"
-dependencies = [
- "blackbox-core",
- "directories",
- "insta",
- "notify",
- "serde_json",
- "tempfile",
- "thiserror",
- "tracing",
-]
-
-[[package]]
-name = "blackbox-server"
-version = "0.1.0"
-dependencies = [
- "axum",
- "blackbox-core",
- "blackbox-ingest",
- "blackbox-store",
- "futures-util",
- "getrandom",
- "hex",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror",
- "tokio",
- "tower",
- "tracing",
-]
-
-[[package]]
-name = "blackbox-store"
-version = "0.1.0"
-dependencies = [
- "blackbox-core",
- "blackbox-ingest",
- "directories",
- "ed25519-dalek",
- "getrandom",
- "hex",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "tracing",
- "zstd",
-]
-
-[[package]]
 name = "block-buffer"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -509,6 +424,91 @@ dependencies = [
  "cfg-if",
  "libc",
  "r-efi",
+]
+
+[[package]]
+name = "glassbox-agent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "directories",
+ "glassbox-core",
+ "glassbox-ingest",
+ "glassbox-server",
+ "glassbox-store",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "glassbox-core"
+version = "0.1.0"
+dependencies = [
+ "ed25519-dalek",
+ "hex",
+ "insta",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
+]
+
+[[package]]
+name = "glassbox-ingest"
+version = "0.1.0"
+dependencies = [
+ "directories",
+ "glassbox-core",
+ "insta",
+ "notify",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
+name = "glassbox-server"
+version = "0.1.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "getrandom",
+ "glassbox-core",
+ "glassbox-ingest",
+ "glassbox-store",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+]
+
+[[package]]
+name = "glassbox-store"
+version = "0.1.0"
+dependencies = [
+ "directories",
+ "ed25519-dalek",
+ "getrandom",
+ "glassbox-core",
+ "glassbox-ingest",
+ "hex",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tracing",
+ "zstd",
 ]
 
 [[package]]

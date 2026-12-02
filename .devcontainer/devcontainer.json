@@ -1,7 +1,7 @@
-// blackbox development container. See docs/dev-environment.md.
+// glassbox development container. See docs/dev-environment.md.
 // Development only: the shipped binary never depends on anything here.
 {
-  "name": "blackbox",
+  "name": "glassbox",
   "dockerComposeFile": ["compose.yaml"],
   "service": "dev",
   "workspaceFolder": "/workspaces/blackbox",

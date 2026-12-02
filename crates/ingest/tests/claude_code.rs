@@ -4,8 +4,8 @@ use std::collections::HashMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use blackbox_core::{DedupeKey, Event, EventKind, ExitCodeOrigin, Phase};
-use blackbox_ingest::{
+use glassbox_core::{DedupeKey, Event, EventKind, ExitCodeOrigin, Phase};
+use glassbox_ingest::{
     ClaudeCodeAdapter, FileCursor, IngestError, Observation, ObservationSink, PollStats,
 };
 use serde_json::{Value, json};
@@ -203,7 +203,7 @@ fn edits_and_spilled_output_snapshot() -> Result<(), IngestError> {
         .expect("long result");
     let out = long.output.as_ref().expect("output");
     assert!(out.truncated);
-    assert_eq!(out.preview.len(), blackbox_core::preview::PREVIEW_MAX_BYTES);
+    assert_eq!(out.preview.len(), glassbox_core::preview::PREVIEW_MAX_BYTES);
     assert!(out.total_bytes > out.preview.len() as u64);
     assert_eq!(long.exit_code_origin, Some(ExitCodeOrigin::InferredSuccess));
     Ok(())

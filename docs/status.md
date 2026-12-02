@@ -11,8 +11,8 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 - The working tree is clean.
 - Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
 
-**Waiting on the user (agents: remind them; don't do these yourself):**
-1. **Before the next container rebuild:** copy `.devcontainer/local.env.example` to `.devcontainer/local.env` and set `BLACKBOX_HOST_CLAUDE_PROJECTS` to the Windows `.claude/projects` path (as WSL sees it). Otherwise `/host-claude` is empty after the rebuild.
+**Waiting on the user (agents: remind them; don't do these yourself):** the full, detailed list is in **`docs/MAINTAINER_TODO.md`** (keep it current). Short version:
+1. **Before the next container rebuild:** copy `.devcontainer/local.env.example` to `.devcontainer/local.env` and set `GLASSBOX_HOST_CLAUDE_PROJECTS` to the Windows `.claude/projects` path (as WSL sees it). Otherwise `/host-claude` is empty after the rebuild.
 2. **Rebuild the container** (it adds the GitHub CLI). Then run `gh auth login` in a container terminal with a fine-grained token limited to this repo (Actions: read, Pull requests: read and write). After that, agents can check CI and handle PRs.
 3. **Close Dependabot PR #1** (`@types/node` 24 → 26): don't merge it (DECISIONS #59). The config now ignores those majors.
 4. **Check that CI is green** after the latest pushes, especially the Windows ACL test fix (`cd0db04`) and M6.
@@ -20,7 +20,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 **Decisions still open (defaults in brackets):**
 - **Playwright:** decided, CI only (DECISIONS #74). Allowlisting the Playwright download hosts would let agents run it locally too.
-- **Final product name:** not decided yet; `blackbox` is a working name (DECISIONS #81). When it is chosen, rename everything following `docs/RENAMING.md`, and re-check that the package names are free on crates.io and npm first.
+- **Name:** done 2026-12-03. Command `glassbox`, package `glassbox-agent` (DECISIONS #82, `docs/RENAMING.md`). The GitHub repo rename is up to the user.
 - **VS Code marketplace/server hosts on the firewall allowlist:** [keep].
 - **OWASP ids** on risk rules: shipped "unverified". Verify before release.
 - Remove the `lucide-react@1.84.0` release-age exemption once that version is more than 3 days old (DECISIONS #31).
@@ -33,7 +33,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 - **Merging:** done in M8 (fill blanks, union sources).
 - **Coverage gaps:** records newer than the latest checkpoint aren't covered by a signature, and the signing key is local. Both are documented.
 - **Not done yet:** the performance benchmark (1 GB) and the fuzz targets (M9).
-- **Data in the container** (`~/.local/share/blackbox`) is lost on rebuild.
+- **Data in the container** (`~/.local/share/glassbox`) is lost on rebuild.
 
 **Remaining milestones:**
 
@@ -57,14 +57,16 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `87dcfe2` | **M3**: local read API, auth and guards, embedded UI, `up` serves (DECISIONS #44–48, `docs/api.md`) |
 | `9c55f33` | **M4**: sessions list and session replay UI (DECISIONS #49–52) |
 | `32c9b67` | Public-repo safety: checklist, scanner, hooks (CLAUDE.md rule 6) |
-| `340ccf4` | **M5**: tamper-evident ledger, signed checkpoints, `blackbox verify` (DECISIONS #53–57) |
+| `340ccf4` | **M5**: tamper-evident ledger, signed checkpoints, `glassbox verify` (DECISIONS #53–57) |
 | `49078d0`, `cd0db04`, `9a26661` | README; Windows ACL policy and test fixes for CI (DECISIONS #58); Dependabot `@types/node` rule (#59) |
 | `ee3e791` | **M6**: risk engine, rules file, redaction (DECISIONS #60–64) |
 | `04a3530` | GitHub CLI in the dev container, logged out by default (DECISIONS #65) |
 | `16c853d` | Status: resume-here handoff |
 | `456a4d0` | **M7a**: search (API, CLI, UI), risk feed, files view, live updates (SSE), command palette, deep links (DECISIONS #66–70) |
 | `2544140` | **M7b**: export (HTML/MD/JSON), Playwright e2e in CI (DECISIONS #71–74) |
-| M8 commit | **M8**: hook, spool adapter, cross-source merge, `setup claude-code`, `doctor`, MSRV 1.89 (DECISIONS #75–80) |
+| `369dfcc` | **M8**: hook, spool adapter, cross-source merge, `setup claude-code`, `doctor`, MSRV 1.89 (DECISIONS #75–80) |
+| `46a23c4` | Renaming checklist (DECISIONS #81) |
+| rename commit | Rename to **glassbox** (package `glassbox-agent`), compatibility for the old name, `docs/MAINTAINER_TODO.md` (DECISIONS #82) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
@@ -74,7 +76,7 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `cargo test --workspace` | all pass (unit, adapter snapshots, store end-to-end, CLI binary) |
 | web lint, typecheck, tests | clean, 2 tests pass |
 | Smoke test against a local transcript directory (throwaway DB, aggregate checks only) | clean: no malformed or unknown records; re-import is a no-op; no orphan results; every subagent event linked |
-| `blackbox up` live mode | new files and appended lines appear within about 1 s |
+| `glassbox up` live mode | new files and appended lines appear within about 1 s |
 
 What M2 delivers:
 - **`crates/ingest`:**
@@ -82,7 +84,7 @@ What M2 delivers:
   - `adapters/claude_code.rs` normalizes the transcripts, and `watch` is notify plus a 5 s polling fallback.
 - **`crates/store`:** `IngestWriter` (an `ObservationSink`) writes blobs (zstd), session upserts, events, `file_touches` and `message_usage`. Events and the cursor commit atomically, and session aggregates are recomputed on commit.
 - **`crates/core`:** `time::parse_rfc3339_ms` and `preview::{make_preview, redact}`. `redact` is still pass-through, to be replaced in M6.
-- **`blackbox import [--path]`** (projects dir, project dir, or one file) and **`blackbox up`** (import, then watch; the server comes in M3).
+- **`glassbox import [--path]`** (projects dir, project dir, or one file) and **`glassbox up`** (import, then watch; the server comes in M3).
 - **Tests:**
   - fixtures in `crates/ingest/tests/fixtures/projects/-tmp-demo/` (byte-exact via `.gitattributes`): normal, edits+spill, subagent, messy;
   - insta snapshots in `crates/ingest/tests/snapshots/`;
@@ -103,7 +105,7 @@ Known gaps carried forward:
   - the embedded UI (`build.rs`) with client-side-route fallback;
   - `start()` on 127.0.0.1 in its own thread. The API is documented in `docs/api.md`.
 - **`crates/store/src/read.rs`:** serializable `SessionSummary`/`EventView`/`EventPage`, plus `Store::open_read_only`, which refuses a different schema version.
-- **`blackbox up`:** imports, serves, prints the sign-in link, opens the browser (`--no-open` to skip) and keeps watching.
+- **`glassbox up`:** imports, serves, prints the sign-in link, opens the browser (`--no-open` to skip) and keeps watching.
 - **Tests (`crates/server/tests/api.rs`):**
   - unauthenticated and forged-cookie refusal;
   - Host rebinding variants, Origin and `Sec-Fetch-Site`, `405` for POST;
@@ -129,8 +131,8 @@ Known gaps carried forward:
   - XSS payloads (script, `onerror` img, `javascript:` links, hostile file names and outputs) stay inert in Markdown and in every expanded card;
   - list filter and keyboard open; replay keys; event paging; 401 and empty states.
 - **Contract check (ad hoc):** the real server's JSON for the fixtures, rendered through the timeline, joined every call with its result and nested the subagent's 3 steps.
-- **Dev loop:** `blackbox up --no-open --port 7777` plus `pnpm -C web dev`. Vite proxies `/api` and `/auth` (open the sign-in link on port 5173).
-- **Not verified here:** visual polish in a real browser. The container has no browser, so screenshots and Playwright come in M7. Please give it a look with `blackbox up`.
+- **Dev loop:** `glassbox up --no-open --port 7777` plus `pnpm -C web dev`. Vite proxies `/api` and `/auth` (open the sign-in link on port 5173).
+- **Not verified here:** visual polish in a real browser. The container has no browser, so screenshots and Playwright come in M7. Please give it a look with `glassbox up`.
 
 ### M5 results (2026-12-02)
 
@@ -141,7 +143,7 @@ Known gaps carried forward:
   - migration 0003;
   - `ledger` (identity: chain id, private key file, recorded public key; append; checkpoint policy; `verify` over records, blobs and checkpoints);
   - `IngestWriter` chains each new raw record in the same transaction and checkpoints on commit and at import end.
-- **`cli`:** `blackbox verify` prints what it checked and either `OK` or `FAILED at record N: <reason>` (exit 1). A swapped key is reported.
+- **`cli`:** `glassbox verify` prints what it checked and either `OK` or `FAILED at record N: <reason>` (exit 1). A swapped key is reported.
 - **Tests:**
   - exhaustive tamper tests in core;
   - store end-to-end tamper tests: an edited record, deleted middle and tail records (caught by a checkpoint), swapped and missing blobs, a forged checkpoint, a replaced key;
@@ -180,7 +182,7 @@ First push to `github.com/momo774/blackbox` on 2026-12-02, after a clean `--hist
 
 - **Search:**
   - `store::search`: the query parser (terms, phrases, `tool:` `kind:` `path:` `risk:` `project:` `session:` `after:` `before:`), FTS rows from redacted previews (indexed at ingest; rebuilt or backfilled on start via `FTS_VERSION`), and highlight segments.
-  - `blackbox search` CLI: terminal-safe output, grep-like exit codes.
+  - `glassbox search` CLI: terminal-safe output, grep-like exit codes.
 - **API:** `/search`, `/risks`, `/risks/summary`, `/files`, `/files/touches`, and `/stream` (SSE `ready`/`change` from a polled change token). Documented in `docs/api.md`.
 - **UI:**
   - nav (Sessions, Search, Risks, Files);
@@ -197,8 +199,8 @@ First push to `github.com/momo774/blackbox` on 2026-12-02, after a clean `--hist
 
 ### M7b results (2026-12-03)
 
-- **Export (`blackbox_server::export`):** JSON (the API shapes), Markdown (all transcript text in unbreakable code), and HTML. The HTML is a second Vite build (`vite.export.config.ts` → `dist/export/export.{js,css}`), inlined under a CSP of `default-src 'none'` plus a SHA-256 hash for the script and style, with an escaped inert JSON data block.
-  - **CLI:** `blackbox export <session> [--format] [-o] [--no-redact]` (JSON-only raw records, owner-only file).
+- **Export (`glassbox_server::export`):** JSON (the API shapes), Markdown (all transcript text in unbreakable code), and HTML. The HTML is a second Vite build (`vite.export.config.ts` → `dist/export/export.{js,css}`), inlined under a CSP of `default-src 'none'` plus a SHA-256 hash for the script and style, with an escaped inert JSON data block.
+  - **CLI:** `glassbox export <session> [--format] [-o] [--no-redact]` (JSON-only raw records, owner-only file).
   - **API:** `/sessions/{id}/export?format=` (always redacted, attachment).
   - **UI:** HTML/Markdown/JSON download links in the session header.
 - **Tests:**
@@ -211,7 +213,7 @@ First push to `github.com/momo774/blackbox` on 2026-12-02, after a clean `--hist
 
 ### M8 results (2026-12-03)
 
-- **`ingest::hook` + `blackbox hook`:** a stdin deadline (1.5 s, measured), a 16 MiB cap, one locked append per payload to `spool/<sanitized session>.jsonl` (0600), silent, and always exit 0 (even on a never-closing stdin, garbage, or a path-traversal session id).
+- **`ingest::hook` + `glassbox hook`:** a stdin deadline (1.5 s, measured), a 16 MiB cap, one locked append per payload to `spool/<sanitized session>.jsonl` (0600), silent, and always exit 0 (even on a never-closing stdin, garbage, or a path-traversal session id).
 - **`adapters::claude_hook` (`HookSpoolAdapter`):** spool lines become events with the transcript's dedupe keys. UserPromptSubmit, Pre/PostToolUse and PostToolUseFailure produce events; the other hooks only update session bounds.
 - **Merge (`store::ingest`):** `Upsert::{Inserted, Merged, Unchanged}`. Merges fill blanks and union `sources`, then re-tag the merged row (tags accumulate) and re-index it. Tested in both arrival orders, plus rescans.
 - **`setup claude-code`** (install, `--dry-run`, `--remove`, `--settings`) and **`doctor`**. `serde_json/preserve_order` keeps the user's settings key order.
@@ -223,12 +225,12 @@ First push to `github.com/momo774/blackbox` on 2026-12-02, after a clean `--hist
 ## Next: M9, demo, packaging, docs, performance, fuzzing
 
 From the plan:
-- **`blackbox demo`:** synthetic sessions with dramatic risky moments, good enough for README screenshots. It must use a throwaway data dir and never touch real data.
-- **Packaging:** a cargo-dist config (release binaries for macOS/Linux/Windows, a Homebrew formula, an npm installer) **without publishing**; the user releases. This needs the **published name** decided (`blackbox` is probably taken).
+- **`glassbox demo`:** synthetic sessions with dramatic risky moments, good enough for README screenshots. It must use a throwaway data dir and never touch real data.
+- **Packaging:** a cargo-dist config (release binaries for macOS/Linux/Windows, a Homebrew formula, an npm installer) **without publishing**; the user releases. This needs the **published name** decided (`glassbox` is probably taken).
 - **Docs:** `LICENSE` (the full Apache-2.0 text: fetch it from apache.org or GitHub, which may need the allowlist), `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `docs/architecture.md`.
 - **Performance:** generate 1 GB of transcripts, measure import time, DB size and FTS index size, and keep typical queries under 100 ms. Consider parallel parsing only if needed.
 - **Fuzz targets** for the transcript and spool parsers (nightly; CI only).
-- **`purge`:** delete all blackbox data (with confirmation).
+- **`purge`:** delete all glassbox data (with confirmation).
 - **Cleanup:** the duplicated JSONL poll loop in `claude_code.rs` and `claude_hook.rs` could share one generic function.
 
 ## Claude Code transcript format (learned from real files; not written down elsewhere)
@@ -249,7 +251,7 @@ Source: structural analysis of real Claude Code transcripts. Only key names and 
   memory/*.md                            NOT transcripts, ignore
 ```
 
-`<encoded-cwd>` looks like `C--Users-<you>-projects-blackbox` (the cwd with path separators and `:` replaced by `-`). Don't decode it; use the `cwd` field.
+`<encoded-cwd>` looks like `C--Users-<you>-projects-glassbox` (the cwd with path separators and `:` replaced by `-`). Don't decode it; use the `cwd` field.
 
 ### Record `type`s seen
 
@@ -333,7 +335,7 @@ There are 21 types. Most are undocumented internals.
 ## Open questions (ask the user when relevant; don't block on them)
 
 - ~~Repository URL~~: resolved; `https://github.com/momo774/blackbox` (in `Cargo.toml`).
-- **Product name:** pending a decision by the maintainers; `blackbox` is a placeholder (DECISIONS #81, `docs/RENAMING.md`).
+- ~~Product name~~: `glassbox` / package `glassbox-agent` (DECISIONS #82).
 - **OWASP ASI IDs:** shipped marked "unverified" (user chose this, DECISIONS #64). Verify against the official list before release (or allowlist genai.owasp.org).
 - **pnpm build-script approvals:** settle them once the first `pnpm install` has run in the container.
 - **Dev container firewall:** whether to keep the VS Code marketplace and server domains. They were added beyond the requested list; the user hasn't objected yet.

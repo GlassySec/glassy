@@ -1,11 +1,11 @@
 # Local HTTP API (v1)
 
-`blackbox up` serves the API and the embedded UI on `127.0.0.1` only (`--port`, default: any free port). Everything is read-only `GET`.
+`glassbox up` serves the API and the embedded UI on `127.0.0.1` only (`--port`, default: any free port). Everything is read-only `GET`.
 
 ## Authentication and request rules
 
-1. On start, `blackbox` prints a sign-in link, `http://127.0.0.1:<port>/auth?t=<token>`. The token is 256 random bits, new on every launch.
-2. `GET /auth?t=<token>` sets the cookie `blackbox_<port>` (a separate random value; `HttpOnly; SameSite=Strict; Path=/`) and redirects to `/`, which removes the token from the address bar. The link stays valid until the process exits.
+1. On start, `glassbox` prints a sign-in link, `http://127.0.0.1:<port>/auth?t=<token>`. The token is 256 random bits, new on every launch.
+2. `GET /auth?t=<token>` sets the cookie `glassbox_<port>` (a separate random value; `HttpOnly; SameSite=Strict; Path=/`) and redirects to `/`, which removes the token from the address bar. The link stays valid until the process exits.
 3. Every other path needs that cookie. Without it, `/api/*` returns `401 {"error":"unauthorized"}` and pages return a short HTML explanation.
 4. On every request, including `/auth`:
    - `Host` must be exactly `127.0.0.1:<port>` or `localhost:<port>`, otherwise `403`. This defeats DNS rebinding.
@@ -50,7 +50,7 @@ The UI is served from the same origin. Unknown extension-less paths return `inde
 
 **RiskItem:** `event_id, session_id, session_title, project_path, ts, kind, tool_name, summary` (a one-line redacted preview: the command for shell calls) and `risk` (a risk tag).
 
-**Query language (`q`, and `blackbox search`):**
+**Query language (`q`, and `glassbox search`):**
 - Free-text terms of **3+ characters** match as substrings (trigram index), and all are required. `"quoted phrases"` keep spaces.
 - Filters:
   - `tool:Bash`, `tool:mcp__*`: tool name, with `*` as a wildcard.
@@ -70,4 +70,4 @@ To link to one event in the UI, use `/sessions/<session id>?event=<event id>`.
 - `md`: Markdown in which all transcript text is inside code fences or code spans.
 - `html`: a single self-contained file with a hash-based CSP and no network access. A build without the web UI returns `503` and explains how to build it.
 
-The CLI (`blackbox export`) can also write JSON with each event's unredacted `raw_record` (`--no-redact`).
+The CLI (`glassbox export`) can also write JSON with each event's unredacted `raw_record` (`--no-redact`).

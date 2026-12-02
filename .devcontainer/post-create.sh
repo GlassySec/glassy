@@ -17,15 +17,15 @@ check() {
     fi
 }
 
-echo "blackbox dev container: checking toolchain"
+echo "glassbox dev container: checking toolchain"
 check cargo  cargo --version
 check rustc  rustc --version
 check node   node --version
 check pnpm   bash -c 'cd web && pnpm --version'
 check claude claude --version
 
-if [ "${BLACKBOX_IN_CONTAINER:-}" != "1" ]; then
-    echo "  FAIL BLACKBOX_IN_CONTAINER is not set to 1"
+if [ "${GLASSBOX_IN_CONTAINER:-}" != "1" ]; then
+    echo "  FAIL GLASSBOX_IN_CONTAINER is not set to 1"
     fail=1
 fi
 
@@ -35,13 +35,13 @@ case "$store" in
     *) echo "  WARN pnpm store is '$store', expected /cache/pnpm-store (see docs/dev-environment.md)" ;;
 esac
 
-if [ -e /run/blackbox-firewall-off ]; then
-    echo "  WARN firewall is OFF (BLACKBOX_FIREWALL=off): outbound network is unrestricted."
+if [ -e /run/glassbox-firewall-off ]; then
+    echo "  WARN firewall is OFF (GLASSBOX_FIREWALL=off): outbound network is unrestricted."
 else
     echo "  ok   firewall active (default-deny outbound)"
 fi
 
-if [ -e /host-claude/projects/.blackbox-placeholder ]; then
+if [ -e /host-claude/projects/.glassbox-placeholder ]; then
     echo "  info /host-claude/projects is an empty placeholder (host transcripts are opt-in;"
     echo "       see \"Host transcripts\" in docs/dev-environment.md)."
 elif touch /host-claude/projects/.write-test 2>/dev/null; then
@@ -53,12 +53,12 @@ else
 fi
 
 if [ "$fail" -ne 0 ]; then
-    echo "blackbox dev container: NOT ready (see failures above)"
+    echo "glassbox dev container: NOT ready (see failures above)"
     exit 1
 fi
 
 cat <<'EOF'
-blackbox dev container: ready.
+glassbox dev container: ready.
 Next steps:
   cd web && pnpm install        # first time only: creates web/pnpm-lock.yaml
   cargo test --workspace        # Rust checks

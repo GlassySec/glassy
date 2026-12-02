@@ -17,7 +17,7 @@ export function QueryError({ error, what }: { error: unknown; what: string }) {
   if (error instanceof SignInRequired) {
     return (
       <EmptyState icon={<KeyRound />} title="Sign-in link needed">
-        Open the sign-in link that <code className="font-mono">blackbox</code> printed in your terminal.
+        Open the sign-in link that <code className="font-mono">glassbox</code> printed in your terminal.
         Each launch prints a new link, so links from an earlier run no longer work.
       </EmptyState>
     );
@@ -31,7 +31,7 @@ export function QueryError({ error, what }: { error: unknown; what: string }) {
   }
   return (
     <EmptyState icon={<TriangleExclamationPoint />} title={`Couldn't load ${what.toLowerCase()}`}>
-      Is <code className="font-mono">blackbox</code> still running? Check the terminal where you
+      Is <code className="font-mono">glassbox</code> still running? Check the terminal where you
       started it, then reload this page.
     </EmptyState>
   );

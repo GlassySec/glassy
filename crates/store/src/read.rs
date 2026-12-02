@@ -1,7 +1,7 @@
 //! Read queries for the API. Everything returned here comes from preview
 //! columns, which hold redacted content only; raw bytes stay in blobs.
 
-use blackbox_core::{Severity, TokenUsage};
+use glassbox_core::{Severity, TokenUsage};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 use serde::Serialize;
 use serde_json::Value;
@@ -70,7 +70,7 @@ pub struct EventView {
     pub raw: Option<RawView>,
     /// Why the event is risky, highest severity first. The OWASP ids are
     /// not yet verified against the official list.
-    pub risks: Vec<blackbox_core::RiskTag>,
+    pub risks: Vec<glassbox_core::RiskTag>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -253,7 +253,7 @@ fn attach_risks(
     if !events.iter().any(|e| e.risk_max != Severity::None) {
         return Ok(());
     }
-    let mut by_event: std::collections::HashMap<String, Vec<blackbox_core::RiskTag>> =
+    let mut by_event: std::collections::HashMap<String, Vec<glassbox_core::RiskTag>> =
         std::collections::HashMap::new();
     let mut stmt = conn.prepare_cached(
         "SELECT t.event_id, t.rule_id, t.severity, t.title, t.explanation, t.owasp_id, t.heuristic
@@ -264,7 +264,7 @@ fn attach_risks(
     let rows = stmt.query_map([session_id], |r| {
         Ok((
             r.get::<_, String>(0)?,
-            blackbox_core::RiskTag {
+            glassbox_core::RiskTag {
                 rule_id: r.get(1)?,
                 severity: Severity::from_rank(r.get(2)?),
                 title: r.get(3)?,
@@ -332,7 +332,7 @@ pub struct RiskItem {
     pub tool_name: Option<String>,
     /// What the event was, in one line (redacted preview).
     pub summary: String,
-    pub risk: blackbox_core::RiskTag,
+    pub risk: glassbox_core::RiskTag,
 }
 
 /// Findings, newest first. `rule` matches a rule id prefix.
@@ -371,7 +371,7 @@ pub fn risk_feed(
                 kind: r.get(5)?,
                 tool_name: r.get(6)?,
                 summary: one_line(&r.get::<_, String>(7)?),
-                risk: blackbox_core::RiskTag {
+                risk: glassbox_core::RiskTag {
                     rule_id: r.get(8)?,
                     severity: Severity::from_rank(r.get(9)?),
                     title: r.get(10)?,

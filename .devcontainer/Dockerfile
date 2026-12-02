@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# blackbox development container.
+# glassbox development container.
 # Adapted from Anthropic's reference Claude Code dev container
 # (github.com/anthropics/claude-code/.devcontainer), with these changes:
 #   - pinned Debian base (by digest) and pinned, checksum-verified toolchains
@@ -122,7 +122,7 @@ RUN printf '%s\n' \
 # so widening it requires a rebuild (an agent can't do it by editing a file).
 USER root
 COPY --chmod=0755 init-firewall.sh container-init.sh /usr/local/bin/
-COPY --chmod=0644 allowlist.txt /etc/blackbox-firewall/allowlist.txt
+COPY --chmod=0644 allowlist.txt /etc/glassbox-firewall/allowlist.txt
 
 # The container starts as root only to apply the firewall and fix volume
 # ownership; VS Code and terminals attach as `dev` (remoteUser).

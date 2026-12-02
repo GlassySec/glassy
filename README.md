@@ -1,16 +1,16 @@
-# blackbox
+# glassbox
 
 **A local-first flight recorder and session replay for AI coding agents.**
 
-blackbox imports everything your coding agent did (prompts, assistant messages, tool calls, shell commands, file edits, subagents) into a local database. You can then browse, replay and verify it in a fast web UI on your own machine. Nothing leaves your computer.
+glassbox imports everything your coding agent did (prompts, assistant messages, tool calls, shell commands, file edits, subagents) into a local database. You can then browse, replay and verify it in a fast web UI on your own machine. Nothing leaves your computer.
 
-> **Status: early development (pre-v0.1).** Sessions import, live recording, the sessions list and replay UI, full-text search, risk highlighting and the risk feed, the files view, live updates, export (HTML, Markdown, JSON), the optional Claude Code hook, `setup`, `doctor`, secret redaction and the tamper-evident ledger all work today. A demo mode and packaged installers come next (see [Roadmap](#roadmap)). There is no packaged release yet; [run it from source](#quickstart-from-source).
+> **Status: early development (pre-v0.1).** Sessions import, live recording, the sessions list and replay UI, full-text search, risk highlighting and the risk feed, the files view, live updates, export (HTML, Markdown, JSON), the optional Claude Code hook, `setup`, `doctor`, secret redaction and the tamper-evident ledger all work today. A demo mode and packaged installers come next (see [Roadmap](#roadmap)). There is no packaged release yet; [run it from source](#quickstart-from-source). Once released, it will install as the `glassbox-agent` package (`npx glassbox-agent`, `cargo install glassbox-agent`); the command is `glassbox`.
 
 <!-- GIF placeholder: replay of a session in the UI -->
 
 ## What it does
 
-- **Imports Claude Code sessions,** past ones and new ones live as they happen, from `~/.claude/projects` on macOS, Linux and Windows. With the optional hook (`blackbox setup claude-code`), new activity shows up in under a second.
+- **Imports Claude Code sessions,** past ones and new ones live as they happen, from `~/.claude/projects` on macOS, Linux and Windows. With the optional hook (`glassbox setup claude-code`), new activity shows up in under a second.
 
 - **Replays a session** as a timeline:
   - prompts and assistant replies (safely rendered markdown);
@@ -20,41 +20,43 @@ blackbox imports everything your coding agent did (prompts, assistant messages, 
   - subagents nested under the task that launched them.
 
   Keyboard: `j`/`k` steps through events, `g`/`G` jumps to start/end, and `n`/`N` jumps between risky events.
-- **Keeps history after Claude Code deletes it.** Claude Code removes old transcripts after a while (`cleanupPeriodDays`). blackbox stores each raw record compressed in its own database, so replay and verification keep working.
+- **Keeps history after Claude Code deletes it.** Claude Code removes old transcripts after a while (`cleanupPeriodDays`). glassbox stores each raw record compressed in its own database, so replay and verification keep working.
 - **Highlights risky actions** without blocking anything: secret reads (`~/.ssh`, cloud credentials, `.env`), destructive commands (`rm -rf` outside the project, force pushes, `DROP TABLE`, `terraform destroy`), downloaded code piped into a shell, package installs and publishes, new domains and MCP servers, edits to CI, agent or shell-startup files, and tool output that looks like prompt injection (labeled as a heuristic). Each finding says why it was flagged and what matched (see [Risk rules](#risk-rules)).
-- **Searches everything:** substrings like `id_rsa`, `.env` or `"rm -rf"` across all sessions, with filters (`tool:Bash`, `path:.github`, `risk:high`, `project:`, `after:`, …), from the UI or with `blackbox search`.
+- **Searches everything:** substrings like `id_rsa`, `.env` or `"rm -rf"` across all sessions, with filters (`tool:Bash`, `path:.github`, `risk:high`, `project:`, `after:`, …), from the UI or with `glassbox search`.
 - **Risk feed and files view:** every finding grouped by rule, newest first; and which files agents touched most, and when. Everything links to the exact moment in the session replay.
 - **Exports a session** as one self-contained HTML file that opens offline (strict CSP, no network), or as Markdown or JSON. All of them are redacted.
-- **Updates live** while `blackbox` runs: new sessions and events appear without reloading. **Ctrl/Cmd+K** jumps to any page or session.
+- **Updates live** while `glassbox` runs: new sessions and events appear without reloading. **Ctrl/Cmd+K** jumps to any page or session.
 - **Redacts secrets** (API keys, tokens, private keys, passwords in URLs, `Authorization` headers, `.env` values) from event previews and risk explanations: everything the timeline shows. (Session titles, project paths and branch names are shown as recorded.) The raw record is kept, unredacted, only in the local blob store.
-- **Makes tampering evident.** Every ingested record is appended to a hash chain, and the chain head is signed periodically. `blackbox verify` reports the first record that was edited, deleted or reordered (see [Tamper evidence](#tamper-evidence-honestly)).
+- **Makes tampering evident.** Every ingested record is appended to a hash chain, and the chain head is signed periodically. `glassbox verify` reports the first record that was edited, deleted or reordered (see [Tamper evidence](#tamper-evidence-honestly)).
 
 ## Quickstart (from source)
+
+> Packaged installs (`npx glassbox-agent`, `cargo install glassbox-agent`, Homebrew) are **not published yet**. Until then, build from source:
 
 Requirements: [Rust](https://rustup.rs) (stable), [Node.js 24](https://nodejs.org) and [pnpm](https://pnpm.io) (`corepack enable pnpm`).
 
 ```bash
 git clone https://github.com/momo774/blackbox.git
-cd blackbox
+cd blackbox                          # the repository keeps its old name for now
 pnpm -C web install --frozen-lockfile
 pnpm -C web build                    # the UI is embedded into the binary at build time
-cargo install --path crates/cli      # installs the `blackbox` command
-blackbox                             # import, start the local UI, open the browser
+cargo install --path crates/cli      # installs the `glassbox` command
+glassbox                             # import, start the local UI, open the browser
 ```
 
-`blackbox` (the same as `blackbox up`) imports your sessions and starts a server on `127.0.0.1`. It opens a one-time sign-in link in your browser and keeps recording new activity until you press Ctrl-C.
+`glassbox` (the same as `glassbox up`) imports your sessions and starts a server on `127.0.0.1`. It opens a one-time sign-in link in your browser and keeps recording new activity until you press Ctrl-C.
 
 ### Commands
 
 | Command | What it does |
 |---|---|
-| `blackbox` / `blackbox up [--port N] [--no-open]` | Import, serve the UI on 127.0.0.1, open the browser, and keep watching for new activity. |
-| `blackbox import [--path DIR]` | Import without starting the server. `--path` takes a `projects` directory, one project directory, or one transcript file. |
-| `blackbox verify` | Check the tamper-evident ledger, every stored blob it references, and the signed checkpoints. Exit code 1 means a problem was found. |
-| `blackbox search "<query>" [--limit N]` | Search all sessions from the terminal, for example `blackbox search '.env risk:high'`. Query syntax: [docs/api.md](docs/api.md#search-risks-files-and-live-updates). Exit code 0 means matches, 1 none, 2 a malformed query. |
-| `blackbox export <session> [--format html\|md\|json] [-o FILE] [--no-redact]` | Export a session. HTML (the default, written to `blackbox-<session>.html`) is a single self-contained file that opens offline. Markdown and JSON go to stdout unless `-o` is given. Exports are redacted. `--no-redact` (JSON only) adds raw records, and the file is created owner-only. The UI offers the same redacted downloads. |
-| `blackbox setup claude-code [--dry-run] [--remove] [--settings FILE]` | Install the optional Claude Code hook for faster live updates. It edits only blackbox's own entries in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`), keeps a backup, never touches OTEL settings, and re-running is safe. `--remove` uninstalls it. |
-| `blackbox doctor [--settings FILE]` | Check the data directory's privacy, the database, the last ingest per source, the transcripts directory, and the hook installation. Each problem comes with what to do about it. |
+| `glassbox` / `glassbox up [--port N] [--no-open]` | Import, serve the UI on 127.0.0.1, open the browser, and keep watching for new activity. |
+| `glassbox import [--path DIR]` | Import without starting the server. `--path` takes a `projects` directory, one project directory, or one transcript file. |
+| `glassbox verify` | Check the tamper-evident ledger, every stored blob it references, and the signed checkpoints. Exit code 1 means a problem was found. |
+| `glassbox search "<query>" [--limit N]` | Search all sessions from the terminal, for example `glassbox search '.env risk:high'`. Query syntax: [docs/api.md](docs/api.md#search-risks-files-and-live-updates). Exit code 0 means matches, 1 none, 2 a malformed query. |
+| `glassbox export <session> [--format html\|md\|json] [-o FILE] [--no-redact]` | Export a session. HTML (the default, written to `glassbox-<session>.html`) is a single self-contained file that opens offline. Markdown and JSON go to stdout unless `-o` is given. Exports are redacted. `--no-redact` (JSON only) adds raw records, and the file is created owner-only. The UI offers the same redacted downloads. |
+| `glassbox setup claude-code [--dry-run] [--remove] [--settings FILE]` | Install the optional Claude Code hook for faster live updates. It edits only glassbox's own entries in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`), keeps a backup, never touches OTEL settings, and re-running is safe. `--remove` uninstalls it. |
+| `glassbox doctor [--settings FILE]` | Check the data directory's privacy, the database, the last ingest per source, the transcripts directory, and the hook installation. Each problem comes with what to do about it. |
 
 `purge` and `demo` are listed in `--help` but not implemented yet.
 
@@ -62,17 +64,17 @@ blackbox                             # import, start the local UI, open the brow
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `BLACKBOX_CLAUDE_DIR` | `~/.claude` (`%USERPROFILE%\.claude`) | Claude Code directory to import from; its `projects` folder is read. |
-| `BLACKBOX_DATA_DIR` | see below | Where blackbox keeps its database and keys. |
-| `BLACKBOX_LOG` | `warn` | Log filter, for example `info` or `blackbox_ingest=debug`. |
+| `GLASSBOX_CLAUDE_DIR` | `~/.claude` (`%USERPROFILE%\.claude`) | Claude Code directory to import from; its `projects` folder is read. |
+| `GLASSBOX_DATA_DIR` | see below | Where glassbox keeps its database and keys. |
+| `GLASSBOX_LOG` | `warn` | Log filter, for example `info` or `glassbox_ingest=debug`. |
 
 ## Privacy: what is stored, and where
 
 - **Everything stays local.** There is no telemetry and no network access except the loopback UI. The server binds only to `127.0.0.1`.
 - **Data directory:**
-  - Linux: `~/.local/share/blackbox`
-  - macOS: `~/Library/Application Support/dev.blackbox.blackbox`
-  - Windows: `%LOCALAPPDATA%\blackbox\blackbox\data`
+  - Linux: `~/.local/share/glassbox`
+  - macOS: `~/Library/Application Support/dev.glassbox.glassbox`
+  - Windows: `%LOCALAPPDATA%\glassbox\glassbox\data`
 
   It's restricted to your user account: mode 0700 on Unix, and a private ACL on Windows.
 - **What's in it:** a SQLite database (sessions, events, the ledger) and `checkpoint-signing.key`.
@@ -97,16 +99,16 @@ kinds = ["shell_command"]
 command = ['^kubectl\s.*--context[= ]prod\b']
 ```
 
-- Changes apply the next time `blackbox` starts, and existing history is re-checked against the new rules.
+- Changes apply the next time `glassbox` starts, and existing history is re-checked against the new rules.
 - A mistake in `rules.toml` stops startup with an error that says what's wrong.
-- Findings never block the agent; blackbox only records and highlights.
+- Findings never block the agent; glassbox only records and highlights.
 - Each built-in rule names an [OWASP Top 10 for Agentic Applications](https://genai.owasp.org) category. **These mappings haven't been verified against the official list yet**, and the UI says so.
 
 ## Tamper evidence, honestly
 
 Each raw record gets a hash, chained to the previous one: `hash = sha256(canonical_json(record) || previous_hash)`. Each record also names the hashes of the content it stored, so stored content can't be swapped unnoticed. An Ed25519 signature over the chain head (a *checkpoint*) is written regularly and at the end of every import.
 
-`blackbox verify` detects edited, deleted or reordered records, altered or missing stored content, forged checkpoints, and a replaced signing key.
+`glassbox verify` detects edited, deleted or reordered records, altered or missing stored content, forged checkpoints, and a replaced signing key.
 
 **Limits:**
 - The signing key lives on the same machine. Someone with full control of the machine can rewrite the whole chain and re-sign it. This detects accidental or partial tampering, not a determined local attacker.
@@ -118,7 +120,7 @@ External witnesses (timestamping or transparency logs) are on the roadmap to clo
 
 | Agent | Status |
 |---|---|
-| Claude Code | Supported: transcripts, plus an optional hook (`blackbox setup claude-code`) for sub-second live updates. The two sources merge into one event per action. |
+| Claude Code | Supported: transcripts, plus an optional hook (`glassbox setup claude-code`) for sub-second live updates. The two sources merge into one event per action. |
 | Codex CLI | Planned (documented adapter stub) |
 | Cursor | Planned (documented adapter stub) |
 
@@ -140,7 +142,7 @@ After v0.1: Codex and Cursor adapters, an OpenTelemetry receiver, a team server,
 
 ## Development
 
-All development happens in an isolated dev container (Rust, Node 24, pnpm, and a default-deny firewall). It works with local Docker and in GitHub Codespaces; see [docs/dev-environment.md](docs/dev-environment.md). Inside it, run `cargo run -p blackbox -- up --port 7777 --no-open` and open the printed link through VS Code's port forwarding.
+All development happens in an isolated dev container (Rust, Node 24, pnpm, and a default-deny firewall). It works with local Docker and in GitHub Codespaces; see [docs/dev-environment.md](docs/dev-environment.md). Inside it, run `cargo run -p glassbox-agent -- up --port 7777 --no-open` and open the printed link through VS Code's port forwarding.
 
 | Doc | What it covers |
 |---|---|
@@ -150,6 +152,8 @@ All development happens in an isolated dev container (Rust, Node 24, pnpm, and a
 | [docs/event-schema.md](docs/event-schema.md) | The event model, dedupe keys, the ledger |
 | [docs/api.md](docs/api.md) | The local HTTP API and its security rules |
 | [docs/PUBLIC_REPO_SAFETY.md](docs/PUBLIC_REPO_SAFETY.md) | Rules every commit must follow (no secrets, no personal data) |
+| [docs/MAINTAINER_TODO.md](docs/MAINTAINER_TODO.md) | What the maintainers still need to do to release (accounts, repo settings, tagging) |
+| [docs/RENAMING.md](docs/RENAMING.md) | The name, and compatibility with the old working name |
 
 Before each milestone commit: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
 

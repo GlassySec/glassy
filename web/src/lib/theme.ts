@@ -1,6 +1,6 @@
 export type Theme = "light" | "dark";
 
-const STORAGE_KEY = "blackbox.theme";
+const STORAGE_KEY = "glassbox.theme";
 
 export function initialTheme(): Theme {
   try {

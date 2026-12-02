@@ -1,6 +1,6 @@
 //! Claude Code hook spool adapter (`claude_code_hook`).
 //!
-//! Reads the per-session spool files written by `blackbox hook`
+//! Reads the per-session spool files written by `glassbox hook`
 //! (`<data dir>/spool/<session>.jsonl`, see [`crate::hook`]) and turns each
 //! hook payload into events with the **same dedupe keys** the transcript
 //! adapter uses (`tool_use_id`, `prompt_id`), so an action reported by both
@@ -16,9 +16,9 @@
 use std::fs::File;
 use std::path::{Path, PathBuf};
 
-use blackbox_core::ids::sha256_hex;
-use blackbox_core::preview::make_preview;
-use blackbox_core::{
+use glassbox_core::ids::sha256_hex;
+use glassbox_core::preview::make_preview;
+use glassbox_core::{
     Agent, DedupeKey, Event, EventKind, ExitCodeOrigin, Output, Phase, RawRef, Session, Source,
     TimestampMs,
 };

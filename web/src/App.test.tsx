@@ -35,7 +35,7 @@ describe("App shell", () => {
     expect(document.documentElement).not.toHaveClass("dark");
     await userEvent.click(screen.getByRole("button", { name: /switch to dark mode/i }));
     expect(document.documentElement).toHaveClass("dark");
-    expect(window.localStorage.getItem("blackbox.theme")).toBe("dark");
+    expect(window.localStorage.getItem("glassbox.theme")).toBe("dark");
   });
 });
 

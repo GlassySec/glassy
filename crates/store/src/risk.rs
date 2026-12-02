@@ -1,10 +1,10 @@
 //! Applying the risk engine at write time, and keeping stored data in step
 //! with the current rules and redaction patterns.
 
-use blackbox_core::preview::{make_preview, redact};
-use blackbox_core::redact::REDACTION_VERSION;
-use blackbox_core::risk::{RiskInput, RuleSet, Seen};
-use blackbox_core::{EventKind, Severity};
+use glassbox_core::preview::{make_preview, redact};
+use glassbox_core::redact::REDACTION_VERSION;
+use glassbox_core::risk::{RiskInput, RuleSet, Seen};
+use glassbox_core::{EventKind, Severity};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 

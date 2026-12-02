@@ -1,6 +1,6 @@
 [package]
-name = "blackbox-server"
-description = "Local HTTP API, live updates and embedded web UI for blackbox."
+name = "glassbox-server"
+description = "Local HTTP API, live updates and embedded web UI for glassbox."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -10,8 +10,8 @@ publish.workspace = true
 build = "build.rs"
 
 [dependencies]
-blackbox-core.workspace = true
-blackbox-store.workspace = true
+glassbox-core.workspace = true
+glassbox-store.workspace = true
 axum.workspace = true
 tokio.workspace = true
 futures-util.workspace = true
@@ -24,7 +24,7 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-blackbox-ingest.workspace = true
+glassbox-ingest.workspace = true
 tempfile.workspace = true
 tower.workspace = true
 

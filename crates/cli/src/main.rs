@@ -1,4 +1,4 @@
-//! The `blackbox` command-line interface.
+//! The `glassbox` command-line interface.
 #![forbid(unsafe_code)]
 
 use std::io::IsTerminal;
@@ -10,10 +10,10 @@ mod doctor;
 mod setup;
 
 use anyhow::Context;
-use blackbox_core::product;
-use blackbox_ingest::{ClaudeCodeAdapter, HookSpoolAdapter, PollStats, watch};
-use blackbox_store::{DataDir, IngestWriter, Store};
 use clap::{Parser, Subcommand, ValueEnum};
+use glassbox_core::product;
+use glassbox_ingest::{ClaudeCodeAdapter, HookSpoolAdapter, PollStats, watch};
+use glassbox_store::{DataDir, IngestWriter, Store};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -43,7 +43,7 @@ enum Command {
     /// Import transcripts without starting the server.
     Import {
         /// What to import: a Claude Code `projects` directory, one project directory,
-        /// or one transcript file (default: ~/.claude/projects, or $BLACKBOX_CLAUDE_DIR/projects).
+        /// or one transcript file (default: ~/.claude/projects, or $GLASSBOX_CLAUDE_DIR/projects).
         #[arg(long)]
         path: Option<PathBuf>,
     },
@@ -63,7 +63,7 @@ enum Command {
         session_id: String,
         #[arg(long, value_enum, default_value_t = ExportFormat::Html)]
         format: ExportFormat,
-        /// Output file (default: blackbox-<session>.html for html; stdout for md and json).
+        /// Output file (default: glassbox-<session>.html for html; stdout for md and json).
         #[arg(long, short)]
         output: Option<PathBuf>,
         /// JSON only: also include each event's raw, unredacted source record.
@@ -74,14 +74,14 @@ enum Command {
     /// Hook entrypoint for Claude Code (reads a hook payload on stdin).
     /// Never blocks the agent: hard timeout, always exits 0.
     Hook,
-    /// Configure an agent to report to blackbox.
+    /// Configure an agent to report to glassbox.
     Setup {
         #[arg(value_enum)]
         agent: SetupAgent,
         /// Print the changes without writing anything.
         #[arg(long)]
         dry_run: bool,
-        /// Remove the blackbox hook instead of installing it.
+        /// Remove the glassbox hook instead of installing it.
         #[arg(long)]
         remove: bool,
         /// Settings file to edit (default: $CLAUDE_CONFIG_DIR/settings.json or ~/.claude/settings.json).
@@ -94,7 +94,7 @@ enum Command {
         #[arg(long)]
         settings: Option<PathBuf>,
     },
-    /// Permanently delete all blackbox data on this machine.
+    /// Permanently delete all glassbox data on this machine.
     Purge {
         /// Skip the confirmation prompt.
         #[arg(long)]
@@ -137,7 +137,7 @@ fn main() -> ExitCode {
 
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("BLACKBOX_LOG")
+            tracing_subscriber::EnvFilter::try_from_env("GLASSBOX_LOG")
                 .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
         )
         .with_writer(std::io::stderr)
@@ -183,6 +183,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
 
 fn open_store() -> anyhow::Result<Store> {
     let dir = DataDir::resolve()?;
+    legacy_data_hint(&dir);
     Store::open_data_dir(&dir)
         .with_context(|| format!("opening the database in {}", dir.root().display()))
 }
@@ -191,7 +192,24 @@ fn adapter_for(path: Option<PathBuf>) -> anyhow::Result<ClaudeCodeAdapter> {
     match path {
         Some(p) => Ok(ClaudeCodeAdapter::new(p)),
         None => ClaudeCodeAdapter::from_env()
-            .context("could not find your home directory; pass --path or set BLACKBOX_CLAUDE_DIR"),
+            .context("could not find your home directory; pass --path or set GLASSBOX_CLAUDE_DIR"),
+    }
+}
+
+/// If data from before the rename is sitting in the old default location,
+/// say how to move it (never moved automatically: it holds the signing key).
+fn legacy_data_hint(dir: &DataDir) {
+    if let Some(old) = dir.legacy_to_migrate() {
+        eprintln!(
+            "Note: found data from before the rename at {}.\n\
+             To keep using it, stop {} and move that folder to {}\n\
+             (or set {}={} to use it where it is).",
+            old.display(),
+            product::NAME,
+            dir.root().display(),
+            product::DATA_DIR_ENV,
+            old.display()
+        );
     }
 }
 
@@ -217,11 +235,11 @@ fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// `blackbox hook`: spool one Claude Code hook payload. Never fails, never
+/// `glassbox hook`: spool one Claude Code hook payload. Never fails, never
 /// blocks past the deadline, never prints, always exits 0 (see
-/// `blackbox_ingest::hook`).
+/// `glassbox_ingest::hook`).
 fn run_hook() {
-    use blackbox_ingest::hook;
+    use glassbox_ingest::hook;
     std::panic::set_hook(Box::new(|_| {}));
     let _ = std::panic::catch_unwind(|| {
         let deadline = Instant::now() + hook::DEADLINE;
@@ -286,7 +304,7 @@ fn import_all(
     );
     if stats.malformed + stats.unknown + stats.files_failed > 0 {
         println!(
-            "Skipped {} malformed lines, {} records of unknown type, {} unreadable files (BLACKBOX_LOG=warn shows where).",
+            "Skipped {} malformed lines, {} records of unknown type, {} unreadable files (GLASSBOX_LOG=warn shows where).",
             stats.malformed, stats.unknown, stats.files_failed
         );
     }
@@ -304,7 +322,7 @@ fn verify_cmd() -> anyhow::Result<ExitCode> {
     }
     let store = match Store::open_data_dir(&dir) {
         Ok(s) => s,
-        Err(blackbox_store::Error::SigningKeyMismatch) => {
+        Err(glassbox_store::Error::SigningKeyMismatch) => {
             println!(
                 "FAILED: the checkpoint signing key was replaced (it doesn't match the key recorded in the database)."
             );
@@ -328,7 +346,7 @@ fn verify_cmd() -> anyhow::Result<ExitCode> {
         Some(cp) => println!(
             "The latest checkpoint covers records 1–{} (signed {} by key {}).",
             cp.seq,
-            blackbox_core::time::format_rfc3339_utc(cp.time),
+            glassbox_core::time::format_rfc3339_utc(cp.time),
             cp.key_id
         ),
         None => println!("No checkpoint has been signed yet."),
@@ -356,7 +374,7 @@ fn terminal_safe(s: &str) -> String {
 }
 
 fn search_cmd(query: &str, limit: i64) -> anyhow::Result<ExitCode> {
-    let parsed = match blackbox_store::search::parse(query) {
+    let parsed = match glassbox_store::search::parse(query) {
         Ok(q) => q,
         Err(e) => {
             eprintln!("{}: {e}", product::NAME);
@@ -391,14 +409,14 @@ fn search_cmd(query: &str, limit: i64) -> anyhow::Result<ExitCode> {
             Some(t) => format!("{} {t}", h.kind),
             None => h.kind.clone(),
         };
-        let risk = if h.risk_max == blackbox_core::Severity::None {
+        let risk = if h.risk_max == glassbox_core::Severity::None {
             String::new()
         } else {
             format!("  [risk: {}]", h.risk_max.as_str())
         };
         println!(
             "{}  {}  ({})  {}{}",
-            blackbox_core::time::format_rfc3339_utc(h.ts),
+            glassbox_core::time::format_rfc3339_utc(h.ts),
             terminal_safe(title),
             terminal_safe(project),
             what,
@@ -445,7 +463,7 @@ fn export_cmd(
     output: Option<PathBuf>,
     no_redact: bool,
 ) -> anyhow::Result<ExitCode> {
-    use blackbox_server::export;
+    use glassbox_server::export;
     let fmt = match format {
         ExportFormat::Html => export::Format::Html,
         ExportFormat::Md => export::Format::Markdown,
@@ -497,7 +515,7 @@ fn export_cmd(
                     }
                 })
                 .collect();
-            PathBuf::from(format!("blackbox-{safe}.html"))
+            PathBuf::from(format!("glassbox-{safe}.html"))
         })
     });
     match output {
@@ -519,7 +537,7 @@ fn export_cmd(
                     .open(&path)
                     .with_context(|| format!("creating {}", path.display()))?;
                 #[cfg(windows)]
-                blackbox_store::paths::restrict_file(&path)?;
+                glassbox_store::paths::restrict_file(&path)?;
                 use std::io::Write as _;
                 f.write_all(body.as_bytes())?;
             } else {
@@ -565,25 +583,25 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
             "{}: nothing to do. {}",
             path.display(),
             if remove {
-                "The blackbox hook isn't installed."
+                "The glassbox hook isn't installed."
             } else {
-                "The blackbox hook is already installed."
+                "The glassbox hook is already installed."
             }
         );
         return Ok(ExitCode::SUCCESS);
     }
     let list = |events: &[String]| events.join(", ");
     if !plan.added.is_empty() {
-        println!("Add the blackbox hook to: {}", list(&plan.added));
+        println!("Add the glassbox hook to: {}", list(&plan.added));
     }
     if !plan.replaced.is_empty() {
         println!(
-            "Point the blackbox hook at this binary for: {}",
+            "Point the glassbox hook at this binary for: {}",
             list(&plan.replaced)
         );
     }
     if !plan.removed.is_empty() {
-        println!("Remove the blackbox hook from: {}", list(&plan.removed));
+        println!("Remove the glassbox hook from: {}", list(&plan.removed));
     }
     if !remove {
         println!(
@@ -599,7 +617,7 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
         );
         return Ok(ExitCode::SUCCESS);
     }
-    let stamp = blackbox_core::time::format_rfc3339_utc(
+    let stamp = glassbox_core::time::format_rfc3339_utc(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
@@ -614,7 +632,7 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
     }
     if !remove {
         println!(
-            "New Claude Code sessions will report to blackbox right away. Check with `{} doctor`.",
+            "New Claude Code sessions will report to glassbox right away. Check with `{} doctor`.",
             product::NAME
         );
     }
@@ -623,6 +641,7 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
 
 fn doctor_cmd(settings: Option<PathBuf>) -> anyhow::Result<ExitCode> {
     let dir = DataDir::resolve()?;
+    legacy_data_hint(&dir);
     let settings = settings.or_else(setup::default_settings_path);
     let exe = setup::current_exe().unwrap_or_default();
     let now = std::time::SystemTime::now()
@@ -655,6 +674,7 @@ fn doctor_cmd(settings: Option<PathBuf>) -> anyhow::Result<ExitCode> {
 fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
     let mut adapter = adapter_for(None)?;
     let dir = DataDir::resolve()?;
+    legacy_data_hint(&dir);
     let mut store = Store::open_data_dir(&dir)
         .with_context(|| format!("opening the database in {}", dir.root().display()))?;
     let mut spool = HookSpoolAdapter::new(dir.spool_dir());
@@ -666,7 +686,7 @@ fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
     }
     import_all(&mut store, &mut adapter, &mut spool)?;
 
-    let server = blackbox_server::start(&dir.db_path(), port)
+    let server = glassbox_server::start(&dir.db_path(), port)
         .with_context(|| format!("starting the local server on 127.0.0.1:{port}"))?;
     let url = server.login_url();
     println!(
@@ -738,14 +758,14 @@ mod tests {
 
     #[test]
     fn no_args_means_up() -> Result<(), clap::Error> {
-        let cli = Cli::try_parse_from(["blackbox"])?;
+        let cli = Cli::try_parse_from(["glassbox"])?;
         assert!(cli.command.is_none());
         Ok(())
     }
 
     #[test]
     fn parses_structured_search() -> Result<(), clap::Error> {
-        let cli = Cli::try_parse_from(["blackbox", "search", "tool:Bash path:.env"])?;
+        let cli = Cli::try_parse_from(["glassbox", "search", "tool:Bash path:.env"])?;
         assert!(
             matches!(cli.command, Some(Command::Search { query, limit: 50 }) if query == "tool:Bash path:.env")
         );

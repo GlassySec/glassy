@@ -2,7 +2,7 @@
 
 All development (builds, installs, tests and agent work) happens inside an
 isolated dev container. The container is **for development only**. The
-`blackbox` binary never depends on it, and CI builds and installs natively on
+`glassbox` binary never depends on it, and CI builds and installs natively on
 Linux, macOS and Windows without Docker.
 
 ## What's in the container
@@ -29,10 +29,10 @@ The container works the same way with local Docker on Linux, macOS and Windows (
 1. **Prerequisites**
    - Docker (Docker Desktop, or Docker Engine on Linux). On Windows, enable WSL integration for your distro.
    - VS Code with the *Dev Containers* extension.
-2. **Clone the repo.** On Windows, clone it inside WSL (for example `~/projects/blackbox`), not under `/mnt/c`, for good file-system performance.
+2. **Clone the repo.** On Windows, clone it inside WSL (for example `~/projects/glassbox`), not under `/mnt/c`, for good file-system performance.
 3. **Open it in the container**
    ```bash
-   code ~/projects/blackbox
+   code ~/projects/glassbox
    ```
    Then run **Dev Containers: Reopen in Container**. The first build takes a few minutes. When it finishes, `post-create.sh` prints each tool's version, the firewall state, and `ready`.
 4. **First steps inside the container**
@@ -47,9 +47,9 @@ The container works the same way with local Docker on Linux, macOS and Windows (
 Create a codespace from the repo ("Code → Codespaces"). Codespaces builds the same `compose.yaml`. `host-init.sh` runs on the codespace VM and detects Codespaces, so:
 
 - **The firewall is off by default.** See [Firewall in Codespaces](#firewall-in-codespaces).
-- There are no host transcripts. `/host-claude/projects` is an empty placeholder. To try the importer on real data in a codespace, run Claude Code there and use `BLACKBOX_CLAUDE_DIR=$HOME/.claude`.
+- There are no host transcripts. `/host-claude/projects` is an empty placeholder. To try the importer on real data in a codespace, run Claude Code there and use `GLASSBOX_CLAUDE_DIR=$HOME/.claude`.
 
-`BLACKBOX_IN_CONTAINER=1` is set in the container in both cases. The rules in `CLAUDE.md` use it so that agents only run toolchain commands here. Product code never reads it.
+`GLASSBOX_IN_CONTAINER=1` is set in the container in both cases. The rules in `CLAUDE.md` use it so that agents only run toolchain commands here. Product code never reads it.
 
 ## Local settings (`.devcontainer/local.env`)
 
@@ -57,8 +57,8 @@ Personal dev-container settings go in **`.devcontainer/local.env`**. That file i
 
 | Setting | Default | Meaning |
 |---|---|---|
-| `BLACKBOX_HOST_CLAUDE_PROJECTS` | unset (empty placeholder) | Host folder with Claude Code transcripts to mount read-only. See [Host transcripts](#host-transcripts-optional-read-only). |
-| `BLACKBOX_FIREWALL` | `on`, or `off` in Codespaces | `on` or `off`. See [Network firewall](#network-firewall). |
+| `GLASSBOX_HOST_CLAUDE_PROJECTS` | unset (empty placeholder) | Host folder with Claude Code transcripts to mount read-only. See [Host transcripts](#host-transcripts-optional-read-only). |
+| `GLASSBOX_FIREWALL` | `on`, or `off` in Codespaces | `on` or `off`. See [Network firewall](#network-firewall). |
 
 Changes take effect on the next **Dev Containers: Rebuild Container** (or a container restart).
 
@@ -76,7 +76,7 @@ How the firewall works:
   - established connections
   - TCP 443 and 80 to the IPs of the domains in `.devcontainer/allowlist.txt`, plus GitHub's published CIDRs.
 - Blocked: everything else, including SSH to any host, the host's LAN, and other ports to allowlisted hosts.
-- It is controlled by `BLACKBOX_FIREWALL` (`on` by default; `off` by default in Codespaces). See [Local settings](#local-settings-devcontainerlocalenv).
+- It is controlled by `GLASSBOX_FIREWALL` (`on` by default; `off` by default in Codespaces). See [Local settings](#local-settings-devcontainerlocalenv).
 - The script checks itself at startup: `example.com` must be blocked, and the GitHub, crates.io, npm and Anthropic endpoints must be reachable. **If the firewall can't be applied, the container stops** (it fails closed).
 - A background loop re-resolves the allowlist every 10 minutes and only adds IPs. CDN-hosted registries rotate their addresses.
 
@@ -103,8 +103,8 @@ In Codespaces the firewall is **off by default**. The VS Code server inside a co
 
 A codespace is already an isolated, disposable VM with no access to your machine. Still, without the firewall an agent in it can reach any host. Keep secrets out of the codespace, and treat agent output with care.
 
-- **To try the firewall in a codespace anyway:** add a [Codespaces secret or variable](https://docs.github.com/en/codespaces/managing-your-codespaces/managing-your-account-specific-secrets-for-github-codespaces) `BLACKBOX_FIREWALL=on` for this repo, then rebuild. This hasn't been tested in Codespaces. If the codespace fails to start, remove the setting and rebuild.
-- **To turn the firewall off locally** (not recommended), set `BLACKBOX_FIREWALL=off` in `.devcontainer/local.env` and rebuild.
+- **To try the firewall in a codespace anyway:** add a [Codespaces secret or variable](https://docs.github.com/en/codespaces/managing-your-codespaces/managing-your-account-specific-secrets-for-github-codespaces) `GLASSBOX_FIREWALL=on` for this repo, then rebuild. This hasn't been tested in Codespaces. If the codespace fails to start, remove the setting and rebuild.
+- **To turn the firewall off locally** (not recommended), set `GLASSBOX_FIREWALL=off` in `.devcontainer/local.env` and rebuild.
 
 ## Volumes
 
@@ -128,7 +128,7 @@ docker volume ls --filter name=blackbox-dev
 
 Reset a single cache (stop the container first), for example:
 ```bash
-docker volume rm blackbox-dev_cargo-target
+docker volume rm glassbox-dev_cargo-target
 ```
 
 Reset everything: close VS Code's container window, then
@@ -146,18 +146,18 @@ Code out.
 
 ```bash
 # .devcontainer/local.env  (git-ignored)
-BLACKBOX_HOST_CLAUDE_PROJECTS=/path/to/.claude/projects
+GLASSBOX_HOST_CLAUDE_PROJECTS=/path/to/.claude/projects
 ```
 
-Then rebuild the container. Alternatively, export `BLACKBOX_HOST_CLAUDE_PROJECTS` in the host shell you launch VS Code from.
+Then rebuild the container. Alternatively, export `GLASSBOX_HOST_CLAUDE_PROJECTS` in the host shell you launch VS Code from.
 
-- The folder is mounted **read-only** at `/host-claude/projects`. `BLACKBOX_CLAUDE_DIR=/host-claude` points the importer there.
+- The folder is mounted **read-only** at `/host-claude/projects`. `GLASSBOX_CLAUDE_DIR=/host-claude` points the importer there.
 - If the configured folder doesn't exist, `host-init.sh` warns and mounts the empty placeholder. The build never fails. The resolved path is written only to the git-ignored `.devcontainer/.env`.
 - Only the `projects` folder is mounted, never the rest of `~/.claude`, which holds credentials.
 - **Never commit anything from `/host-claude`.** Fixtures are synthetic (see `CLAUDE.md`).
 
 To test against the container's own Claude Code sessions instead, run with
-`BLACKBOX_CLAUDE_DIR=$HOME/.claude`.
+`GLASSBOX_CLAUDE_DIR=$HOME/.claude`.
 
 ## What is deliberately *not* in the container
 
@@ -170,7 +170,7 @@ To test against the container's own Claude Code sessions instead, run with
 Use this **only when explicitly requested**, for example to check Windows-specific behavior such as data-dir ACLs or paths. Run it from a normal PowerShell on Windows that has Rust (stable MSVC), the VS Build Tools C++ workload, Node 24 and pnpm installed:
 
 ```powershell
-cd C:\path\to\blackbox
+cd C:\path\to\glassbox
 cargo test --workspace
 cd web; pnpm install --frozen-lockfile; pnpm lint; pnpm typecheck; pnpm test
 ```

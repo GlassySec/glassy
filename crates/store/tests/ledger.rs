@@ -4,10 +4,10 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use blackbox_core::ledger::ChainBreak;
-use blackbox_ingest::ClaudeCodeAdapter;
-use blackbox_store::ledger::Problem;
-use blackbox_store::{DataDir, Error, IngestWriter, Store};
+use glassbox_core::ledger::ChainBreak;
+use glassbox_ingest::ClaudeCodeAdapter;
+use glassbox_store::ledger::Problem;
+use glassbox_store::{DataDir, Error, IngestWriter, Store};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 

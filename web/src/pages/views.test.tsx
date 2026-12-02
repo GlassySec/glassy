@@ -195,7 +195,7 @@ describe("Export", () => {
       <ExportView
         data={{
           version: 1,
-          generator: "blackbox test",
+          generator: "glassbox test",
           exported_at: 1_768_471_200_000,
           redacted: true,
           session: session(),

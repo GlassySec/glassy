@@ -1,4 +1,4 @@
-# blackbox built-in risk rules. Highlight, never block.
+# glassbox built-in risk rules. Highlight, never block.
 #
 # Users can add rules or override these (same `id`) in `rules.toml` in the
 # data directory, and switch rules off with `disable = ["rule-id", ...]`.

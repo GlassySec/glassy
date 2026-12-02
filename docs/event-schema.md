@@ -73,7 +73,7 @@ mirrors the draft's `tool_call` / `tool_response`.
 ### Exit codes are best-effort
 
 Claude Code transcripts have **no exit-code field**. A failed shell command's
-`tool_result` text starts with `Exit code N`, and blackbox parses that
+`tool_result` text starts with `Exit code N`, and glassbox parses that
 (`parsed_from_text`). A shell result without an error is recorded as `0` with
 origin `inferred_success`. The UI labels both as best-effort. Sources that
 report a structured exit code use `reported`.
@@ -117,8 +117,8 @@ Deduplication merges into the mutable `events` table. The **ledger** is a separa
   - at the first commit into an empty ledger;
   - every 1000 records;
   - after 10 minutes with new records;
-  - at the end of every `blackbox import`.
-- **`blackbox verify`** walks the chain in order and stops at the first problem, reporting its record number:
+  - at the end of every `glassbox import`.
+- **`glassbox verify`** walks the chain in order and stops at the first problem, reporting its record number:
   - **records:** sequence gaps (deletions, reordering), broken links, non-canonical text, a `seq` field that disagrees with its position, hash mismatches (edits);
   - **blobs:** every referenced blob must exist and still hash to its address (swapped content);
   - **checkpoints:** every signature must be valid, the chain id must match, each signed head must match the ledger, and no checkpoint may cover records that no longer exist (truncation);

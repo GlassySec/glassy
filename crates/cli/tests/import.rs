@@ -1,4 +1,4 @@
-//! Runs the real `blackbox` binary against the synthetic fixtures.
+//! Runs the real `glassbox` binary against the synthetic fixtures.
 
 use std::path::Path;
 use std::process::Command;
@@ -9,11 +9,11 @@ fn fixtures() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../ingest/tests/fixtures/projects")
 }
 
-fn blackbox(data: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_blackbox"));
-    c.env("BLACKBOX_DATA_DIR", data)
-        .env("BLACKBOX_LOG", "error")
-        .env_remove("BLACKBOX_CLAUDE_DIR");
+fn glassbox(data: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_glassbox"));
+    c.env("GLASSBOX_DATA_DIR", data)
+        .env("GLASSBOX_LOG", "error")
+        .env_remove("GLASSBOX_CLAUDE_DIR");
     c
 }
 
@@ -22,7 +22,7 @@ fn import_path_reports_and_is_idempotent() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
 
-    let out = blackbox(&data)
+    let out = glassbox(&data)
         .arg("import")
         .arg("--path")
         .arg(fixtures())
@@ -42,9 +42,9 @@ fn import_path_reports_and_is_idempotent() -> R {
         stdout.contains("Skipped 1 malformed lines, 1 records of unknown type"),
         "{stdout}"
     );
-    assert!(data.join("blackbox.db").exists());
+    assert!(data.join("glassbox.db").exists());
 
-    let again = blackbox(&data)
+    let again = glassbox(&data)
         .arg("import")
         .arg("--path")
         .arg(fixtures())
@@ -58,7 +58,7 @@ fn import_path_reports_and_is_idempotent() -> R {
 #[test]
 fn import_of_missing_dir_explains_and_succeeds() -> R {
     let tmp = tempfile::tempdir()?;
-    let out = blackbox(&tmp.path().join("data"))
+    let out = glassbox(&tmp.path().join("data"))
         .arg("import")
         .arg("--path")
         .arg(tmp.path().join("nope"))
@@ -74,17 +74,17 @@ fn import_of_missing_dir_explains_and_succeeds() -> R {
 fn verify_passes_then_reports_tampering_at_the_record() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
-    let empty = blackbox(&data).arg("verify").output()?;
+    let empty = glassbox(&data).arg("verify").output()?;
     assert!(String::from_utf8(empty.stdout)?.contains("Nothing recorded yet"));
 
-    let import = blackbox(&data)
+    let import = glassbox(&data)
         .arg("import")
         .arg("--path")
         .arg(fixtures())
         .output()?;
     assert!(import.status.success());
 
-    let ok = blackbox(&data).arg("verify").output()?;
+    let ok = glassbox(&data).arg("verify").output()?;
     let out = String::from_utf8(ok.stdout)?;
     assert!(ok.status.success(), "{out}");
     assert!(out.contains("Checked 38 ledger records"), "{out}");
@@ -96,20 +96,20 @@ fn verify_passes_then_reports_tampering_at_the_record() -> R {
 
     // Someone with file access edits a record behind the triggers' back.
     {
-        let store = blackbox_store::Store::open_data_dir(&blackbox_store::DataDir::at(&data))?;
+        let store = glassbox_store::Store::open_data_dir(&glassbox_store::DataDir::at(&data))?;
         store.conn().execute_batch(
             "DROP TRIGGER ledger_no_update;
              UPDATE ledger SET record = replace(record, '\"line\":', '\"line\": ') WHERE seq = 5;",
         )?;
     }
-    let bad = blackbox(&data).arg("verify").output()?;
+    let bad = glassbox(&data).arg("verify").output()?;
     let out = String::from_utf8(bad.stdout)?;
     assert_eq!(bad.status.code(), Some(1), "{out}");
     assert!(out.contains("FAILED at record 5"), "{out}");
 
     // A replaced signing key is reported too.
     std::fs::write(data.join("checkpoint-signing.key"), "22".repeat(32))?;
-    let key = blackbox(&data).arg("verify").output()?;
+    let key = glassbox(&data).arg("verify").output()?;
     assert_eq!(key.status.code(), Some(1));
     assert!(String::from_utf8(key.stdout)?.contains("signing key was replaced"));
     Ok(())
@@ -120,7 +120,7 @@ fn search_prints_highlighted_hits_and_exit_codes() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
     assert!(
-        blackbox(&data)
+        glassbox(&data)
             .arg("import")
             .arg("--path")
             .arg(fixtures())
@@ -129,7 +129,7 @@ fn search_prints_highlighted_hits_and_exit_codes() -> R {
             .success()
     );
 
-    let hit = blackbox(&data)
+    let hit = glassbox(&data)
         .args(["search", "\"cannot find\""])
         .output()?;
     let out = String::from_utf8(hit.stdout)?;
@@ -138,9 +138,9 @@ fn search_prints_highlighted_hits_and_exit_codes() -> R {
     assert!(out.contains("session sess-normal"), "{out}");
     assert!(out.contains("1 result."), "{out}");
 
-    let none = blackbox(&data).args(["search", "zzzzzz"]).output()?;
+    let none = glassbox(&data).args(["search", "zzzzzz"]).output()?;
     assert_eq!(none.status.code(), Some(1));
-    let bad = blackbox(&data).args(["search", "ab"]).output()?;
+    let bad = glassbox(&data).args(["search", "ab"]).output()?;
     assert_eq!(bad.status.code(), Some(2));
     assert!(String::from_utf8(bad.stderr)?.contains("at least 3 characters"));
     Ok(())
@@ -158,7 +158,7 @@ fn search_output_never_carries_terminal_escapes() -> R {
     )?;
     let data = tmp.path().join("data");
     assert!(
-        blackbox(&data)
+        glassbox(&data)
             .arg("import")
             .arg("--path")
             .arg(&root)
@@ -166,7 +166,7 @@ fn search_output_never_carries_terminal_escapes() -> R {
             .status
             .success()
     );
-    let out = blackbox(&data).args(["search", "EVILMARK"]).output()?;
+    let out = glassbox(&data).args(["search", "EVILMARK"]).output()?;
     assert!(out.status.success());
     assert!(
         !out.stdout.contains(&0x1b),
@@ -182,7 +182,7 @@ fn export_formats_redaction_and_errors() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
     assert!(
-        blackbox(&data)
+        glassbox(&data)
             .arg("import")
             .arg("--path")
             .arg(fixtures())
@@ -191,7 +191,7 @@ fn export_formats_redaction_and_errors() -> R {
             .success()
     );
 
-    let md = blackbox(&data)
+    let md = glassbox(&data)
         .args(["export", "sess-normal", "--format", "md"])
         .output()?;
     assert!(md.status.success());
@@ -200,12 +200,12 @@ fn export_formats_redaction_and_errors() -> R {
     assert!(text.contains("Exit code 101 (best-effort)"), "{text}");
 
     // Raw records only for JSON, and only into an owner-only file.
-    let refused = blackbox(&data)
+    let refused = glassbox(&data)
         .args(["export", "sess-normal", "--format", "html", "--no-redact"])
         .output()?;
     assert_eq!(refused.status.code(), Some(2));
     let out = tmp.path().join("raw.json");
-    let raw = blackbox(&data)
+    let raw = glassbox(&data)
         .args([
             "export",
             "sess-normal",
@@ -235,20 +235,20 @@ fn export_formats_redaction_and_errors() -> R {
         assert_eq!(std::fs::metadata(&out)?.permissions().mode() & 0o777, 0o600);
     }
 
-    let missing = blackbox(&data)
+    let missing = glassbox(&data)
         .args(["export", "nope", "--format", "json"])
         .output()?;
     assert_eq!(missing.status.code(), Some(1));
     assert!(String::from_utf8(missing.stderr)?.contains("no session \"nope\""));
 
-    // HTML goes to blackbox-<id>.html in the current directory (if this
+    // HTML goes to glassbox-<id>.html in the current directory (if this
     // build includes the export bundle).
-    let html = blackbox(&data)
+    let html = glassbox(&data)
         .current_dir(tmp.path())
         .args(["export", "sess-normal"])
         .output()?;
     if html.status.success() {
-        let file = std::fs::read_to_string(tmp.path().join("blackbox-sess-normal.html"))?;
+        let file = std::fs::read_to_string(tmp.path().join("glassbox-sess-normal.html"))?;
         assert!(file.contains("default-src 'none'"));
     } else {
         assert!(String::from_utf8(html.stderr)?.contains("pnpm -C web build"));
@@ -256,13 +256,13 @@ fn export_formats_redaction_and_errors() -> R {
     Ok(())
 }
 
-/// Run `blackbox hook` with `payload` on stdin.
+/// Run `glassbox hook` with `payload` on stdin.
 fn run_hook(
     data: &Path,
     payload: &[u8],
 ) -> Result<std::process::Output, Box<dyn std::error::Error>> {
     use std::io::Write as _;
-    let mut child = blackbox(data)
+    let mut child = glassbox(data)
         .arg("hook")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -299,7 +299,7 @@ fn hook_spools_silently_and_always_exits_zero() -> R {
 
     // A stdin that never closes: the hook still exits 0 within its deadline.
     let started = std::time::Instant::now();
-    let mut child = blackbox(&data)
+    let mut child = glassbox(&data)
         .arg("hook")
         .stdin(std::process::Stdio::piped())
         .spawn()?;
@@ -313,13 +313,13 @@ fn hook_spools_silently_and_always_exits_zero() -> R {
     );
 
     // The spooled prompt is imported.
-    let import = blackbox(&data)
+    let import = glassbox(&data)
         .arg("import")
         .arg("--path")
         .arg(tmp.path().join("none"))
         .output()?;
     assert!(import.status.success());
-    let hit = blackbox(&data)
+    let hit = glassbox(&data)
         .args(["search", "\"hello hook\""])
         .output()?;
     assert!(String::from_utf8(hit.stdout)?.contains("session s-1"));
@@ -337,7 +337,7 @@ fn setup_and_doctor_round_trip() -> R {
         "{\"theme\": \"dark\", \"env\": {\"OTEL_LOGS_EXPORTER\": \"otlp\"}}",
     )?;
 
-    let dry = blackbox(&data)
+    let dry = glassbox(&data)
         .args(["setup", "claude-code", "--dry-run", "--settings"])
         .arg(&settings)
         .output()?;
@@ -348,7 +348,7 @@ fn setup_and_doctor_round_trip() -> R {
         "dry run writes nothing"
     );
 
-    let install = blackbox(&data)
+    let install = glassbox(&data)
         .args(["setup", "claude-code", "--settings"])
         .arg(&settings)
         .output()?;
@@ -369,18 +369,18 @@ fn setup_and_doctor_round_trip() -> R {
     let backups = std::fs::read_dir(tmp.path().join("claude"))?
         .filter(|e| {
             e.as_ref()
-                .is_ok_and(|e| e.file_name().to_string_lossy().contains("blackbox-backup"))
+                .is_ok_and(|e| e.file_name().to_string_lossy().contains("glassbox-backup"))
         })
         .count();
     assert_eq!(backups, 1);
 
-    let again = blackbox(&data)
+    let again = glassbox(&data)
         .args(["setup", "claude-code", "--settings"])
         .arg(&settings)
         .output()?;
     assert!(String::from_utf8(again.stdout)?.contains("already installed"));
 
-    let doctor = blackbox(&data)
+    let doctor = glassbox(&data)
         .args(["doctor", "--settings"])
         .arg(&settings)
         .output()?;
@@ -393,7 +393,7 @@ fn setup_and_doctor_round_trip() -> R {
 
     // Broken JSON is never overwritten.
     std::fs::write(&settings, "{ broken")?;
-    let refused = blackbox(&data)
+    let refused = glassbox(&data)
         .args(["setup", "claude-code", "--settings"])
         .arg(&settings)
         .output()?;
@@ -401,11 +401,11 @@ fn setup_and_doctor_round_trip() -> R {
     assert_eq!(std::fs::read_to_string(&settings)?, "{ broken");
 
     std::fs::write(&settings, "{}")?;
-    let _ = blackbox(&data)
+    let _ = glassbox(&data)
         .args(["setup", "claude-code", "--settings"])
         .arg(&settings)
         .output()?;
-    let removed = blackbox(&data)
+    let removed = glassbox(&data)
         .args(["setup", "claude-code", "--remove", "--settings"])
         .arg(&settings)
         .output()?;
