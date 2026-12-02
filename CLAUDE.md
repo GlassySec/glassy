@@ -22,6 +22,7 @@ blackbox is a local-first flight recorder and session replay for AI coding agent
    - Test fixtures are always synthetic.
 4. **Never push to a remote or publish packages** (crates.io, npm, releases, tags). The user does that.
 5. **`BLACKBOX_IN_CONTAINER` is a dev-only gate.** Product code (`crates/`, `web/src/`) must never read it, and CI enforces this. Product behavior must be identical inside and outside the container.
+6. **Public-repo safety on every commit and push.** This repository is public. Before **every** commit and **every** push, read `docs/PUBLIC_REPO_SAFETY.md` and follow its checklists: zero secrets and zero personal or real-data-derived information, including in commit messages. Commit with the repo's noreply identity and `TZ=UTC`. `scripts/check-public-safety.sh` (run by the local pre-commit and pre-push hooks) must report `clean`. Never bypass the hooks.
 
 ## Workflow
 
@@ -30,7 +31,7 @@ blackbox is a local-first flight recorder and session replay for AI coding agent
   2. `cargo clippy --workspace --all-targets -- -D warnings`
   3. `cargo test --workspace`
   4. `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`
-  5. a local git commit with a clear message
+  5. read `docs/PUBLIC_REPO_SAFETY.md`, then a local git commit with a clear message (`TZ=UTC`; the pre-commit hook must report clean)
 - When something isn't specified, choose the simpler and safer option and note it in `DECISIONS.md`.
 - The web package manager is **pnpm**, never npm. Dependency build scripts are blocked by default (`web/pnpm-workspace.yaml`).
 
