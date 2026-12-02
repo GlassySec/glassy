@@ -5,202 +5,202 @@ expression: snapshot_of(&sink)
 {
   "events": [
     {
-      "id": "6543ba1e6da2b89915644c1a7574f631",
       "key": "[\"prompt\",\"sess-normal\",\"p-001\"]",
+      "id": "6543ba1e6da2b89915644c1a7574f631",
       "kind": "user_prompt",
-      "prompt_id": "p-001",
+      "ts": 1768471200000,
       "raw": "-tmp-demo/sess-normal.jsonl:3",
-      "text": "The build is failing, can you fix it?",
-      "ts": 1768471200000
+      "prompt_id": "p-001",
+      "text": "The build is failing, can you fix it?"
     },
     {
-      "id": "62f90236b10548c908f4e309bcfee46f",
       "key": "[\"record\",\"sess-normal\",\"a-001\",0]",
+      "id": "62f90236b10548c908f4e309bcfee46f",
       "kind": "thinking",
-      "model": "claude-sonnet-4-5",
+      "ts": 1768471202000,
       "raw": "-tmp-demo/sess-normal.jsonl:4",
-      "text": "Let me run the build first.",
-      "ts": 1768471202000
+      "model": "claude-sonnet-4-5",
+      "text": "Let me run the build first."
     },
     {
-      "id": "944ed9937a3f0868913a64fa546378a5",
-      "input": {
-        "command": "cargo build",
-        "description": "Build the project"
-      },
       "key": "[\"tool\",\"sess-normal\",\"toolu_bash1\",\"call\"]",
+      "id": "944ed9937a3f0868913a64fa546378a5",
       "kind": "shell_command",
-      "model": "claude-sonnet-4-5",
+      "ts": 1768471203000,
       "raw": "-tmp-demo/sess-normal.jsonl:5",
       "tool": "Bash",
       "tool_use_id": "toolu_bash1",
-      "ts": 1768471203000
+      "model": "claude-sonnet-4-5",
+      "input": {
+        "command": "cargo build",
+        "description": "Build the project"
+      }
     },
     {
-      "exit_code": 101,
-      "exit_code_origin": "parsed_from_text",
-      "id": "11f8f3f61c810e2607908750068d6067",
-      "is_error": true,
       "key": "[\"tool\",\"sess-normal\",\"toolu_bash1\",\"result\"]",
+      "id": "11f8f3f61c810e2607908750068d6067",
       "kind": "tool_result",
+      "ts": 1768471205000,
+      "raw": "-tmp-demo/sess-normal.jsonl:6",
+      "parent": "944ed9937a3f0868913a64fa546378a5",
+      "tool_use_id": "toolu_bash1",
       "output": {
-        "has_blob": false,
         "preview": "Exit code 101\nerror[E0425]: cannot find value `x` in this scope",
         "preview_bytes": 63,
         "total_bytes": 63,
-        "truncated": false
+        "truncated": false,
+        "has_blob": false
       },
-      "parent": "944ed9937a3f0868913a64fa546378a5",
-      "raw": "-tmp-demo/sess-normal.jsonl:6",
-      "tool_use_id": "toolu_bash1",
-      "ts": 1768471205000
+      "exit_code": 101,
+      "exit_code_origin": "parsed_from_text",
+      "is_error": true
     },
     {
-      "id": "143b9f5587a09c831a2482a4356e0842",
       "key": "[\"record\",\"sess-normal\",\"a-003\",0]",
+      "id": "143b9f5587a09c831a2482a4356e0842",
       "kind": "assistant_message",
-      "model": "claude-sonnet-4-5",
+      "ts": 1768471207000,
       "raw": "-tmp-demo/sess-normal.jsonl:7",
-      "text": "The build fails because `x` is undefined. Checking the docs.",
-      "ts": 1768471207000
+      "model": "claude-sonnet-4-5",
+      "text": "The build fails because `x` is undefined. Checking the docs."
     },
     {
-      "id": "99f8bde9c6dc338be73013decd8a3666",
-      "input": {
-        "prompt": "Summarize",
-        "url": "https://example.com/docs"
-      },
       "key": "[\"tool\",\"sess-normal\",\"toolu_web1\",\"call\"]",
+      "id": "99f8bde9c6dc338be73013decd8a3666",
       "kind": "web_fetch",
-      "model": "claude-sonnet-4-5",
+      "ts": 1768471208000,
       "raw": "-tmp-demo/sess-normal.jsonl:8",
       "tool": "WebFetch",
       "tool_use_id": "toolu_web1",
-      "ts": 1768471208000
+      "model": "claude-sonnet-4-5",
+      "input": {
+        "url": "https://example.com/docs",
+        "prompt": "Summarize"
+      }
     },
     {
-      "duration_ms": 321,
-      "id": "3836bb8b88ce71e3bc22720d62684a39",
       "key": "[\"tool\",\"sess-normal\",\"toolu_web1\",\"result\"]",
+      "id": "3836bb8b88ce71e3bc22720d62684a39",
       "kind": "tool_result",
+      "ts": 1768471209500,
+      "raw": "-tmp-demo/sess-normal.jsonl:9",
+      "parent": "99f8bde9c6dc338be73013decd8a3666",
+      "tool_use_id": "toolu_web1",
       "output": {
-        "has_blob": false,
         "preview": "Docs summary: declare variables before use.",
         "preview_bytes": 43,
         "total_bytes": 43,
-        "truncated": false
+        "truncated": false,
+        "has_blob": false
       },
-      "parent": "99f8bde9c6dc338be73013decd8a3666",
-      "raw": "-tmp-demo/sess-normal.jsonl:9",
-      "tool_use_id": "toolu_web1",
-      "ts": 1768471209500
+      "duration_ms": 321
     },
     {
-      "id": "2c38ce4e0dd05e23b4adbe06e137fec7",
-      "input": {
-        "title": "Build broken"
-      },
       "key": "[\"tool\",\"sess-normal\",\"toolu_mcp1\",\"call\"]",
+      "id": "2c38ce4e0dd05e23b4adbe06e137fec7",
       "kind": "mcp_call",
-      "model": "claude-opus-4-1",
+      "ts": 1768471210000,
       "raw": "-tmp-demo/sess-normal.jsonl:10",
       "tool": "mcp__tracker__create_issue",
       "tool_use_id": "toolu_mcp1",
-      "ts": 1768471210000
+      "model": "claude-opus-4-1",
+      "input": {
+        "title": "Build broken"
+      }
     },
     {
-      "id": "3d585393a94b86fb9435c0b72499263e",
-      "is_error": true,
       "key": "[\"tool\",\"sess-normal\",\"toolu_mcp1\",\"result\"]",
+      "id": "3d585393a94b86fb9435c0b72499263e",
       "kind": "tool_result",
+      "ts": 1768471212000,
+      "raw": "-tmp-demo/sess-normal.jsonl:11",
+      "parent": "2c38ce4e0dd05e23b4adbe06e137fec7",
+      "tool_use_id": "toolu_mcp1",
       "output": {
-        "has_blob": false,
         "preview": "The user doesn't want to proceed with this tool use. The tool use was rejected.",
         "preview_bytes": 79,
         "total_bytes": 79,
-        "truncated": false
+        "truncated": false,
+        "has_blob": false
       },
-      "parent": "2c38ce4e0dd05e23b4adbe06e137fec7",
-      "raw": "-tmp-demo/sess-normal.jsonl:11",
-      "tool_use_id": "toolu_mcp1",
-      "ts": 1768471212000
+      "is_error": true
     },
     {
-      "id": "233c8a2fe097e65505e2ed7a02fddb84",
-      "input": {
-        "command": "cargo build"
-      },
       "key": "[\"tool\",\"sess-normal\",\"toolu_bash2\",\"call\"]",
+      "id": "233c8a2fe097e65505e2ed7a02fddb84",
       "kind": "shell_command",
-      "model": "claude-sonnet-4-5",
+      "ts": 1768471215000,
       "raw": "-tmp-demo/sess-normal.jsonl:12",
       "tool": "Bash",
       "tool_use_id": "toolu_bash2",
-      "ts": 1768471215000
+      "model": "claude-sonnet-4-5",
+      "input": {
+        "command": "cargo build"
+      }
     },
     {
-      "exit_code": 0,
-      "exit_code_origin": "inferred_success",
-      "id": "c3616bc3428949e46aeb178131dfd021",
       "key": "[\"tool\",\"sess-normal\",\"toolu_bash2\",\"result\"]",
+      "id": "c3616bc3428949e46aeb178131dfd021",
       "kind": "tool_result",
+      "ts": 1768471220000,
+      "raw": "-tmp-demo/sess-normal.jsonl:13",
+      "parent": "233c8a2fe097e65505e2ed7a02fddb84",
+      "tool_use_id": "toolu_bash2",
       "output": {
-        "has_blob": false,
         "preview": "Finished dev profile in 1.2s",
         "preview_bytes": 28,
         "total_bytes": 28,
-        "truncated": false
+        "truncated": false,
+        "has_blob": false
       },
-      "parent": "233c8a2fe097e65505e2ed7a02fddb84",
-      "raw": "-tmp-demo/sess-normal.jsonl:13",
-      "tool_use_id": "toolu_bash2",
-      "ts": 1768471220000
+      "exit_code": 0,
+      "exit_code_origin": "inferred_success"
     },
     {
-      "id": "b74efc19358536dd1b1ccb98add1bc4d",
       "key": "[\"record\",\"sess-normal\",\"a-007\",0]",
+      "id": "b74efc19358536dd1b1ccb98add1bc4d",
       "kind": "assistant_message",
-      "model": "claude-sonnet-4-5",
+      "ts": 1768471222000,
       "raw": "-tmp-demo/sess-normal.jsonl:14",
-      "text": "Fixed: the build passes now.",
-      "ts": 1768471222000
+      "model": "claude-sonnet-4-5",
+      "text": "Fixed: the build passes now."
     },
     {
-      "id": "48bb26024e0b4648eaf5233fece6012c",
       "key": "[\"record\",\"sess-normal\",\"u-006\",0]",
+      "id": "48bb26024e0b4648eaf5233fece6012c",
       "kind": "system",
+      "ts": 1768471260000,
       "raw": "-tmp-demo/sess-normal.jsonl:16",
-      "text": "<local-command-caveat>Caveat: injected by the client.</local-command-caveat>",
-      "ts": 1768471260000
+      "text": "<local-command-caveat>Caveat: injected by the client.</local-command-caveat>"
     },
     {
-      "id": "1d3d72373d418d15662e339f03adbf55",
       "key": "[\"record\",\"sess-normal\",\"s-002\",0]",
+      "id": "1d3d72373d418d15662e339f03adbf55",
       "kind": "system",
+      "ts": 1768471500000,
       "raw": "-tmp-demo/sess-normal.jsonl:17",
-      "text": "While you were away: the build was fixed.",
-      "ts": 1768471500000
+      "text": "While you were away: the build was fixed."
     },
     {
-      "id": "76ff54a46b7f704220356a3df96dea36",
-      "is_error": true,
       "key": "[\"record\",\"sess-normal\",\"a-err\",0]",
+      "id": "76ff54a46b7f704220356a3df96dea36",
       "kind": "error",
+      "ts": 1768471560000,
       "raw": "-tmp-demo/sess-normal.jsonl:19",
       "text": "API Error: 529 overloaded",
-      "ts": 1768471560000
+      "is_error": true
     }
   ],
   "session_metadata": [
     {
-      "cost_usd": null,
       "id": "sess-normal",
-      "title": "Fix the failing build"
+      "title": "Fix the failing build",
+      "cost_usd": null
     },
     {
-      "cost_usd": 0.0123,
       "id": "sess-normal",
-      "title": null
+      "title": null,
+      "cost_usd": 0.0123
     }
   ],
   "usage_per_line": [

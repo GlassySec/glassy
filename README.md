@@ -4,13 +4,14 @@
 
 blackbox imports everything your coding agent did (prompts, assistant messages, tool calls, shell commands, file edits, subagents) into a local database. You can then browse, replay and verify it in a fast web UI on your own machine. Nothing leaves your computer.
 
-> **Status: early development (pre-v0.1).** Sessions import, live recording, the sessions list and replay UI, full-text search, risk highlighting and the risk feed, the files view, live updates, export (HTML, Markdown, JSON), secret redaction and the tamper-evident ledger all work today. The Claude Code hook, `setup` and `doctor` come next (see [Roadmap](#roadmap)). There is no packaged release yet; [run it from source](#quickstart-from-source).
+> **Status: early development (pre-v0.1).** Sessions import, live recording, the sessions list and replay UI, full-text search, risk highlighting and the risk feed, the files view, live updates, export (HTML, Markdown, JSON), the optional Claude Code hook, `setup`, `doctor`, secret redaction and the tamper-evident ledger all work today. A demo mode and packaged installers come next (see [Roadmap](#roadmap)). There is no packaged release yet; [run it from source](#quickstart-from-source).
 
 <!-- GIF placeholder: replay of a session in the UI -->
 
 ## What it does
 
-- **Imports Claude Code sessions,** past ones and new ones live as they happen, from `~/.claude/projects` on macOS, Linux and Windows.
+- **Imports Claude Code sessions,** past ones and new ones live as they happen, from `~/.claude/projects` on macOS, Linux and Windows. With the optional hook (`blackbox setup claude-code`), new activity shows up in under a second.
+
 - **Replays a session** as a timeline:
   - prompts and assistant replies (safely rendered markdown);
   - tool calls joined with their results;
@@ -52,8 +53,10 @@ blackbox                             # import, start the local UI, open the brow
 | `blackbox verify` | Check the tamper-evident ledger, every stored blob it references, and the signed checkpoints. Exit code 1 means a problem was found. |
 | `blackbox search "<query>" [--limit N]` | Search all sessions from the terminal, for example `blackbox search '.env risk:high'`. Query syntax: [docs/api.md](docs/api.md#search-risks-files-and-live-updates). Exit code 0 means matches, 1 none, 2 a malformed query. |
 | `blackbox export <session> [--format html\|md\|json] [-o FILE] [--no-redact]` | Export a session. HTML (the default, written to `blackbox-<session>.html`) is a single self-contained file that opens offline. Markdown and JSON go to stdout unless `-o` is given. Exports are redacted. `--no-redact` (JSON only) adds raw records, and the file is created owner-only. The UI offers the same redacted downloads. |
+| `blackbox setup claude-code [--dry-run] [--remove] [--settings FILE]` | Install the optional Claude Code hook for faster live updates. It edits only blackbox's own entries in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`), keeps a backup, never touches OTEL settings, and re-running is safe. `--remove` uninstalls it. |
+| `blackbox doctor [--settings FILE]` | Check the data directory's privacy, the database, the last ingest per source, the transcripts directory, and the hook installation. Each problem comes with what to do about it. |
 
-`setup`, `doctor`, `purge` and `demo` are listed in `--help` but not implemented yet.
+`purge` and `demo` are listed in `--help` but not implemented yet.
 
 ### Environment variables
 
@@ -115,7 +118,7 @@ External witnesses (timestamping or transparency logs) are on the roadmap to clo
 
 | Agent | Status |
 |---|---|
-| Claude Code | Supported (transcripts). A hook for lower latency is coming. |
+| Claude Code | Supported: transcripts, plus an optional hook (`blackbox setup claude-code`) for sub-second live updates. The two sources merge into one event per action. |
 | Codex CLI | Planned (documented adapter stub) |
 | Cursor | Planned (documented adapter stub) |
 
@@ -130,7 +133,7 @@ v0.1 milestones (details in [docs/plan.md](docs/plan.md)):
 - [x] **M5** Tamper-evident ledger, signed checkpoints, `verify`
 - [x] **M6** Risk rules (secret reads, destructive commands, remote code execution, …) and secret redaction
 - [x] **M7** Search, risk feed, files view, live updates in the UI, export, browser tests
-- [ ] **M8** Claude Code hook, `setup claude-code`, `doctor`
+- [x] **M8** Claude Code hook, `setup claude-code`, `doctor`
 - [ ] **M9** `demo`, packaged releases (installers), docs, performance
 
 After v0.1: Codex and Cursor adapters, an OpenTelemetry receiver, a team server, external witnesses, alerts, SIEM export.

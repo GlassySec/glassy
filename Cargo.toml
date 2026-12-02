@@ -5,7 +5,7 @@ members = ["crates/core", "crates/ingest", "crates/store", "crates/server", "cra
 [workspace.package]
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.85"
+rust-version = "1.89"
 license = "Apache-2.0"
 repository = "https://github.com/momo774/blackbox"
 publish = false
@@ -27,7 +27,7 @@ blackbox-store = { path = "crates/store" }
 blackbox-server = { path = "crates/server" }
 
 serde = { version = "1.0.229", features = ["derive"] }             # (de)serialization of every model type
-serde_json = "1.0.154"                                             # transcripts, API, canonical JSON input
+serde_json = { version = "1.0.154", features = ["preserve_order"] }  # transcripts, API; preserve_order keeps users' settings.json key order on `setup`
 sha2 = "0.11.2"                                                    # event ids, blob addresses, hash chain
 hex = "0.4.3"                                                      # hex digests
 thiserror = "2.0.21"                                               # library error types
@@ -38,7 +38,7 @@ clap = { version = "4.6.10", features = ["derive"] }               # CLI
 tracing = "0.1.44"                                                 # warnings for skipped/unknown records
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 zstd = { version = "0.14.5", default-features = false }           # raw-record retention (zstd blobs); legacy-format decoding not needed
-notify = "8.2.1"                                                   # live transcript watching; 9.x needs Rust 1.91 > our MSRV 1.85
+notify = "8.2.1"                                                   # live transcript watching; 9.x needs Rust 1.91 > our MSRV 1.89
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }  # local HTTP API (127.0.0.1 only)
 tokio = { version = "1.54.1", features = ["rt", "net", "sync", "time"] }  # runtime for axum; current-thread, in its own OS thread
 getrandom = "0.4.3"                                                # per-launch auth token (std has no stable CSPRNG); already in the tree

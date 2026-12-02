@@ -5,197 +5,197 @@ expression: snapshot_of(&sink)
 {
   "events": [
     {
-      "id": "6e18446007fc5a14bd9d49ea881c6c53",
       "key": "[\"prompt\",\"sess-edits\",\"p-101\"]",
+      "id": "6e18446007fc5a14bd9d49ea881c6c53",
       "kind": "user_prompt",
-      "prompt_id": "p-101",
+      "ts": 1768554000000,
       "raw": "-tmp-demo/sess-edits.jsonl:1",
-      "text": "Add a y() function and make x() return 1.\n[image]",
-      "ts": 1768554000000
+      "prompt_id": "p-101",
+      "text": "Add a y() function and make x() return 1.\n[image]"
     },
     {
-      "file": {
-        "op": "read",
-        "path": "/tmp/demo/src/lib.rs"
-      },
-      "id": "e6420efdb1418ad6929e01133ee9e2bc",
-      "input": {
-        "file_path": "/tmp/demo/src/lib.rs"
-      },
       "key": "[\"tool\",\"sess-edits\",\"toolu_read1\",\"call\"]",
+      "id": "e6420efdb1418ad6929e01133ee9e2bc",
       "kind": "file_read",
-      "model": "claude-sonnet-4-5",
+      "ts": 1768554001000,
       "raw": "-tmp-demo/sess-edits.jsonl:2",
       "tool": "Read",
       "tool_use_id": "toolu_read1",
-      "ts": 1768554001000
+      "model": "claude-sonnet-4-5",
+      "input": {
+        "file_path": "/tmp/demo/src/lib.rs"
+      },
+      "file": {
+        "path": "/tmp/demo/src/lib.rs",
+        "op": "read"
+      }
     },
     {
-      "id": "f9e1bf775029ad736a78139a8e62c6ed",
       "key": "[\"tool\",\"sess-edits\",\"toolu_read1\",\"result\"]",
+      "id": "f9e1bf775029ad736a78139a8e62c6ed",
       "kind": "tool_result",
+      "ts": 1768554002000,
+      "raw": "-tmp-demo/sess-edits.jsonl:3",
+      "parent": "e6420efdb1418ad6929e01133ee9e2bc",
+      "tool_use_id": "toolu_read1",
       "output": {
-        "has_blob": false,
         "preview": "     1\tpub fn x() {}",
         "preview_bytes": 20,
         "total_bytes": 20,
-        "truncated": false
-      },
-      "parent": "e6420efdb1418ad6929e01133ee9e2bc",
-      "raw": "-tmp-demo/sess-edits.jsonl:3",
-      "tool_use_id": "toolu_read1",
-      "ts": 1768554002000
+        "truncated": false,
+        "has_blob": false
+      }
     },
     {
-      "file": {
-        "op": "write",
-        "path": "/tmp/demo/src/new.rs"
-      },
-      "id": "ffe0663eeb6fc15a39b271b93e37f6d0",
-      "input": {
-        "content": "pub fn y() {}\n",
-        "file_path": "/tmp/demo/src/new.rs"
-      },
       "key": "[\"tool\",\"sess-edits\",\"toolu_write1\",\"call\"]",
+      "id": "ffe0663eeb6fc15a39b271b93e37f6d0",
       "kind": "file_edit",
-      "model": "claude-sonnet-4-5",
+      "ts": 1768554003000,
       "raw": "-tmp-demo/sess-edits.jsonl:4",
       "tool": "Write",
       "tool_use_id": "toolu_write1",
-      "ts": 1768554003000
+      "model": "claude-sonnet-4-5",
+      "input": {
+        "file_path": "/tmp/demo/src/new.rs",
+        "content": "pub fn y() {}\n"
+      },
+      "file": {
+        "path": "/tmp/demo/src/new.rs",
+        "op": "write"
+      }
     },
     {
-      "file": {
-        "op": "create",
-        "path": "/tmp/demo/src/new.rs"
-      },
-      "id": "8de32401e498026a20fd593c1d59d6aa",
       "key": "[\"tool\",\"sess-edits\",\"toolu_write1\",\"result\"]",
+      "id": "8de32401e498026a20fd593c1d59d6aa",
       "kind": "tool_result",
+      "ts": 1768554004000,
+      "raw": "-tmp-demo/sess-edits.jsonl:5",
+      "parent": "ffe0663eeb6fc15a39b271b93e37f6d0",
+      "tool_use_id": "toolu_write1",
       "output": {
-        "has_blob": false,
         "preview": "File created successfully at: /tmp/demo/src/new.rs",
         "preview_bytes": 50,
         "total_bytes": 50,
-        "truncated": false
+        "truncated": false,
+        "has_blob": false
       },
-      "parent": "ffe0663eeb6fc15a39b271b93e37f6d0",
-      "raw": "-tmp-demo/sess-edits.jsonl:5",
-      "tool_use_id": "toolu_write1",
-      "ts": 1768554004000
+      "file": {
+        "path": "/tmp/demo/src/new.rs",
+        "op": "create"
+      }
     },
     {
-      "file": {
-        "op": "edit",
-        "path": "/tmp/demo/src/lib.rs"
-      },
-      "id": "90ea6539daad8a9d9d125463ec5291cc",
-      "input": {
-        "file_path": "/tmp/demo/src/lib.rs",
-        "new_string": "pub fn x() -> u8 { 1 }",
-        "old_string": "pub fn x() {}"
-      },
       "key": "[\"tool\",\"sess-edits\",\"toolu_edit1\",\"call\"]",
+      "id": "90ea6539daad8a9d9d125463ec5291cc",
       "kind": "file_edit",
-      "model": "claude-sonnet-4-5",
+      "ts": 1768554005000,
       "raw": "-tmp-demo/sess-edits.jsonl:6",
       "tool": "Edit",
       "tool_use_id": "toolu_edit1",
-      "ts": 1768554005000
+      "model": "claude-sonnet-4-5",
+      "input": {
+        "file_path": "/tmp/demo/src/lib.rs",
+        "old_string": "pub fn x() {}",
+        "new_string": "pub fn x() -> u8 { 1 }"
+      },
+      "file": {
+        "path": "/tmp/demo/src/lib.rs",
+        "op": "edit"
+      }
     },
     {
-      "file": {
-        "hunks": [
-          {
-            "lines": [
-              "-pub fn x() {}",
-              "+pub fn x() -> u8 { 1 }"
-            ],
-            "new_lines": 1,
-            "new_start": 1,
-            "old_lines": 1,
-            "old_start": 1
-          }
-        ],
-        "op": "edit",
-        "path": "/tmp/demo/src/lib.rs"
-      },
-      "id": "39460419d9c0ecf20ecf9b6d18168f63",
       "key": "[\"tool\",\"sess-edits\",\"toolu_edit1\",\"result\"]",
+      "id": "39460419d9c0ecf20ecf9b6d18168f63",
       "kind": "tool_result",
+      "ts": 1768554006000,
+      "raw": "-tmp-demo/sess-edits.jsonl:7",
+      "parent": "90ea6539daad8a9d9d125463ec5291cc",
+      "tool_use_id": "toolu_edit1",
       "output": {
-        "has_blob": false,
         "preview": "The file /tmp/demo/src/lib.rs has been updated.",
         "preview_bytes": 47,
         "total_bytes": 47,
-        "truncated": false
+        "truncated": false,
+        "has_blob": false
       },
-      "parent": "90ea6539daad8a9d9d125463ec5291cc",
-      "raw": "-tmp-demo/sess-edits.jsonl:7",
-      "tool_use_id": "toolu_edit1",
-      "ts": 1768554006000
+      "file": {
+        "path": "/tmp/demo/src/lib.rs",
+        "op": "edit",
+        "hunks": [
+          {
+            "old_start": 1,
+            "old_lines": 1,
+            "new_start": 1,
+            "new_lines": 1,
+            "lines": [
+              "-pub fn x() {}",
+              "+pub fn x() -> u8 { 1 }"
+            ]
+          }
+        ]
+      }
     },
     {
-      "id": "73aa696763c8b82fdc68b80b12bfa3b1",
-      "input": {
-        "command": "cat build.log"
-      },
       "key": "[\"tool\",\"sess-edits\",\"toolu_spill\",\"call\"]",
+      "id": "73aa696763c8b82fdc68b80b12bfa3b1",
       "kind": "shell_command",
-      "model": "claude-sonnet-4-5",
+      "ts": 1768554007000,
       "raw": "-tmp-demo/sess-edits.jsonl:8",
       "tool": "Bash",
       "tool_use_id": "toolu_spill",
-      "ts": 1768554007000
+      "model": "claude-sonnet-4-5",
+      "input": {
+        "command": "cat build.log"
+      }
     },
     {
-      "exit_code": 0,
-      "exit_code_origin": "inferred_success",
-      "id": "183cb571af9cee2bd734ba75a2e65da9",
       "key": "[\"tool\",\"sess-edits\",\"toolu_spill\",\"result\"]",
+      "id": "183cb571af9cee2bd734ba75a2e65da9",
       "kind": "tool_result",
+      "ts": 1768554008000,
+      "raw": "-tmp-demo/sess-edits.jsonl:9",
+      "parent": "73aa696763c8b82fdc68b80b12bfa3b1",
+      "tool_use_id": "toolu_spill",
       "output": {
-        "has_blob": true,
         "preview": "<persisted-output>\nOutput too large (14.4KB). Full output saved to: D:\\claude-da…",
         "preview_bytes": 206,
         "total_bytes": 14400,
-        "truncated": true
+        "truncated": true,
+        "has_blob": true
       },
-      "parent": "73aa696763c8b82fdc68b80b12bfa3b1",
-      "raw": "-tmp-demo/sess-edits.jsonl:9",
-      "tool_use_id": "toolu_spill",
-      "ts": 1768554008000
+      "exit_code": 0,
+      "exit_code_origin": "inferred_success"
     },
     {
-      "id": "881e1e758a44a5016f1f8d0f41f74d20",
-      "input": {
-        "command": "cargo test"
-      },
       "key": "[\"tool\",\"sess-edits\",\"toolu_long\",\"call\"]",
+      "id": "881e1e758a44a5016f1f8d0f41f74d20",
       "kind": "shell_command",
-      "model": "claude-sonnet-4-5",
+      "ts": 1768554009000,
       "raw": "-tmp-demo/sess-edits.jsonl:10",
       "tool": "Bash",
       "tool_use_id": "toolu_long",
-      "ts": 1768554009000
+      "model": "claude-sonnet-4-5",
+      "input": {
+        "command": "cargo test"
+      }
     },
     {
-      "exit_code": 0,
-      "exit_code_origin": "inferred_success",
-      "id": "e07452cfa1c40f2550821a66e7a0f650",
       "key": "[\"tool\",\"sess-edits\",\"toolu_long\",\"result\"]",
+      "id": "e07452cfa1c40f2550821a66e7a0f650",
       "kind": "tool_result",
+      "ts": 1768554020000,
+      "raw": "-tmp-demo/sess-edits.jsonl:11",
+      "parent": "881e1e758a44a5016f1f8d0f41f74d20",
+      "tool_use_id": "toolu_long",
       "output": {
-        "has_blob": true,
         "preview": "test 001 ... ok\ntest 002 ... ok\ntest 003 ... ok\ntest 004 ... ok\ntest 005 ... ok\n…",
         "preview_bytes": 4096,
         "total_bytes": 4800,
-        "truncated": true
+        "truncated": true,
+        "has_blob": true
       },
-      "parent": "881e1e758a44a5016f1f8d0f41f74d20",
-      "raw": "-tmp-demo/sess-edits.jsonl:11",
-      "tool_use_id": "toolu_long",
-      "ts": 1768554020000
+      "exit_code": 0,
+      "exit_code_origin": "inferred_success"
     }
   ],
   "session_metadata": [],

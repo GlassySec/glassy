@@ -5,100 +5,100 @@ expression: snapshot_of(&sink)
 {
   "events": [
     {
-      "id": "c67e74d33b3cb5ade7a7d8c99432ff8f",
       "key": "[\"prompt\",\"sess-sub\",\"p-201\"]",
+      "id": "c67e74d33b3cb5ade7a7d8c99432ff8f",
       "kind": "user_prompt",
-      "prompt_id": "p-201",
+      "ts": 1768636800000,
       "raw": "-tmp-demo/sess-sub.jsonl:1",
-      "text": "Find the entry point of this project.",
-      "ts": 1768636800000
+      "prompt_id": "p-201",
+      "text": "Find the entry point of this project."
     },
     {
+      "key": "[\"tool\",\"sess-sub\",\"toolu_agent1\",\"call\"]",
       "id": "1d68a0a2ee3fbc5319fea55e6ec042be",
+      "kind": "subagent",
+      "ts": 1768636801000,
+      "raw": "-tmp-demo/sess-sub.jsonl:2",
+      "tool": "Agent",
+      "tool_use_id": "toolu_agent1",
+      "model": "claude-opus-4-1",
       "input": {
         "description": "Locate entry point",
         "prompt": "Find the entry point",
         "subagent_type": "Explore"
-      },
-      "key": "[\"tool\",\"sess-sub\",\"toolu_agent1\",\"call\"]",
-      "kind": "subagent",
-      "model": "claude-opus-4-1",
-      "raw": "-tmp-demo/sess-sub.jsonl:2",
-      "tool": "Agent",
-      "tool_use_id": "toolu_agent1",
-      "ts": 1768636801000
+      }
     },
     {
-      "duration_ms": 9000,
-      "id": "102d39792307101af7649b81355960ab",
       "key": "[\"tool\",\"sess-sub\",\"toolu_agent1\",\"result\"]",
+      "id": "102d39792307101af7649b81355960ab",
       "kind": "tool_result",
+      "ts": 1768636810000,
+      "raw": "-tmp-demo/sess-sub.jsonl:3",
+      "parent": "1d68a0a2ee3fbc5319fea55e6ec042be",
+      "tool_use_id": "toolu_agent1",
       "output": {
-        "has_blob": false,
         "preview": "The entry point is src/main.rs.",
         "preview_bytes": 31,
         "total_bytes": 31,
-        "truncated": false
+        "truncated": false,
+        "has_blob": false
       },
-      "parent": "1d68a0a2ee3fbc5319fea55e6ec042be",
-      "raw": "-tmp-demo/sess-sub.jsonl:3",
-      "tool_use_id": "toolu_agent1",
-      "ts": 1768636810000
+      "duration_ms": 9000
     },
     {
-      "agent": "a1",
-      "id": "c08d13ba75f479d453a160a465560c62",
       "key": "[\"record\",\"sess-sub\",\"sa-u1\",0]",
+      "id": "c08d13ba75f479d453a160a465560c62",
       "kind": "user_prompt",
-      "parent": "1d68a0a2ee3fbc5319fea55e6ec042be",
-      "prompt_id": "p-201",
+      "ts": 1768636802000,
       "raw": "-tmp-demo/sess-sub/subagents/agent-a1.jsonl:1",
-      "text": "Find the entry point",
-      "ts": 1768636802000
+      "parent": "1d68a0a2ee3fbc5319fea55e6ec042be",
+      "agent": "a1",
+      "prompt_id": "p-201",
+      "text": "Find the entry point"
     },
     {
-      "agent": "a1",
-      "id": "27f72ac164df4350eb5bd52f6c49a175",
-      "input": {
-        "pattern": "src/main.rs"
-      },
       "key": "[\"tool\",\"sess-sub\",\"toolu_glob1\",\"call\"]",
+      "id": "27f72ac164df4350eb5bd52f6c49a175",
       "kind": "tool_call",
-      "model": "claude-haiku-4-5",
-      "parent": "1d68a0a2ee3fbc5319fea55e6ec042be",
+      "ts": 1768636803000,
       "raw": "-tmp-demo/sess-sub/subagents/agent-a1.jsonl:2",
+      "parent": "1d68a0a2ee3fbc5319fea55e6ec042be",
+      "agent": "a1",
       "tool": "Glob",
       "tool_use_id": "toolu_glob1",
-      "ts": 1768636803000
+      "model": "claude-haiku-4-5",
+      "input": {
+        "pattern": "src/main.rs"
+      }
     },
     {
-      "agent": "a1",
-      "duration_ms": 12,
-      "id": "469020ac0f7ab48c79bfab2baa27a4c9",
       "key": "[\"tool\",\"sess-sub\",\"toolu_glob1\",\"result\"]",
+      "id": "469020ac0f7ab48c79bfab2baa27a4c9",
       "kind": "tool_result",
+      "ts": 1768636804000,
+      "raw": "-tmp-demo/sess-sub/subagents/agent-a1.jsonl:3",
+      "parent": "27f72ac164df4350eb5bd52f6c49a175",
+      "agent": "a1",
+      "tool_use_id": "toolu_glob1",
       "output": {
-        "has_blob": false,
         "preview": "/tmp/demo/src/main.rs",
         "preview_bytes": 21,
         "total_bytes": 21,
-        "truncated": false
+        "truncated": false,
+        "has_blob": false
       },
-      "parent": "27f72ac164df4350eb5bd52f6c49a175",
-      "raw": "-tmp-demo/sess-sub/subagents/agent-a1.jsonl:3",
-      "tool_use_id": "toolu_glob1",
-      "ts": 1768636804000
+      "duration_ms": 12
     },
     {
-      "agent": "a1",
-      "id": "2afe2c0e001ef560476516cf0dde84dd",
       "key": "[\"record\",\"sess-sub\",\"sa-a2\",0]",
+      "id": "2afe2c0e001ef560476516cf0dde84dd",
       "kind": "assistant_message",
-      "model": "claude-haiku-4-5",
-      "parent": "1d68a0a2ee3fbc5319fea55e6ec042be",
+      "ts": 1768636809000,
       "raw": "-tmp-demo/sess-sub/subagents/agent-a1.jsonl:4",
-      "text": "The entry point is src/main.rs.",
-      "ts": 1768636809000
+      "parent": "1d68a0a2ee3fbc5319fea55e6ec042be",
+      "agent": "a1",
+      "model": "claude-haiku-4-5",
+      "text": "The entry point is src/main.rs."
     }
   ],
   "session_metadata": [],

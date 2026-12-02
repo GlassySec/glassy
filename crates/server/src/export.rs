@@ -119,10 +119,10 @@ pub fn load(
     for e in events {
         let id = e.id.clone();
         let mut v = serde_json::to_value(e).map_err(Error::from)?;
-        if let Some(hash) = raw_blobs.get(&id) {
-            if let Some(bytes) = store.read_blob(hash)? {
-                v["raw_record"] = Value::String(String::from_utf8_lossy(&bytes).into_owned());
-            }
+        if let Some(hash) = raw_blobs.get(&id)
+            && let Some(bytes) = store.read_blob(hash)?
+        {
+            v["raw_record"] = Value::String(String::from_utf8_lossy(&bytes).into_owned());
         }
         out.push(v);
     }
@@ -327,10 +327,10 @@ fn markdown(data: &ExportData) -> String {
     // Results are printed under their call.
     let mut results: HashMap<&str, &Value> = HashMap::new();
     for e in &data.events {
-        if str_field(e, "kind") == Some("tool_result") {
-            if let Some(p) = str_field(e, "parent_id") {
-                results.insert(p, e);
-            }
+        if str_field(e, "kind") == Some("tool_result")
+            && let Some(p) = str_field(e, "parent_id")
+        {
+            results.insert(p, e);
         }
     }
     let ids: std::collections::HashSet<&str> = data

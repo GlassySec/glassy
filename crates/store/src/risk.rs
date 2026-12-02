@@ -66,7 +66,7 @@ pub(crate) fn tag_event(
         ])?;
     }
     if max != Severity::None {
-        conn.prepare_cached("UPDATE events SET risk_max = ?2 WHERE id = ?1")?
+        conn.prepare_cached("UPDATE events SET risk_max = max(risk_max, ?2) WHERE id = ?1")?
             .execute(params![event_id, max.rank()])?;
     }
     Ok(max)
@@ -252,4 +252,56 @@ fn retag_all(conn: &Connection, rules: &RuleSet) -> Result<u64, Error> {
         conn.prepare_cached(SESSION_RISK_SQL)?.execute([s])?;
     }
     Ok(tagged)
+}
+
+/// Evaluate the rules for one stored event, from its stored columns (used
+/// after a merge, when the row knows more than either source alone). Tags
+/// accumulate; nothing is removed.
+pub(crate) fn tag_stored(
+    conn: &Connection,
+    rules: &RuleSet,
+    event_id: &str,
+) -> Result<Severity, Error> {
+    type Row = (
+        i64,
+        String,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+        Option<String>,
+    );
+    let row: Option<Row> = conn
+        .prepare_cached(
+            "SELECT e.ts, e.kind, e.tool_name, e.input_preview, e.input_blob, e.file_path, e.output_preview, s.project_path
+             FROM events e JOIN sessions s ON s.id = e.session_id WHERE e.id = ?1",
+        )?
+        .query_row([event_id], |r| {
+            Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?))
+        })
+        .optional()?;
+    let Some((ts, kind, tool, input_preview, input_blob, file_path, output, project)) = row else {
+        return Ok(Severity::None);
+    };
+    let Some(kind) = EventKind::parse(&kind) else {
+        return Ok(Severity::None);
+    };
+    let input_text = match input_blob.as_deref() {
+        Some(h) => {
+            crate::ingest::read_blob(conn, h)?.map(|b| String::from_utf8_lossy(&b).into_owned())
+        }
+        None => input_preview,
+    };
+    let input: Option<Value> =
+        input_text.map(|t| serde_json::from_str(&t).unwrap_or(Value::String(t)));
+    let ri = RiskInput {
+        kind,
+        tool_name: tool.as_deref(),
+        input: input.as_ref(),
+        file_path: file_path.as_deref(),
+        output: output.as_deref(),
+        project_path: project.as_deref(),
+    };
+    tag_event(conn, rules, &ri, event_id, ts)
 }

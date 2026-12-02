@@ -35,13 +35,13 @@ impl Default for WatchTiming {
     }
 }
 
-/// Call `on_change` whenever something under `root` may have changed, until
+/// Call `on_change` whenever something under any of `roots` may have changed, until
 /// it returns `false`. Blocks the calling thread.
-pub fn watch(root: &Path, on_change: impl FnMut() -> bool) {
-    watch_with(root, WatchTiming::default(), on_change);
+pub fn watch(roots: &[&Path], on_change: impl FnMut() -> bool) {
+    watch_with(roots, WatchTiming::default(), on_change);
 }
 
-pub fn watch_with(root: &Path, timing: WatchTiming, mut on_change: impl FnMut() -> bool) {
+pub fn watch_with(roots: &[&Path], timing: WatchTiming, mut on_change: impl FnMut() -> bool) {
     let (tx, rx) = mpsc::channel::<()>();
     let watcher = notify::recommended_watcher(move |res: notify::Result<notify::Event>| {
         if let Ok(ev) = res
@@ -51,7 +51,10 @@ pub fn watch_with(root: &Path, timing: WatchTiming, mut on_change: impl FnMut() 
         }
     })
     .and_then(|mut w| {
-        w.watch(root, RecursiveMode::Recursive)?;
+        // Watch the roots that exist; missing ones are covered by polling.
+        for root in roots.iter().filter(|r| r.exists()) {
+            w.watch(root, RecursiveMode::Recursive)?;
+        }
         Ok(w)
     });
     // Keep the watcher alive for the whole loop. If it couldn't start, the
@@ -60,7 +63,7 @@ pub fn watch_with(root: &Path, timing: WatchTiming, mut on_change: impl FnMut() 
         Ok(w) => Some(w),
         Err(e) => {
             tracing::warn!(
-                root = %root.display(),
+                roots = ?roots,
                 error = %e,
                 "file notifications unavailable; polling every {:?}",
                 timing.fallback
@@ -105,7 +108,7 @@ mod tests {
                 debounce: Duration::from_millis(50),
                 fallback: Duration::from_millis(200),
             };
-            watch_with(&watched, timing, || {
+            watch_with(&[watched.as_path()], timing, || {
                 let seen = watched.join("s.jsonl").exists();
                 if seen {
                     let _ = done_tx.send(());

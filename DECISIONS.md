@@ -155,3 +155,25 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
 72. **Markdown exports put every transcript string inside code:** fenced blocks or inline code, with fences longer than any backtick run in the content. A Markdown renderer can't be made to render content as HTML or links, at the cost of losing the assistant's formatting.
 73. **`--no-redact` is JSON-only and CLI-only.** It adds each event's raw source record. The file is created owner-only (0600 on Unix, private ACL on Windows), and the CLI says "NOT redacted". The UI and API export endpoint only offer redacted exports.
 74. **Playwright e2e runs in CI only** (an `e2e` job: build the binary with the embedded UI, install Chromium, run against a real `blackbox up` on synthetic fixtures). Browser downloads aren't allowlisted in the dev container. The tests cover sign-in, the token leaving the address bar, Host refusal, replay and keyboard, search, live updates, and the HTML export opening offline with no console or CSP errors and no network requests.
+
+## M8: hook, cross-source merge, setup, doctor
+
+75. **MSRV is now 1.89, for std's `File::try_lock`** (stable since 1.89), instead of adding `fs4` or `fd-lock`. The container pins 1.100 and CI uses stable. Side effect: clippy now suggests let-chains, which are available from 1.88.
+76. **The hook spools; it never ingests.**
+    - Each payload becomes one line, `{"v":1,"received_at":ms,"payload":…}` (non-JSON input is kept as text), in `spool/<session_id>.jsonl`. The name keeps only `[A-Za-z0-9_-]`, so a payload can't choose another path, and the file is mode 0600.
+    - One `write_all` goes to an append handle, under `try_lock` retried until the 1.5 s deadline; on timeout the line is written anyway.
+    - Stdin is read in a thread and capped at 16 MiB. A payload that hasn't fully arrived by the deadline isn't spooled.
+    - The hook prints nothing, silences the panic hook, `catch_unwind`s everything, and always exits 0. Measured: a stdin that never closes returns in about 1.5 s.
+    - `setup` installs it for SessionStart, UserPromptSubmit, Pre/PostToolUse, PostToolUseFailure, Stop and SessionEnd, as an `async` hook with a 5 s timeout.
+77. **Cross-source merge fills blanks; it never overwrites.**
+    - An event already stored gets a new source's view only when that source is new to it (rescans stay no-ops). Each empty column is filled (output and exit-code fields move as groups), and `sources` becomes the sorted union.
+    - `seq`, `ts` and the raw record stay those of the first observation. The ledger chains every observation from every source.
+    - After a merge, the rules are re-evaluated on the *merged* row. Tags only accumulate and `risk_max` only rises, so a "first time seen" finding isn't lost on re-evaluation.
+    - Hooks usually arrive first (live mode); the transcript fills in model, text and subagent links later.
+78. **`setup claude-code` edits only its own entries.**
+    - It targets `$CLAUDE_CONFIG_DIR/settings.json` or `~/.claude/settings.json` (or `--settings`), never `BLACKBOX_CLAUDE_DIR`, which is an import source.
+    - It recognizes its entries by command (`…/blackbox[.exe] hook`): stale paths are replaced, other hooks and settings (OTEL included) are untouched, and emptied containers are dropped.
+    - It refuses invalid JSON, takes a timestamped backup before any change, and writes atomically (temporary file, then rename). It supports `--dry-run` and `--remove`, and re-running is a no-op.
+    - The hook command is this binary's absolute path, quoted. On Windows the verbatim `\\?\` prefix from `canonicalize` is dropped, because many shells can't execute it.
+79. **`serde_json` with `preserve_order`** (adds `indexmap` and `hashbrown`), so `setup` keeps the user's `settings.json` keys in their order instead of alphabetizing them. Workspace-wide effect: only JSON snapshot key order changed (verified identical content). JCS canonicalization sorts keys itself, so ledger hashes are unaffected.
+80. **`doctor`:** data-dir privacy (Unix modes; on Windows, a pointer to `icacls`), the database and last ingest per source (from the ledger), the transcripts dir, the hook installed for every event, the hook command pointing at an existing executable and at *this* binary, and any spool backlog. Warnings explain; only real problems give exit code 1. A missing hook is just a warning, since transcripts work without it.

@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod adapters;
+pub mod hook;
 pub mod jsonl;
 pub mod watch;
 
@@ -15,6 +16,7 @@ use std::path::PathBuf;
 use blackbox_core::{Agent, Event, Session, Source, TokenUsage};
 
 pub use adapters::claude_code::ClaudeCodeAdapter;
+pub use adapters::claude_hook::HookSpoolAdapter;
 pub use jsonl::FileCursor;
 
 #[derive(Debug, thiserror::Error)]

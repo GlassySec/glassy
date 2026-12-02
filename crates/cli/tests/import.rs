@@ -255,3 +255,161 @@ fn export_formats_redaction_and_errors() -> R {
     }
     Ok(())
 }
+
+/// Run `blackbox hook` with `payload` on stdin.
+fn run_hook(
+    data: &Path,
+    payload: &[u8],
+) -> Result<std::process::Output, Box<dyn std::error::Error>> {
+    use std::io::Write as _;
+    let mut child = blackbox(data)
+        .arg("hook")
+        .stdin(std::process::Stdio::piped())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()?;
+    child.stdin.take().ok_or("stdin")?.write_all(payload)?;
+    Ok(child.wait_with_output()?)
+}
+
+#[test]
+fn hook_spools_silently_and_always_exits_zero() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    let out = run_hook(
+        &data,
+        br#"{"session_id":"s-1","hook_event_name":"UserPromptSubmit","prompt_id":"p","prompt":"hello hook","cwd":"/tmp/demo"}"#,
+    )?;
+    assert_eq!(out.status.code(), Some(0));
+    assert!(
+        out.stdout.is_empty() && out.stderr.is_empty(),
+        "the hook prints nothing"
+    );
+    let spool = std::fs::read_to_string(data.join("spool/s-1.jsonl"))?;
+    assert_eq!(spool.lines().count(), 1);
+
+    for junk in [
+        &b"not json at all"[..],
+        b"",
+        b"{\"session_id\":\"../../x\"}",
+    ] {
+        assert_eq!(run_hook(&data, junk)?.status.code(), Some(0));
+    }
+    assert!(!tmp.path().join("x.jsonl").exists(), "no path traversal");
+
+    // A stdin that never closes: the hook still exits 0 within its deadline.
+    let started = std::time::Instant::now();
+    let mut child = blackbox(&data)
+        .arg("hook")
+        .stdin(std::process::Stdio::piped())
+        .spawn()?;
+    let _keep_open = child.stdin.take();
+    let status = child.wait()?;
+    assert_eq!(status.code(), Some(0));
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+
+    // The spooled prompt is imported.
+    let import = blackbox(&data)
+        .arg("import")
+        .arg("--path")
+        .arg(tmp.path().join("none"))
+        .output()?;
+    assert!(import.status.success());
+    let hit = blackbox(&data)
+        .args(["search", "\"hello hook\""])
+        .output()?;
+    assert!(String::from_utf8(hit.stdout)?.contains("session s-1"));
+    Ok(())
+}
+
+#[test]
+fn setup_and_doctor_round_trip() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    let settings = tmp.path().join("claude/settings.json");
+    std::fs::create_dir_all(tmp.path().join("claude"))?;
+    std::fs::write(
+        &settings,
+        "{\"theme\": \"dark\", \"env\": {\"OTEL_LOGS_EXPORTER\": \"otlp\"}}",
+    )?;
+
+    let dry = blackbox(&data)
+        .args(["setup", "claude-code", "--dry-run", "--settings"])
+        .arg(&settings)
+        .output()?;
+    assert!(dry.status.success());
+    assert!(String::from_utf8(dry.stdout)?.contains("Dry run"));
+    assert!(
+        !std::fs::read_to_string(&settings)?.contains("hook"),
+        "dry run writes nothing"
+    );
+
+    let install = blackbox(&data)
+        .args(["setup", "claude-code", "--settings"])
+        .arg(&settings)
+        .output()?;
+    assert!(install.status.success());
+    let text = std::fs::read_to_string(&settings)?;
+    assert!(
+        text.contains("\"async\": true") && text.contains(" hook\""),
+        "{text}"
+    );
+    assert!(
+        text.contains("OTEL_LOGS_EXPORTER"),
+        "OTEL settings untouched"
+    );
+    assert!(
+        text.find("\"theme\"") < text.find("\"env\""),
+        "key order kept"
+    );
+    let backups = std::fs::read_dir(tmp.path().join("claude"))?
+        .filter(|e| {
+            e.as_ref()
+                .is_ok_and(|e| e.file_name().to_string_lossy().contains("blackbox-backup"))
+        })
+        .count();
+    assert_eq!(backups, 1);
+
+    let again = blackbox(&data)
+        .args(["setup", "claude-code", "--settings"])
+        .arg(&settings)
+        .output()?;
+    assert!(String::from_utf8(again.stdout)?.contains("already installed"));
+
+    let doctor = blackbox(&data)
+        .args(["doctor", "--settings"])
+        .arg(&settings)
+        .output()?;
+    let report = String::from_utf8(doctor.stdout)?;
+    assert!(
+        report.contains("Hook installed for all 7 events"),
+        "{report}"
+    );
+    assert!(!report.contains("[FAIL]"), "{report}");
+
+    // Broken JSON is never overwritten.
+    std::fs::write(&settings, "{ broken")?;
+    let refused = blackbox(&data)
+        .args(["setup", "claude-code", "--settings"])
+        .arg(&settings)
+        .output()?;
+    assert!(!refused.status.success());
+    assert_eq!(std::fs::read_to_string(&settings)?, "{ broken");
+
+    std::fs::write(&settings, "{}")?;
+    let _ = blackbox(&data)
+        .args(["setup", "claude-code", "--settings"])
+        .arg(&settings)
+        .output()?;
+    let removed = blackbox(&data)
+        .args(["setup", "claude-code", "--remove", "--settings"])
+        .arg(&settings)
+        .output()?;
+    assert!(removed.status.success());
+    assert_eq!(std::fs::read_to_string(&settings)?.trim(), "{}");
+    Ok(())
+}

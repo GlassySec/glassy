@@ -1,0 +1,408 @@
+//! Claude Code hook spool adapter (`claude_code_hook`).
+//!
+//! Reads the per-session spool files written by `blackbox hook`
+//! (`<data dir>/spool/<session>.jsonl`, see [`crate::hook`]) and turns each
+//! hook payload into events with the **same dedupe keys** the transcript
+//! adapter uses (`tool_use_id`, `prompt_id`), so an action reported by both
+//! merges into one event. Hooks arrive first, which is what makes live mode
+//! fast; the transcript fills in the rest later.
+//!
+//! Hook payload fields (`docs/status.md`): `session_id`, `prompt_id`,
+//! `transcript_path`, `cwd`, `hook_event_name`, `agent_id`/`agent_type` inside
+//! subagents; tool events add `tool_name`, `tool_input`, `tool_use_id`, and
+//! after the call `tool_response`/`error`, `is_interrupt`, `duration_ms`;
+//! `UserPromptSubmit` adds `prompt`.
+
+use std::fs::File;
+use std::path::{Path, PathBuf};
+
+use blackbox_core::ids::sha256_hex;
+use blackbox_core::preview::make_preview;
+use blackbox_core::{
+    Agent, DedupeKey, Event, EventKind, ExitCodeOrigin, Output, Phase, RawRef, Session, Source,
+    TimestampMs,
+};
+use serde_json::Value;
+
+use super::claude_code::{classify_tool, file_change_from_result, file_for_call, parse_exit_code};
+use crate::jsonl::{self, LineReader, Resume};
+use crate::{Blob, IngestError, Observation, ObservationSink, PollStats, RawRecord, SourceAdapter};
+
+const COMMIT_EVERY_LINES: u64 = 10_000;
+
+pub struct HookSpoolAdapter {
+    dir: PathBuf,
+}
+
+impl HookSpoolAdapter {
+    pub fn new(spool_dir: impl Into<PathBuf>) -> Self {
+        Self {
+            dir: spool_dir.into(),
+        }
+    }
+
+    pub fn dir(&self) -> &Path {
+        &self.dir
+    }
+
+    /// Spool files, sorted. Missing directory → none.
+    pub fn spool_files(&self) -> Vec<PathBuf> {
+        let mut out: Vec<PathBuf> = std::fs::read_dir(&self.dir)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter(|e| e.file_type().is_ok_and(|t| t.is_file()))
+            .map(|e| e.path())
+            .filter(|p| p.extension().is_some_and(|x| x == "jsonl"))
+            .collect();
+        out.sort();
+        out
+    }
+
+    pub fn poll(&mut self, sink: &mut dyn ObservationSink) -> Result<PollStats, IngestError> {
+        let mut stats = PollStats::default();
+        for f in self.spool_files() {
+            match self.poll_file(&f, sink) {
+                Ok(s) => stats.add(s),
+                Err(IngestError::Io { path, source }) => {
+                    tracing::warn!(path = %path.display(), error = %source, "skipping unreadable spool file");
+                    stats.files_failed += 1;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(stats)
+    }
+
+    pub fn poll_file(
+        &mut self,
+        path: &Path,
+        sink: &mut dyn ObservationSink,
+    ) -> Result<PollStats, IngestError> {
+        let io_err = |source| IngestError::Io {
+            path: path.to_path_buf(),
+            source,
+        };
+        let mut stats = PollStats {
+            files_scanned: 1,
+            ..PollStats::default()
+        };
+        let mut file = File::open(path).map_err(io_err)?;
+        let st = jsonl::stat(&file).map_err(io_err)?;
+        let prev = sink.cursor(&path.to_string_lossy())?;
+        let (offset, line_no) =
+            match jsonl::resume_point(&mut file, st, prev.as_ref()).map_err(io_err)? {
+                Resume::Unchanged => return Ok(stats),
+                Resume::At { offset, line_no } => (offset, line_no),
+                Resume::FromStart => (0, 0),
+            };
+        let origin = format!(
+            "spool/{}",
+            path.file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        );
+        let mut reader = LineReader::new(&mut file, offset, line_no).map_err(io_err)?;
+        let mut batch = 0u64;
+        while let Some((n, line)) = reader.next_line().map_err(io_err)? {
+            stats.bytes_read += line.len() as u64 + 1;
+            if line.iter().all(u8::is_ascii_whitespace) {
+                continue;
+            }
+            stats.records_read += 1;
+            match parse_line(&origin, n, line) {
+                Some(obs) => {
+                    stats.events_emitted += obs.events.len() as u64;
+                    sink.accept(obs)?;
+                }
+                None => {
+                    tracing::warn!(path = %origin, line = n, "malformed spool line");
+                    stats.malformed += 1;
+                }
+            }
+            batch += 1;
+            if batch >= COMMIT_EVERY_LINES {
+                let cur = reader.cursor(path, st, false).map_err(io_err)?;
+                sink.commit(&cur)?;
+                batch = 0;
+            }
+        }
+        let cur = reader.cursor(path, st, true).map_err(io_err)?;
+        sink.commit(&cur)?;
+        Ok(stats)
+    }
+}
+
+impl SourceAdapter for HookSpoolAdapter {
+    fn name(&self) -> &'static str {
+        "claude_code_hook"
+    }
+    fn agent(&self) -> Agent {
+        Agent::ClaudeCode
+    }
+    fn discover(&self) -> Vec<PathBuf> {
+        if self.dir.exists() {
+            vec![self.dir.clone()]
+        } else {
+            Vec::new()
+        }
+    }
+}
+
+fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
+    v.get(k).and_then(Value::as_str).filter(|x| !x.is_empty())
+}
+
+/// One spool line → one observation (session metadata, plus events for
+/// prompt and tool hooks). `None` if the line isn't a spool record.
+pub(crate) fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observation> {
+    let rec: Value = serde_json::from_slice(bytes).ok()?;
+    let ts: TimestampMs = rec.get("received_at")?.as_i64()?;
+    let p = rec.get("payload")?;
+    let session_id = s(p, "session_id")?.to_owned();
+    let mut session = Session::new(&session_id, Agent::ClaudeCode);
+    session.project_path = s(p, "cwd").map(str::to_owned);
+    session.started_at = Some(ts);
+    session.ended_at = Some(ts);
+
+    let raw = RawRef {
+        blob: sha256_hex(bytes),
+        origin: origin.to_owned(),
+        line: Some(line_no),
+    };
+    let agent_id = s(p, "agent_id").map(str::to_owned);
+    let event = |key: DedupeKey, kind: EventKind| Event {
+        id: key.event_id(),
+        dedupe_key: key.as_key_string(),
+        session_id: session_id.clone(),
+        parent_id: None,
+        agent_id: agent_id.clone(),
+        seq: 0,
+        timestamp: ts,
+        kind,
+        tool_name: None,
+        tool_use_id: None,
+        prompt_id: None,
+        text: None,
+        input: None,
+        output: None,
+        exit_code: None,
+        exit_code_origin: None,
+        is_error: false,
+        duration_ms: None,
+        model: None,
+        file: None,
+        sources: vec![Source::Hook],
+        raw: Some(raw.clone()),
+        risks: Vec::new(),
+    };
+    let mut events = Vec::new();
+    let mut blobs = Vec::new();
+    let hook = s(p, "hook_event_name").unwrap_or("");
+    match hook {
+        "UserPromptSubmit" => {
+            if let Some(text) = s(p, "prompt") {
+                let prompt_id = s(p, "prompt_id").map(str::to_owned);
+                let key = match (&prompt_id, &agent_id) {
+                    (Some(pid), None) => DedupeKey::Prompt {
+                        session_id: session_id.clone(),
+                        prompt_id: pid.clone(),
+                    },
+                    _ => DedupeKey::fallback(&session_id, EventKind::UserPrompt, None, text, ts),
+                };
+                let mut e = event(key, EventKind::UserPrompt);
+                e.prompt_id = prompt_id;
+                e.text = Some(text.to_owned());
+                events.push(e);
+            }
+        }
+        "PreToolUse" | "PostToolUse" | "PostToolUseFailure" => {
+            let name = s(p, "tool_name").unwrap_or("unknown").to_owned();
+            let kind = classify_tool(&name);
+            let input = p.get("tool_input").cloned();
+            let id = s(p, "tool_use_id").map(str::to_owned);
+            let input_text = input.as_ref().map(Value::to_string).unwrap_or_default();
+            let call_key = |phase| match &id {
+                Some(id) => DedupeKey::Tool {
+                    session_id: session_id.clone(),
+                    tool_use_id: id.clone(),
+                    phase,
+                },
+                None => DedupeKey::fallback(
+                    &session_id,
+                    if phase == Phase::Call {
+                        kind
+                    } else {
+                        EventKind::ToolResult
+                    },
+                    Some(&name),
+                    &input_text,
+                    ts,
+                ),
+            };
+            let mut call = event(call_key(Phase::Call), kind);
+            call.tool_name = Some(name.clone());
+            call.tool_use_id = id.clone();
+            call.file = input.as_ref().and_then(|i| file_for_call(&name, i));
+            call.input = input;
+            let call_id = call.id.clone();
+            events.push(call);
+
+            if hook != "PreToolUse" {
+                let mut r = event(call_key(Phase::Result), EventKind::ToolResult);
+                r.parent_id = Some(call_id);
+                r.tool_name = Some(name);
+                r.tool_use_id = id;
+                r.duration_ms = p.get("duration_ms").and_then(Value::as_u64);
+                let (text, response) = if hook == "PostToolUseFailure" {
+                    r.is_error = true;
+                    (s(p, "error").unwrap_or("").to_owned(), None)
+                } else {
+                    let resp = p.get("tool_response");
+                    (response_text(resp), resp)
+                };
+                let (preview, truncated) = make_preview(&text);
+                let blob = truncated.then(|| Blob::new(text.clone().into_bytes()));
+                r.output = Some(Output {
+                    preview,
+                    blob: blob.as_ref().map(|b| b.hash.clone()),
+                    total_bytes: text.len() as u64,
+                    truncated,
+                });
+                blobs.extend(blob);
+                if r.is_error {
+                    if let Some(code) = parse_exit_code(&text) {
+                        r.exit_code = Some(code);
+                        r.exit_code_origin = Some(ExitCodeOrigin::ParsedFromText);
+                    }
+                } else if let Some(resp) = response.filter(|v| v.is_object()) {
+                    if resp.get("stdout").is_some()
+                        && resp.get("interrupted").and_then(Value::as_bool) != Some(true)
+                    {
+                        r.exit_code = Some(0);
+                        r.exit_code_origin = Some(ExitCodeOrigin::InferredSuccess);
+                    }
+                    r.file = file_change_from_result(resp);
+                }
+                events.push(r);
+            }
+        }
+        // SessionStart/End, Stop, SubagentStop, Notification, PreCompact, …:
+        // session bounds only (still recorded and chained in the ledger).
+        _ => {}
+    }
+    Some(Observation {
+        source: Source::Hook,
+        raw: RawRecord {
+            bytes: bytes.to_vec(),
+            origin: origin.to_owned(),
+            line: Some(line_no),
+        },
+        session: Some(session),
+        events,
+        usage: None,
+        blobs,
+    })
+}
+
+/// What the agent saw from a tool, as text.
+fn response_text(resp: Option<&Value>) -> String {
+    match resp {
+        None | Some(Value::Null) => String::new(),
+        Some(Value::String(s)) => s.clone(),
+        Some(v) if v.get("stdout").is_some() => {
+            let out = v.get("stdout").and_then(Value::as_str).unwrap_or("");
+            let err = v.get("stderr").and_then(Value::as_str).unwrap_or("");
+            if err.is_empty() {
+                out.to_owned()
+            } else {
+                format!("{out}\n{err}")
+            }
+        }
+        Some(v) => serde_json::to_string_pretty(v).unwrap_or_default(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hook::spool_line;
+
+    fn obs(payload: serde_json::Value) -> Option<Observation> {
+        parse_line(
+            "spool/s.jsonl",
+            1,
+            &spool_line(payload.to_string().as_bytes(), 1_000)[..],
+        )
+    }
+
+    #[test]
+    fn tool_hooks_use_the_transcript_dedupe_keys() {
+        let o = obs(serde_json::json!({
+            "session_id": "s", "hook_event_name": "PostToolUse", "cwd": "/tmp/demo",
+            "tool_name": "Bash", "tool_use_id": "toolu_1",
+            "tool_input": {"command": "ls"},
+            "tool_response": {"stdout": "a\nb", "stderr": "", "interrupted": false},
+            "duration_ms": 12
+        }));
+        let o = o.expect("observation");
+        assert_eq!(o.source, Source::Hook);
+        assert_eq!(o.events.len(), 2);
+        let (call, result) = (&o.events[0], &o.events[1]);
+        assert_eq!(call.dedupe_key, r#"["tool","s","toolu_1","call"]"#);
+        assert_eq!(call.kind, EventKind::ShellCommand);
+        assert_eq!(result.dedupe_key, r#"["tool","s","toolu_1","result"]"#);
+        assert_eq!(result.parent_id.as_ref(), Some(&call.id));
+        assert_eq!(result.exit_code, Some(0));
+        assert_eq!(result.duration_ms, Some(12));
+        assert_eq!(
+            result.output.as_ref().map(|x| x.preview.as_str()),
+            Some("a\nb")
+        );
+        assert_eq!(
+            o.session.as_ref().and_then(|s| s.project_path.as_deref()),
+            Some("/tmp/demo")
+        );
+    }
+
+    #[test]
+    fn failures_prompts_and_other_hooks() {
+        let fail = obs(serde_json::json!({
+            "session_id": "s", "hook_event_name": "PostToolUseFailure",
+            "tool_name": "Bash", "tool_use_id": "t2", "tool_input": {"command": "false"},
+            "error": "Exit code 1\nboom", "is_interrupt": false
+        }))
+        .expect("obs");
+        let r = &fail.events[1];
+        assert!(r.is_error);
+        assert_eq!(r.exit_code, Some(1));
+        assert_eq!(r.exit_code_origin, Some(ExitCodeOrigin::ParsedFromText));
+
+        let prompt = obs(serde_json::json!({
+            "session_id": "s", "hook_event_name": "UserPromptSubmit", "prompt_id": "p1", "prompt": "hi"
+        }))
+        .expect("obs");
+        assert_eq!(prompt.events[0].dedupe_key, r#"["prompt","s","p1"]"#);
+
+        let pre = obs(serde_json::json!({
+            "session_id": "s", "hook_event_name": "PreToolUse", "tool_name": "Read",
+            "tool_use_id": "t3", "tool_input": {"file_path": "/tmp/demo/a.rs"}
+        }))
+        .expect("obs");
+        assert_eq!(pre.events.len(), 1, "PreToolUse is the call only");
+        assert_eq!(
+            pre.events[0].file.as_ref().map(|f| f.path.as_str()),
+            Some("/tmp/demo/a.rs")
+        );
+
+        let stop =
+            obs(serde_json::json!({"session_id": "s", "hook_event_name": "Stop"})).expect("obs");
+        assert!(stop.events.is_empty() && stop.session.is_some());
+
+        assert!(parse_line("x", 1, b"{not json").is_none());
+        assert!(
+            obs(serde_json::json!({"hook_event_name": "Stop"})).is_none(),
+            "no session id"
+        );
+    }
+}

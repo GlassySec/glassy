@@ -6,9 +6,12 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
+mod doctor;
+mod setup;
+
 use anyhow::Context;
 use blackbox_core::product;
-use blackbox_ingest::{ClaudeCodeAdapter, PollStats, watch};
+use blackbox_ingest::{ClaudeCodeAdapter, HookSpoolAdapter, PollStats, watch};
 use blackbox_store::{DataDir, IngestWriter, Store};
 use clap::{Parser, Subcommand, ValueEnum};
 
@@ -78,9 +81,19 @@ enum Command {
         /// Print the changes without writing anything.
         #[arg(long)]
         dry_run: bool,
+        /// Remove the blackbox hook instead of installing it.
+        #[arg(long)]
+        remove: bool,
+        /// Settings file to edit (default: $CLAUDE_CONFIG_DIR/settings.json or ~/.claude/settings.json).
+        #[arg(long)]
+        settings: Option<PathBuf>,
     },
     /// Diagnose the hook config, data directory permissions and ingest health.
-    Doctor,
+    Doctor {
+        /// Claude Code settings file to inspect (default as for `setup`).
+        #[arg(long)]
+        settings: Option<PathBuf>,
+    },
     /// Permanently delete all blackbox data on this machine.
     Purge {
         /// Skip the confirmation prompt.
@@ -118,6 +131,7 @@ fn main() -> ExitCode {
     // The hook must never fail or slow the agent, so it bypasses everything
     // else (including logging setup) and always exits 0.
     if matches!(command, Command::Hook) {
+        run_hook();
         return ExitCode::SUCCESS;
     }
 
@@ -150,7 +164,13 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             output,
             no_redact,
         } => return export_cmd(&session_id, format, output, no_redact),
-        Command::Setup { .. } | Command::Doctor => 8,
+        Command::Setup {
+            agent: SetupAgent::ClaudeCode,
+            dry_run,
+            remove,
+            settings,
+        } => return setup_cmd(dry_run, remove, settings),
+        Command::Doctor { settings } => return doctor_cmd(settings),
         Command::Purge { .. } | Command::Demo { .. } => 9,
         Command::Hook => return Ok(ExitCode::SUCCESS),
     };
@@ -177,6 +197,8 @@ fn adapter_for(path: Option<PathBuf>) -> anyhow::Result<ClaudeCodeAdapter> {
 
 fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
     let mut adapter = adapter_for(path)?;
+    let spool_dir = DataDir::resolve()?.spool_dir();
+    let has_spool = !HookSpoolAdapter::new(&spool_dir).spool_files().is_empty();
     if !adapter.root().exists() {
         println!(
             "No Claude Code transcripts found at {}.\n\
@@ -184,16 +206,51 @@ fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
             adapter.root().display(),
             product::NAME
         );
-        return Ok(ExitCode::SUCCESS);
+        // Hook data may still be waiting even without transcripts.
+        if !has_spool {
+            return Ok(ExitCode::SUCCESS);
+        }
     }
     let mut store = open_store()?;
-    import_all(&mut store, &mut adapter)?;
+    let mut spool = HookSpoolAdapter::new(spool_dir);
+    import_all(&mut store, &mut adapter, &mut spool)?;
     Ok(ExitCode::SUCCESS)
 }
 
-/// Import everything new under the adapter root, with progress on a TTY and a
-/// summary on stdout.
-fn import_all(store: &mut Store, adapter: &mut ClaudeCodeAdapter) -> anyhow::Result<PollStats> {
+/// `blackbox hook`: spool one Claude Code hook payload. Never fails, never
+/// blocks past the deadline, never prints, always exits 0 (see
+/// `blackbox_ingest::hook`).
+fn run_hook() {
+    use blackbox_ingest::hook;
+    std::panic::set_hook(Box::new(|_| {}));
+    let _ = std::panic::catch_unwind(|| {
+        let deadline = Instant::now() + hook::DEADLINE;
+        let Some(payload) = hook::read_stdin_until(deadline) else {
+            return;
+        };
+        let Ok(dir) = DataDir::resolve() else {
+            return;
+        };
+        let spool = dir.spool_dir();
+        if !spool.is_dir() && dir.ensure().is_err() {
+            return;
+        }
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+            .unwrap_or(0);
+        let line = hook::spool_line(&payload, now);
+        let _ = hook::append_line(&spool, &hook::spool_file_name(&payload), &line, deadline);
+    });
+}
+
+/// Import everything new under the adapter root and in the hook spool, with
+/// progress on a TTY and a summary on stdout.
+fn import_all(
+    store: &mut Store,
+    adapter: &mut ClaudeCodeAdapter,
+    spool: &mut HookSpoolAdapter,
+) -> anyhow::Result<PollStats> {
     let started = Instant::now();
     let files = adapter.transcript_files();
     let tty = std::io::stderr().is_terminal();
@@ -211,6 +268,7 @@ fn import_all(store: &mut Store, adapter: &mut ClaudeCodeAdapter) -> anyhow::Res
                 );
             }
         }
+        stats.add(spool.poll(&mut writer)?);
         // Sign the new ledger head so `verify` can detect later truncation.
         writer.checkpoint()?;
     }
@@ -482,19 +540,131 @@ fn export_cmd(
     Ok(ExitCode::SUCCESS)
 }
 
+fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::Result<ExitCode> {
+    let path = settings
+        .or_else(setup::default_settings_path)
+        .context("can't find Claude Code's settings; pass --settings PATH")?;
+    let exe = setup::current_exe().context("can't determine this binary's path")?;
+    let mut value = match setup::read_settings(&path) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}: {e}", product::NAME);
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+    let command = setup::hook_command(&exe);
+    let plan = match setup::apply(&mut value, (!remove).then_some(command.as_str())) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("{}: {e}; nothing was changed", product::NAME);
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+    if plan.is_empty() {
+        println!(
+            "{}: nothing to do. {}",
+            path.display(),
+            if remove {
+                "The blackbox hook isn't installed."
+            } else {
+                "The blackbox hook is already installed."
+            }
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let list = |events: &[String]| events.join(", ");
+    if !plan.added.is_empty() {
+        println!("Add the blackbox hook to: {}", list(&plan.added));
+    }
+    if !plan.replaced.is_empty() {
+        println!(
+            "Point the blackbox hook at this binary for: {}",
+            list(&plan.replaced)
+        );
+    }
+    if !plan.removed.is_empty() {
+        println!("Remove the blackbox hook from: {}", list(&plan.removed));
+    }
+    if !remove {
+        println!(
+            "Command: {command}  (async, {} s timeout; it never blocks Claude Code)",
+            setup::HOOK_TIMEOUT_SECS
+        );
+    }
+    if dry_run {
+        println!(
+            "\nDry run: {} was not changed. The resulting \"hooks\" section:\n{}",
+            path.display(),
+            serde_json::to_string_pretty(value.get("hooks").unwrap_or(&serde_json::Value::Null))?
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let stamp = blackbox_core::time::format_rfc3339_utc(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+            .unwrap_or(0),
+    )
+    .replace(['-', ':'], "");
+    let backup = setup::write_settings(&path, &value, &stamp)
+        .with_context(|| format!("writing {}", path.display()))?;
+    match backup {
+        Some(b) => println!("Updated {} (backup: {}).", path.display(), b.display()),
+        None => println!("Created {}.", path.display()),
+    }
+    if !remove {
+        println!(
+            "New Claude Code sessions will report to blackbox right away. Check with `{} doctor`.",
+            product::NAME
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
+fn doctor_cmd(settings: Option<PathBuf>) -> anyhow::Result<ExitCode> {
+    let dir = DataDir::resolve()?;
+    let settings = settings.or_else(setup::default_settings_path);
+    let exe = setup::current_exe().unwrap_or_default();
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    let checks = doctor::run(&dir, settings.as_deref(), &exe, now);
+    let mut failed = false;
+    for c in &checks {
+        let mark = match c.status {
+            doctor::Status::Ok => "ok  ",
+            doctor::Status::Warn => "warn",
+            doctor::Status::Fail => {
+                failed = true;
+                "FAIL"
+            }
+        };
+        println!("[{mark}] {}", c.what);
+        if let Some(fix) = &c.fix {
+            println!("       -> {fix}");
+        }
+    }
+    Ok(if failed {
+        ExitCode::FAILURE
+    } else {
+        ExitCode::SUCCESS
+    })
+}
+
 fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
     let mut adapter = adapter_for(None)?;
     let dir = DataDir::resolve()?;
     let mut store = Store::open_data_dir(&dir)
         .with_context(|| format!("opening the database in {}", dir.root().display()))?;
-    if adapter.root().exists() {
-        import_all(&mut store, &mut adapter)?;
-    } else {
+    let mut spool = HookSpoolAdapter::new(dir.spool_dir());
+    if !adapter.root().exists() {
         println!(
             "No Claude Code transcripts at {} yet; waiting for some to appear.",
             adapter.root().display()
         );
     }
+    import_all(&mut store, &mut adapter, &mut spool)?;
 
     let server = blackbox_server::start(&dir.db_path(), port)
         .with_context(|| format!("starting the local server on 127.0.0.1:{port}"))?;
@@ -512,14 +682,19 @@ fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
         println!("(Couldn't open a browser automatically; copy the link above.)");
     }
     println!(
-        "Watching {} for new activity. Press Ctrl-C to stop.",
+        "Watching {} (and the hook spool) for new activity. Press Ctrl-C to stop.",
         adapter.root().display()
     );
 
-    let root = adapter.root().to_path_buf();
-    watch::watch(&root, || {
+    let roots = [adapter.root().to_path_buf(), dir.spool_dir()];
+    watch::watch(&[roots[0].as_path(), roots[1].as_path()], || {
         let mut writer = IngestWriter::new(&mut store);
-        match adapter.poll(&mut writer) {
+        // The spool first: hooks arrive before the transcript catches up.
+        let result = spool.poll(&mut writer).and_then(|mut s| {
+            s.add(adapter.poll(&mut writer)?);
+            Ok(s)
+        });
+        match result {
             Ok(s) if s.events_emitted > 0 => println!("+{} events", s.events_emitted),
             Ok(_) => {}
             Err(e) => tracing::warn!(error = %e, "live import failed; will retry"),

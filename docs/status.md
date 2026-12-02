@@ -1,13 +1,13 @@
 # Status and handoff
 
-_Last updated: 2026-12-03, after M7 (next: M8)._
+_Last updated: 2026-12-03, after M8 (next: M9)._
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 ## Resume here (state at end of 2026-12-02)
 
 **Where things are:**
-- M1–M7 are done, committed and pushed to `main`.
-- **Next is M8**: Claude Code hook, cross-source merge, `setup claude-code`, `doctor` (see "Next: M8" below). Playwright runs in the CI `e2e` job (not verifiable in the container).
+- M1–M8 are done, committed and pushed to `main`.
+- **Next is M9**: demo, packaging (cargo-dist; needs the published name), LICENSE/SECURITY/CONTRIBUTING docs, performance pass, fuzzing, `purge` (see "Next: M9" below).
 - The working tree is clean.
 - Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
 
@@ -30,14 +30,14 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 - **Not yet confirmed:** that CI's `cargo deny` and `cargo audit` accept every dependency added since M2. They aren't installed locally.
 - **Not reflected in the UI:** session titles, project paths and branch names aren't redacted, and the README says so.
 - **Live mode:** a subagent's first events can stay unlinked if its `.meta.json` appears late.
-- **Merging:** on a dedupe conflict, the first copy wins. Merging arrives with the hook in M8.
+- **Merging:** done in M8 (fill blanks, union sources).
 - **Coverage gaps:** records newer than the latest checkpoint aren't covered by a signature, and the signing key is local. Both are documented.
 - **Not done yet:** the performance benchmark (1 GB) and the fuzz targets (M9).
 - **Data in the container** (`~/.local/share/blackbox`) is lost on rebuild.
 
 **Remaining milestones:**
 
-- **M8:** Claude Code hook (spool), cross-source merge, `setup claude-code`, `doctor`.
+
 - **M9:** `demo`, packaged installers via cargo-dist (so anyone on any OS can install without Rust or pnpm), LICENSE/SECURITY/CONTRIBUTING, performance pass, fuzzing.
 
 
@@ -63,7 +63,8 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `04a3530` | GitHub CLI in the dev container, logged out by default (DECISIONS #65) |
 | `16c853d` | Status: resume-here handoff |
 | `456a4d0` | **M7a**: search (API, CLI, UI), risk feed, files view, live updates (SSE), command palette, deep links (DECISIONS #66–70) |
-| M7b commit | **M7b**: export (HTML/MD/JSON), Playwright e2e in CI (DECISIONS #71–74) |
+| `2544140` | **M7b**: export (HTML/MD/JSON), Playwright e2e in CI (DECISIONS #71–74) |
+| M8 commit | **M8**: hook, spool adapter, cross-source merge, `setup claude-code`, `doctor`, MSRV 1.89 (DECISIONS #75–80) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
@@ -208,21 +209,27 @@ First push to `github.com/momo774/blackbox` on 2026-12-02, after a clean `--hist
 - **Playwright (CI `e2e` job, Chromium):** sign-in and token removal, Host refusal, replay and `j`, search highlight to deep link, live update, and the **HTML export opened from `file://` with no console or CSP errors and no network requests**. The global setup was verified locally against the real binary; the browser part runs only in CI.
 - Smoke test against a local transcript directory (throwaway DB, exit codes only): all three formats exported, and the HTML carries the strict CSP.
 
-## Next: M8, Claude Code hook, cross-source merge, `setup`, `doctor`
+### M8 results (2026-12-03)
+
+- **`ingest::hook` + `blackbox hook`:** a stdin deadline (1.5 s, measured), a 16 MiB cap, one locked append per payload to `spool/<sanitized session>.jsonl` (0600), silent, and always exit 0 (even on a never-closing stdin, garbage, or a path-traversal session id).
+- **`adapters::claude_hook` (`HookSpoolAdapter`):** spool lines become events with the transcript's dedupe keys. UserPromptSubmit, Pre/PostToolUse and PostToolUseFailure produce events; the other hooks only update session bounds.
+- **Merge (`store::ingest`):** `Upsert::{Inserted, Merged, Unchanged}`. Merges fill blanks and union `sources`, then re-tag the merged row (tags accumulate) and re-index it. Tested in both arrival orders, plus rescans.
+- **`setup claude-code`** (install, `--dry-run`, `--remove`, `--settings`) and **`doctor`**. `serde_json/preserve_order` keeps the user's settings key order.
+- **`up`** watches the transcripts **and** the spool. Measured: a hook payload appeared in the running server in ~0.3 s. `import` also imports the spool, even when there's no transcripts dir. That bug was found by a test and fixed.
+- **MSRV 1.89** (std file locking).
+- **Tests:** hook unit tests (8 threads × 50 × 20 KB lines, no torn lines), spool parsing, merge in both orders, setup (pure plan, files, backups, invalid JSON, stale path, remove, Windows verbatim paths), doctor, and CLI end to end (hook deadline and junk, setup/doctor round trip).
+- Not verified here: Windows behavior of the hook and setup beyond unit tests (CI runs them on Windows).
+
+## Next: M9, demo, packaging, docs, performance, fuzzing
 
 From the plan:
-- **`blackbox hook`:**
-  - reads stdin with a ~1.5 s hard deadline, does no DB or network work, and always exits 0, even on panic;
-  - appends one JSON line to `spool/<session_id>.jsonl` with a single `write` on an append handle, under an advisory lock bounded by the deadline (the line is written even if the lock times out).
-  - Hook stdin fields are in "Other findings" below.
-- **Spool reader:** a second `SourceAdapter` (tolerating partial trailing lines; reuse `jsonl`). It maps hook events to the same dedupe keys (`tool_use_id`, `prompt_id`), so hook and transcript observations **merge**: fill empty fields and accumulate `sources` (today a dedupe conflict keeps the first copy; see `insert_event`).
-- **`setup claude-code`:** installs the hook only, never touches OTEL. It merges into `~/.claude/settings.json` with a backup, is idempotent, supports `--dry-run`, and uses `"async": true`.
-- **`doctor`:** the hook config, that the hook's binary path exists and is executable, data-dir permissions, and the time since the last ingest per source.
-
-Notes for M8:
-- The plan names fs4 or fd-lock for the advisory lock. Justify it (or use `File::lock`, stable since Rust 1.89? That's above our 1.85 MSRV, so check).
-- The hook must stay fast and must never block the agent. Test the deadline with a stdin that never closes.
-- `setup` edits a user file outside the repo: a backup, `--dry-run`, and a clear diff are mandatory.
+- **`blackbox demo`:** synthetic sessions with dramatic risky moments, good enough for README screenshots. It must use a throwaway data dir and never touch real data.
+- **Packaging:** a cargo-dist config (release binaries for macOS/Linux/Windows, a Homebrew formula, an npm installer) **without publishing**; the user releases. This needs the **published name** decided (`blackbox` is probably taken).
+- **Docs:** `LICENSE` (the full Apache-2.0 text: fetch it from apache.org or GitHub, which may need the allowlist), `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `docs/architecture.md`.
+- **Performance:** generate 1 GB of transcripts, measure import time, DB size and FTS index size, and keep typical queries under 100 ms. Consider parallel parsing only if needed.
+- **Fuzz targets** for the transcript and spool parsers (nightly; CI only).
+- **`purge`:** delete all blackbox data (with confirmation).
+- **Cleanup:** the duplicated JSONL poll loop in `claude_code.rs` and `claude_hook.rs` could share one generic function.
 
 ## Claude Code transcript format (learned from real files; not written down elsewhere)
 

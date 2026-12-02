@@ -19,13 +19,14 @@ blackbox-ingest.workspace = true
 blackbox-store.workspace = true
 blackbox-server.workspace = true
 anyhow.workspace = true
+directories.workspace = true
+serde_json.workspace = true
 clap.workspace = true
 tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true
-serde_json.workspace = true
 
 [lints]
 workspace = true

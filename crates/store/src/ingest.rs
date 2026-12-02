@@ -159,9 +159,20 @@ impl<'a> IngestWriter<'a> {
             self.touched.insert(s.id.clone());
         }
         for e in &obs.events {
-            if insert_event(self.conn, e)? {
-                self.tag(e)?;
-                crate::search::index_event(self.conn, e.id.as_str())?;
+            match insert_event(self.conn, e)? {
+                Upsert::Inserted => {
+                    self.tag(e)?;
+                    crate::search::index_event(self.conn, e.id.as_str())?;
+                }
+                Upsert::Merged => {
+                    // Another source filled fields: re-check rules on the
+                    // merged row (tags only accumulate) and re-index it.
+                    if let Some(rules) = self.rules {
+                        crate::risk::tag_stored(self.conn, rules, e.id.as_str())?;
+                    }
+                    crate::search::index_event(self.conn, e.id.as_str())?;
+                }
+                Upsert::Unchanged => {}
             }
             self.touched.insert(e.session_id.clone());
         }
@@ -340,15 +351,37 @@ fn upsert_session(conn: &Connection, s: &Session) -> Result<(), Error> {
     Ok(())
 }
 
-/// Insert a new event. Returns false if it already existed.
-fn insert_event(conn: &Connection, e: &Event) -> Result<bool, Error> {
-    let exists = conn
-        .prepare_cached("SELECT 1 FROM events WHERE id = ?1")?
-        .exists([e.id.as_str()])?;
-    if exists {
-        // Same action seen again (re-import or rescan). Merging fields from
-        // other sources arrives with the hook in milestone 8.
-        return Ok(false);
+/// What [`insert_event`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Upsert {
+    Inserted,
+    /// A new source reported an existing event; empty fields were filled.
+    Merged,
+    /// Seen again from a source it already had (rescan): nothing to do.
+    Unchanged,
+}
+
+/// Insert a new event, or merge another source's view of an existing one.
+fn insert_event(conn: &Connection, e: &Event) -> Result<Upsert, Error> {
+    let existing: Option<String> = conn
+        .prepare_cached("SELECT sources FROM events WHERE id = ?1")?
+        .query_row([e.id.as_str()], |r| r.get(0))
+        .optional()?;
+    if let Some(sources) = existing {
+        let mut set: Vec<blackbox_core::Source> =
+            serde_json::from_str(&sources).unwrap_or_default();
+        let before = set.len();
+        for s in &e.sources {
+            if !set.contains(s) {
+                set.push(*s);
+            }
+        }
+        if set.len() == before {
+            return Ok(Upsert::Unchanged);
+        }
+        set.sort();
+        merge_event(conn, e, &serde_json::to_string(&set)?)?;
+        return Ok(Upsert::Merged);
     }
 
     let text_preview = e.text.as_deref().map(make_preview).map(|(p, _)| p);
@@ -422,7 +455,12 @@ fn insert_event(conn: &Connection, e: &Event) -> Result<bool, Error> {
         e.raw.as_ref().and_then(|r| r.line).map(to_i64),
         e.risk_max().rank(),
     ])?;
+    touch_file(conn, e)?;
+    Ok(Upsert::Inserted)
+}
 
+/// Record the file an event touched (idempotent).
+fn touch_file(conn: &Connection, e: &Event) -> Result<(), Error> {
     if let Some(f) = &e.file {
         conn.prepare_cached(
             "INSERT OR IGNORE INTO file_touches (session_id, event_id, path, op, ts)
@@ -436,7 +474,86 @@ fn insert_event(conn: &Connection, e: &Event) -> Result<bool, Error> {
             e.timestamp
         ])?;
     }
-    Ok(true)
+    Ok(())
+}
+
+/// Fill an existing event's empty fields from another source's view of the
+/// same action, and record the source. Every expression in an UPDATE sees
+/// the *old* row, so `COALESCE(old, new)` keeps what was there; output fields
+/// move as a group, and so do exit code and origin. `seq`, `ts` and the raw
+/// record stay those of the first observation (the ledger has both).
+fn merge_event(conn: &Connection, e: &Event, sources: &str) -> Result<(), Error> {
+    let text_preview = e.text.as_deref().map(make_preview).map(|(p, _)| p);
+    let (input_preview, input_blob) = match &e.input {
+        None => (None, None),
+        Some(v) => {
+            let full = v.to_string();
+            let (p, truncated) = make_preview(&full);
+            let blob = if truncated {
+                Some(put_text_blob(conn, &full)?)
+            } else {
+                None
+            };
+            (Some(p), blob)
+        }
+    };
+    let file_change = match &e.file {
+        Some(f) => Some(make_preview_json(&serde_json::to_string(f)?)),
+        None => None,
+    };
+    let out = e.output.as_ref();
+    conn.prepare_cached(
+        "UPDATE events SET
+           parent_id = COALESCE(parent_id, ?2),
+           agent_id = COALESCE(agent_id, ?3),
+           tool_name = COALESCE(tool_name, ?4),
+           tool_use_id = COALESCE(tool_use_id, ?5),
+           prompt_id = COALESCE(prompt_id, ?6),
+           text_preview = COALESCE(text_preview, ?7),
+           input_blob = CASE WHEN input_preview IS NULL THEN ?9 ELSE input_blob END,
+           input_preview = COALESCE(input_preview, ?8),
+           output_blob = CASE WHEN output_preview IS NULL THEN ?11 ELSE output_blob END,
+           output_bytes = CASE WHEN output_preview IS NULL THEN ?12 ELSE output_bytes END,
+           output_truncated = CASE WHEN output_preview IS NULL THEN ?13 ELSE output_truncated END,
+           output_preview = COALESCE(output_preview, ?10),
+           exit_code_origin = CASE WHEN exit_code IS NULL THEN ?15 ELSE exit_code_origin END,
+           exit_code = COALESCE(exit_code, ?14),
+           is_error = max(is_error, ?16),
+           duration_ms = COALESCE(duration_ms, ?17),
+           model = COALESCE(model, ?18),
+           file_path = COALESCE(file_path, ?19),
+           file_change = COALESCE(file_change, ?20),
+           sources = ?21
+         WHERE id = ?1",
+    )?
+    .execute(params![
+        e.id.as_str(),
+        e.parent_id.as_ref().map(|p| p.as_str()),
+        e.agent_id,
+        e.tool_name,
+        e.tool_use_id,
+        e.prompt_id,
+        text_preview,
+        input_preview,
+        input_blob,
+        out.map(|o| o.preview.as_str()),
+        out.and_then(|o| o.blob.as_deref()),
+        out.map(|o| to_i64(o.total_bytes)),
+        out.is_some_and(|o| o.truncated),
+        e.exit_code,
+        e.exit_code_origin.and_then(|o| {
+            serde_json::to_value(o)
+                .ok()
+                .and_then(|v| v.as_str().map(str::to_owned))
+        }),
+        e.is_error,
+        e.duration_ms.map(to_i64),
+        e.model,
+        e.file.as_ref().map(|f| f.path.as_str()),
+        file_change,
+        sources,
+    ])?;
+    touch_file(conn, e)
 }
 
 /// File changes are stored as JSON; they go through the same redaction hook

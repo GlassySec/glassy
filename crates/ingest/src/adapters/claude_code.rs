@@ -656,7 +656,7 @@ fn tool_result(
 
 /// `Exit code N` at the start of a failed shell result (optionally after
 /// `Error: `).
-fn parse_exit_code(text: &str) -> Option<i32> {
+pub(crate) fn parse_exit_code(text: &str) -> Option<i32> {
     let t = text.trim_start();
     let t = t.strip_prefix("Error: ").unwrap_or(t);
     let rest = t.strip_prefix("Exit code ")?;
@@ -686,7 +686,7 @@ fn read_spill(session_dir: &Path, recorded: &str) -> Option<Vec<u8>> {
     Some(buf)
 }
 
-fn file_change_from_result(t: &Value) -> Option<FileChange> {
+pub(crate) fn file_change_from_result(t: &Value) -> Option<FileChange> {
     let path = str_field(t, "filePath")?;
     let patch = t.get("structuredPatch")?.as_array()?;
     let op = match str_field(t, "type") {
@@ -812,7 +812,7 @@ fn system(ctx: &FileCtx, rec: &Rec<'_>, out: &mut Out) {
     out.events.push(e);
 }
 
-fn classify_tool(name: &str) -> EventKind {
+pub(crate) fn classify_tool(name: &str) -> EventKind {
     match name {
         "Bash" | "PowerShell" => EventKind::ShellCommand,
         "Read" => EventKind::FileRead,
@@ -824,7 +824,7 @@ fn classify_tool(name: &str) -> EventKind {
     }
 }
 
-fn file_for_call(name: &str, input: &Value) -> Option<FileChange> {
+pub(crate) fn file_for_call(name: &str, input: &Value) -> Option<FileChange> {
     let op = match name {
         "Read" => FileOp::Read,
         "Write" => FileOp::Write,
