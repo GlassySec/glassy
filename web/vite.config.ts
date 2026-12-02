@@ -20,6 +20,16 @@ export default defineConfig({
     host: "127.0.0.1",
     port: 5173,
     strictPort: true,
+    // Dev loop: run `blackbox up --no-open --port 7777`, then open the printed
+    // sign-in link with the port changed to 5173. `changeOrigin` makes the
+    // Host header match what the server allows. Cookies ignore ports, so the
+    // session cookie works through the proxy.
+    proxy: Object.fromEntries(
+      ["/api", "/auth"].map((p) => [
+        p,
+        { target: process.env.BLACKBOX_API ?? "http://127.0.0.1:7777", changeOrigin: true },
+      ]),
+    ),
   },
   test: {
     environment: "jsdom",

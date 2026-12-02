@@ -191,8 +191,8 @@ The UI should be clean, fast, keyboard-friendly, dark and light, and look great 
 | — | dev container, pnpm, supply-chain CI, guardrails | done |
 | M2 | Claude Code transcript adapter (raw lines as zstd blobs, `BLACKBOX_CLAUDE_DIR`), fixtures, incremental import, watcher, insta snapshots | done |
 | M3 | minimal read API: axum on 127.0.0.1, token→cookie auth, Host/Origin guard, `/api/v1/sessions`, `/api/v1/sessions/:id/events`, embedded UI | done |
-| M4 | UI: sessions list and session replay (the hero screen), polished | **next** |
-| M5 | ledger, JCS, Ed25519 checkpoints, `verify`, proptests | |
+| M4 | UI: sessions list and session replay (the hero screen), polished | done |
+| M5 | ledger, JCS, Ed25519 checkpoints, `verify`, proptests | **next** |
 | M6 | risk engine (TOML rules, brush-parser, PowerShell tokenizer) and write-time redaction | |
 | M7 | search API, FTS, SSE; UI for search, risk feed, files view, live mode, export, command palette; Playwright | |
 | M8 | hook (per-session spool), dedupe merge, `setup claude-code` (hook only), `doctor` | |

@@ -1,0 +1,219 @@
+import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { ArrowLeft, Clock, Coins, Cpu, FolderGit2, GitBranch, Layers, Radio } from "lucide-react";
+
+import { Chip, RiskBadge } from "@/components/Chips";
+import { EmptyState } from "@/components/EmptyState";
+import { TimelineItemView } from "@/components/EventCards";
+import { Loading, QueryError } from "@/components/QueryState";
+import { fetchAllEvents, fetchSession, type Session } from "@/lib/api";
+import {
+  formatCost,
+  formatDateTime,
+  formatDuration,
+  formatTokens,
+  projectName,
+  shortModel,
+} from "@/lib/format";
+import { useHotkeys } from "@/lib/hotkeys";
+import { Link } from "@/components/Link";
+import { buildTimeline, itemKey, itemSeverity, type Item } from "@/lib/timeline";
+import { cn } from "@/lib/utils";
+
+function Meta({ icon, children, title }: { icon: ReactNode; children: ReactNode; title?: string }) {
+  return (
+    <span className="inline-flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-3.5" title={title}>
+      {icon}
+      <span className="truncate">{children}</span>
+    </span>
+  );
+}
+
+function SessionHeader({ s }: { s: Session }) {
+  const duration = s.started_at != null && s.ended_at != null ? s.ended_at - s.started_at : null;
+  const tokens = s.tokens.input + s.tokens.output + s.tokens.cache_read + s.tokens.cache_creation;
+  return (
+    <div className="border-b px-4 py-3">
+      <div className="flex items-center gap-3">
+        <Link
+          to="/"
+          aria-label="Back to sessions"
+          className="rounded-md p-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
+        >
+          <ArrowLeft className="size-4" />
+        </Link>
+        <h1 className="min-w-0 truncate text-base font-semibold tracking-tight">{s.title ?? "Untitled session"}</h1>
+        <RiskBadge severity={s.risk_max} />
+      </div>
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 pl-9">
+        <Meta icon={<FolderGit2 />} title={s.project_path ?? undefined}>
+          {projectName(s.project_path)}
+        </Meta>
+        {s.git_branch ? <Meta icon={<GitBranch />}>{s.git_branch}</Meta> : null}
+        <Meta icon={<Clock />}>
+          {formatDateTime(s.started_at)} · {formatDuration(duration)}
+        </Meta>
+        <Meta icon={<Layers />}>
+          {s.action_count} actions · {s.files_changed} files changed · {s.event_count} events
+        </Meta>
+        <Meta
+          icon={<Coins />}
+          title={`input ${s.tokens.input}, output ${s.tokens.output}, cache read ${s.tokens.cache_read}, cache write ${s.tokens.cache_creation}`}
+        >
+          {formatTokens(tokens)} tokens · {formatCost(s.cost_usd)}
+        </Meta>
+        {s.models.length ? (
+          <Meta icon={<Cpu />}>
+            <span className="inline-flex gap-1">
+              {s.models.map((m) => (
+                <Chip key={m}>{shortModel(m)}</Chip>
+              ))}
+            </span>
+          </Meta>
+        ) : null}
+      </div>
+    </div>
+  );
+}
+
+const RISK_TICK: Record<string, string> = {
+  critical: "bg-risk-critical",
+  high: "bg-risk-high",
+  medium: "bg-risk-medium",
+  low: "bg-risk-low",
+  info: "bg-risk-info",
+};
+
+const TICK_TONE: Record<Item["type"], string> = {
+  message: "bg-muted-foreground/30",
+  tool: "bg-muted-foreground/50",
+  subagent: "bg-primary/60",
+  result: "bg-muted-foreground/50",
+};
+
+/** A scrubber: one tick per timeline item, risky ones in risk colors. */
+function Minimap({ items, active, onJump }: { items: Item[]; active: number; onJump: (i: number) => void }) {
+  const n = Math.max(items.length, 1);
+  return (
+    <div className="relative w-4 shrink-0 border-l bg-muted/30" aria-label="Timeline overview">
+      {items.map((item, i) => {
+        const sev = itemSeverity(item);
+        const risky = sev !== "none";
+        if (!risky && items.length > 600 && i % Math.ceil(items.length / 600) !== 0) return null;
+        return (
+          <button
+            key={itemKey(item)}
+            type="button"
+            tabIndex={-1}
+            aria-label={`Jump to item ${i + 1}${risky ? ` (risk ${sev})` : ""}`}
+            onClick={() => onJump(i)}
+            className={cn(
+              "absolute left-0.5 h-[3px] w-3 rounded-sm",
+              risky ? cn("h-1", RISK_TICK[sev]) : TICK_TONE[item.type],
+              i === active && "bg-primary",
+            )}
+            style={{ top: `${(i / n) * 100}%` }}
+          />
+        );
+      })}
+    </div>
+  );
+}
+
+function Timeline({ items }: { items: Item[] }) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [active, setActive] = useState(-1);
+  // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual returns unmemoizable functions; this build doesn't use the React Compiler.
+  const virtualizer = useVirtualizer({
+    count: items.length,
+    getScrollElement: () => scrollRef.current,
+    estimateSize: () => 72,
+    overscan: 8,
+    initialRect: { width: 1024, height: 768 },
+  });
+  const risky = useMemo(
+    () => items.flatMap((it, i) => (itemSeverity(it) !== "none" ? [i] : [])),
+    [items],
+  );
+
+  const go = (i: number) => {
+    if (!items.length) return;
+    const next = Math.max(0, Math.min(items.length - 1, i));
+    setActive(next);
+    virtualizer.scrollToIndex(next, { align: "center" });
+  };
+  useHotkeys({
+    j: () => go(active + 1),
+    k: () => go(active - 1),
+    g: () => go(0),
+    G: () => go(items.length - 1),
+    n: () => {
+      const next = risky.find((i) => i > active);
+      if (next !== undefined) go(next);
+    },
+    N: () => {
+      const prev = [...risky].reverse().find((i) => i < active);
+      if (prev !== undefined) go(prev);
+    },
+  });
+
+  return (
+    <div className="flex min-h-0 flex-1">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto" aria-label="Session timeline" role="feed">
+        <div className="relative mx-auto w-full max-w-4xl" style={{ height: virtualizer.getTotalSize() }}>
+          {virtualizer.getVirtualItems().map((v) => {
+            const item = items[v.index];
+            if (!item) return null;
+            return (
+              <div
+                key={itemKey(item)}
+                data-index={v.index}
+                ref={virtualizer.measureElement}
+                role="article"
+                aria-posinset={v.index + 1}
+                aria-setsize={items.length}
+                className="absolute top-0 left-0 w-full px-4 py-1"
+                style={{ transform: `translateY(${v.start}px)` }}
+              >
+                <TimelineItemView item={item} active={v.index === active} />
+              </div>
+            );
+          })}
+        </div>
+      </div>
+      <Minimap items={items} active={active} onJump={go} />
+    </div>
+  );
+}
+
+export function SessionPage({ id }: { id: string }) {
+  const session = useQuery({ queryKey: ["session", id], queryFn: () => fetchSession(id) });
+  const events = useQuery({ queryKey: ["events", id], queryFn: () => fetchAllEvents(id) });
+  const items = useMemo(() => buildTimeline(events.data ?? []), [events.data]);
+
+  if (session.isPending) return <Loading label="Loading session…" />;
+  if (session.isError) return <QueryError error={session.error} what="Session" />;
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <SessionHeader s={session.data} />
+      <div className="flex items-center gap-3 border-b px-4 py-1.5 text-[11px] text-muted-foreground">
+        <span>
+          <kbd>j</kbd>/<kbd>k</kbd> step · <kbd>n</kbd>/<kbd>N</kbd> next/previous risky · <kbd>g</kbd>/<kbd>G</kbd> start/end
+        </span>
+        <span className="ml-auto">Exit codes are best-effort: Claude Code transcripts don't record them.</span>
+      </div>
+      {events.isPending ? (
+        <Loading label="Loading events…" />
+      ) : events.isError ? (
+        <QueryError error={events.error} what="Events" />
+      ) : items.length === 0 ? (
+        <EmptyState icon={<Radio />} title="No events in this session yet">
+          If the session is still running, new activity appears after a reload.
+        </EmptyState>
+      ) : (
+        <Timeline items={items} />
+      )}
+    </div>
+  );
+}

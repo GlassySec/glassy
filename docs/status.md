@@ -1,6 +1,6 @@
 # Status and handoff
 
-_Last updated: 2026-12-02, at the end of M3._
+_Last updated: 2026-12-02, at the end of M4._
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 ## Done
@@ -16,7 +16,8 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and histo
 | `3e4f4cf` | pnpm lockfile + `lucide-react` release-age exemption (DECISIONS #31) |
 | `4621815` | Dev container made portable: opt-in host transcripts, Codespaces-aware firewall (DECISIONS #32) |
 | `bc93fdc` | **M2**: Claude Code transcript adapter, incremental import, watcher, `import`/`up` (DECISIONS #33–43) |
-| M3 commit | **M3**: local read API, auth and guards, embedded UI, `up` serves (DECISIONS #44–48, `docs/api.md`) |
+| `040f461` | **M3**: local read API, auth and guards, embedded UI, `up` serves (DECISIONS #44–48, `docs/api.md`) |
+| M4 commit | **M4**: sessions list and session replay UI (DECISIONS #49–52) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
@@ -64,21 +65,40 @@ Known gaps carried forward:
   - a real-socket test of `start()`.
 - **Verified by hand:** `up --no-open` on the fixtures, then curl: login 303 + cookie → index (CSP) → hashed JS asset (immutable) → API; no cookie → 401; foreign Host → 403.
 
-## Next: M4, the UI (sessions list and session replay)
+### M4 results (2026-12-02)
 
-From the plan: a polished **sessions list** (virtualized; project, start, duration, agent, model, actions, files changed, risk badges, cost; filters) and **session replay**, the hero screen:
-- a timeline of prompts, assistant markdown and per-tool cards;
-- shell cards with a "best-effort" exit-code chip and collapsible output;
-- inline diffs and nested subagents;
-- risky-event glow and a minimap;
-- `j`/`k` and `n`/`N` keyboard navigation;
-- dark and light themes.
+- **Sessions list (`/`):**
+  - a virtualized table: title, project, branch, start, duration, models, actions, files, risk badge, cost;
+  - a filter box (`/` focuses it) and a project filter; `j`/`k`/`Enter`;
+  - empty and no-match states that say what to do.
+- **Session replay (`/sessions/:id`):**
+  - a metadata header (project, branch, time and duration, counts, tokens and cost, models);
+  - a virtualized timeline with prompt, assistant (safe markdown), thinking (collapsed), tool cards (per-tool icon, one-line summary, exit-code chip labeled **best-effort**, duration, collapsible output, inline diffs, created-file content), nested subagent cards, and system and error rows;
+  - risk glow (ring by severity) and a minimap that is a clickable scrubber with risky ticks in risk colors;
+  - `j`/`k`, `n`/`N` (risky), `g`/`G`.
+- **Errors:** "Sign-in link needed" on 401, not found, and server down, each with next steps.
+- **Tests (Vitest):**
+  - timeline join and nesting, the router and formatting;
+  - XSS payloads (script, `onerror` img, `javascript:` links, hostile file names and outputs) stay inert in Markdown and in every expanded card;
+  - list filter and keyboard open; replay keys; event paging; 401 and empty states.
+- **Contract check (ad hoc):** the real server's JSON for the fixtures, rendered through the timeline, joined every call with its result and nested the subagent's 3 steps.
+- **Dev loop:** `blackbox up --no-open --port 7777` plus `pnpm -C web dev`. Vite proxies `/api` and `/auth` (open the sign-in link on port 5173).
+- **Not verified here:** visual polish in a real browser. The container has no browser, so screenshots and Playwright come in M7. Please give it a look with `blackbox up`.
 
-Notes for M4:
-- **Data:** the API is in `docs/api.md`. Join `tool_result` to its call by `parent_id`; group subagent events under the `subagent` call through `agent_id`/`parent_id`.
-- **Dependencies the plan names:** TanStack Query and Virtual, react-router, react-markdown (no raw HTML), jsdiff. Each needs a justification, and the 3-day `minimumReleaseAge` applies.
-- **Dev loop:** add a Vite proxy for `/api` and `/auth` to a running `blackbox up --port <n>`. Cookies ignore ports, so logging in through the proxy works.
-- **Tests:** Vitest component tests with XSS payloads (prompts, commands, file names, outputs). Rendering stays text-only; lint already bans raw HTML.
+## Next: M5, the tamper-evident ledger
+
+From the plan:
+- `hash = sha256(JCS(record_without_hash) || prev_hash)` over **observations** (not merged events);
+- records include the raw and output blob hashes;
+- Ed25519 checkpoints every N records or 10 minutes (`{v, chain_id, seq, head_hash, count, time, key_id, sig, witnesses: []}`), with a key generated on first run with restrictive permissions;
+- `blackbox verify` reports the first broken seq;
+- proptests showing any edit, delete or reorder is detected;
+- honest docs: a local key doesn't stop someone who controls the machine.
+
+Notes for M5:
+- **Backfill:** observations ingested before M5 aren't in the ledger. Append them from the retained raw blobs (`events.raw_blob`, plus session-only records).
+- **Write path:** append in the same transaction as `IngestWriter::accept`.
+- **Dependencies to justify:** `ed25519-dalek` (named in the plan). JCS (RFC 8785) may be hand-rolled over `serde_json::Value`: sorted keys, and ECMAScript number formatting is the tricky part.
 
 ## Claude Code transcript format (learned from real files; not written down elsewhere)
 
