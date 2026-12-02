@@ -66,8 +66,8 @@ Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io 
 1. **Agent (milestone M9):**
    - Already done: `LICENSE`, `NOTICE`, `SECURITY.md`, `CONTRIBUTING.md`, `MAINTAINERS.md`, `CHANGELOG.md`, issue and PR templates, and the `public-safety` CI check.
    - cargo-dist configuration: release binaries for macOS, Linux and Windows, the npm installer package `glassbox-agent`, and the Homebrew formula;
-   - `docs/architecture.md`;
-   - `glassbox demo`, the performance pass, fuzzing, `purge`;
+   - done: `glassbox demo`, `purge`, `docs/architecture.md`;
+   - still to do: the performance pass and fuzzing;
    - then a version bump to `0.1.0` and a release-notes draft.
 
    The agent **doesn't** push the tag.

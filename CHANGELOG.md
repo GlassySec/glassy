@@ -17,8 +17,9 @@ The first release (0.1.0) is in preparation; nothing has been published yet.
 - **Secret redaction** in everything the timeline shows, search, risk explanations and exports.
 - **Tamper-evident ledger:** a hash chain over every ingested record, Ed25519-signed checkpoints, and `glassbox verify`.
 - **Export:** a self-contained, offline HTML report (strict CSP, no network), Markdown and JSON.
-- **Commands:** `glassbox` / `up`, `import`, `search`, `export`, `verify`, `setup claude-code`, `doctor`, `hook`.
+- **Commands:** `glassbox` / `up`, `import`, `search`, `export`, `verify`, `setup claude-code`, `doctor`, `hook`, `demo` (synthetic sessions in a throwaway folder) and `purge` (deletes only glassbox's own files, after confirmation).
 - Security policy, contribution and maintainer guides, and public-repo safety checks in CI.
+- `docs/architecture.md`: how the pieces fit together.
 
 ### Changed
 - The project was renamed from its working name `blackbox` to **glassbox** (package `glassbox-agent`). Old hook entries and an old data directory are recognized; see `docs/RENAMING.md`.

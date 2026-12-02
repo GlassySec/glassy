@@ -4,7 +4,7 @@
 
 glassbox imports everything your coding agent did (prompts, assistant messages, tool calls, shell commands, file edits, subagents) into a local database. You can then browse, replay and verify it in a fast web UI on your own machine. Nothing leaves your computer.
 
-> **Status: early development (pre-v0.1).** Sessions import, live recording, the sessions list and replay UI, full-text search, risk highlighting and the risk feed, the files view, live updates, export (HTML, Markdown, JSON), the optional Claude Code hook, `setup`, `doctor`, secret redaction and the tamper-evident ledger all work today. A demo mode and packaged installers come next (see [Roadmap](#roadmap)). There is no packaged release yet; [run it from source](#quickstart-from-source). Once released, it will install as the `glassbox-agent` package (`npx glassbox-agent`, `cargo install glassbox-agent`); the command is `glassbox`.
+> **Status: early development (pre-v0.1).** Sessions import, live recording, the sessions list and replay UI, full-text search, risk highlighting and the risk feed, the files view, live updates, export (HTML, Markdown, JSON), the optional Claude Code hook, `setup`, `doctor`, secret redaction and the tamper-evident ledger all work today. Try it safely with `glassbox demo`. Packaged installers come next (see [Roadmap](#roadmap)). There is no packaged release yet; [run it from source](#quickstart-from-source). Once released, it will install as the `glassbox-agent` package (`npx glassbox-agent`, `cargo install glassbox-agent`); the command is `glassbox`.
 
 <!-- GIF placeholder: replay of a session in the UI -->
 
@@ -42,6 +42,7 @@ pnpm -C web install --frozen-lockfile
 pnpm -C web build                    # the UI is embedded into the binary at build time
 cargo install --path crates/cli      # installs the `glassbox` command
 glassbox                             # import, start the local UI, open the browser
+glassbox demo                        # or: explore synthetic sessions first, without your own data
 ```
 
 `glassbox` (the same as `glassbox up`) imports your sessions and starts a server on `127.0.0.1`. It opens a one-time sign-in link in your browser and keeps recording new activity until you press Ctrl-C.
@@ -57,8 +58,8 @@ glassbox                             # import, start the local UI, open the brow
 | `glassbox export <session> [--format html\|md\|json] [-o FILE] [--no-redact]` | Export a session. HTML (the default, written to `glassbox-<session>.html`) is a single self-contained file that opens offline. Markdown and JSON go to stdout unless `-o` is given. Exports are redacted. `--no-redact` (JSON only) adds raw records, and the file is created owner-only. The UI offers the same redacted downloads. |
 | `glassbox setup claude-code [--dry-run] [--remove] [--settings FILE]` | Install the optional Claude Code hook for faster live updates. It edits only glassbox's own entries in `~/.claude/settings.json` (or `$CLAUDE_CONFIG_DIR`), keeps a backup, never touches OTEL settings, and re-running is safe. `--remove` uninstalls it. |
 | `glassbox doctor [--settings FILE]` | Check the data directory's privacy, the database, the last ingest per source, the transcripts directory, and the hook installation. Each problem comes with what to do about it. |
-
-`purge` and `demo` are listed in `--help` but not implemented yet.
+| `glassbox demo [--port N] [--no-open]` | Try glassbox without your own data. It serves five synthetic sessions with risky moments (a `.env` read, `rm -rf` outside the project, `curl \| sh`, a force push, a package install, CI and shell-startup edits, prompt injection, and a subagent). Everything lives in a throwaway temp folder that's replaced on each run; your data directory and Claude Code folder are never touched. |
+| `glassbox purge [--yes]` | Permanently delete everything glassbox stored (database, ledger signing key, hook spool). It lists what it will delete and asks you to type `purge` (or pass `--yes`). Only glassbox's own files are removed; your Claude Code transcripts stay. Stop a running `glassbox` first, and run `glassbox setup claude-code --remove` if you installed the hook. |
 
 ### Environment variables
 
@@ -149,6 +150,7 @@ All development happens in an isolated dev container (Rust, Node 24, pnpm, and a
 | [docs/plan.md](docs/plan.md) | The approved v0.1 plan and milestones |
 | [docs/status.md](docs/status.md) | Current progress, findings, what's next |
 | [DECISIONS.md](DECISIONS.md) | Every design decision, with reasons |
+| [docs/architecture.md](docs/architecture.md) | How the pieces fit: ingest, storage, ledger, risk engine, server security |
 | [docs/event-schema.md](docs/event-schema.md) | The event model, dedupe keys, the ledger |
 | [docs/api.md](docs/api.md) | The local HTTP API and its security rules |
 | [docs/PUBLIC_REPO_SAFETY.md](docs/PUBLIC_REPO_SAFETY.md) | Rules every commit must follow (no secrets, no personal data) |

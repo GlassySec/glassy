@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
+mod demo;
 mod doctor;
 mod setup;
 
@@ -153,32 +154,28 @@ fn main() -> ExitCode {
 }
 
 fn run(command: Command) -> anyhow::Result<ExitCode> {
-    let milestone = match command {
-        Command::Up { port, no_open } => return up(port, no_open),
-        Command::Import { path } => return import_cmd(path),
-        Command::Verify => return verify_cmd(),
-        Command::Search { query, limit } => return search_cmd(&query, limit),
+    match command {
+        Command::Up { port, no_open } => up(port, no_open),
+        Command::Import { path } => import_cmd(path),
+        Command::Verify => verify_cmd(),
+        Command::Search { query, limit } => search_cmd(&query, limit),
         Command::Export {
             session_id,
             format,
             output,
             no_redact,
-        } => return export_cmd(&session_id, format, output, no_redact),
+        } => export_cmd(&session_id, format, output, no_redact),
         Command::Setup {
             agent: SetupAgent::ClaudeCode,
             dry_run,
             remove,
             settings,
-        } => return setup_cmd(dry_run, remove, settings),
-        Command::Doctor { settings } => return doctor_cmd(settings),
-        Command::Purge { .. } | Command::Demo { .. } => 9,
-        Command::Hook => return Ok(ExitCode::SUCCESS),
-    };
-    eprintln!(
-        "{}: this command is not implemented yet (milestone {milestone}).",
-        product::NAME
-    );
-    Ok(ExitCode::from(2))
+        } => setup_cmd(dry_run, remove, settings),
+        Command::Doctor { settings } => doctor_cmd(settings),
+        Command::Purge { yes } => purge_cmd(yes),
+        Command::Demo { port, no_open } => demo_cmd(port, no_open),
+        Command::Hook => Ok(ExitCode::SUCCESS),
+    }
 }
 
 fn open_store() -> anyhow::Result<Store> {
@@ -669,6 +666,138 @@ fn doctor_cmd(settings: Option<PathBuf>) -> anyhow::Result<ExitCode> {
     } else {
         ExitCode::SUCCESS
     })
+}
+
+/// Files and folders glassbox creates in its data directory. `purge` deletes
+/// exactly these (current and pre-rename names), never anything else.
+const DATA_ENTRIES: &[&str] = &[
+    "glassbox.db",
+    "glassbox.db-wal",
+    "glassbox.db-shm",
+    "blackbox.db",
+    "blackbox.db-wal",
+    "blackbox.db-shm",
+    "checkpoint-signing.key",
+    "spool",
+];
+
+fn dir_size(p: &std::path::Path) -> u64 {
+    match std::fs::symlink_metadata(p) {
+        Ok(m) if m.is_dir() => std::fs::read_dir(p)
+            .into_iter()
+            .flatten()
+            .flatten()
+            .map(|e| dir_size(&e.path()))
+            .sum(),
+        Ok(m) => m.len(),
+        Err(_) => 0,
+    }
+}
+
+fn purge_cmd(yes: bool) -> anyhow::Result<ExitCode> {
+    use std::io::{BufRead as _, Write as _};
+    let dir = DataDir::resolve()?;
+    let root = dir.root();
+    let present: Vec<PathBuf> = DATA_ENTRIES
+        .iter()
+        .map(|n| root.join(n))
+        .filter(|p| std::fs::symlink_metadata(p).is_ok())
+        .collect();
+    if present.is_empty() {
+        println!(
+            "Nothing to delete: {} doesn't contain {} data.",
+            root.display(),
+            product::NAME
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let bytes: u64 = present.iter().map(|p| dir_size(p)).sum();
+    println!(
+        "This permanently deletes all {} data in {} ({:.1} MB):",
+        product::NAME,
+        root.display(),
+        bytes as f64 / 1_048_576.0
+    );
+    for p in &present {
+        println!("  {}", p.display());
+    }
+    println!(
+        "That includes every imported session, the tamper-evident ledger and its signing key.\n\
+         Stop any running `{}` first. Your Claude Code transcripts are not touched.",
+        product::NAME
+    );
+    if !yes {
+        if !std::io::stdin().is_terminal() {
+            eprintln!(
+                "{}: refusing to purge without confirmation; pass --yes",
+                product::NAME
+            );
+            return Ok(ExitCode::from(2));
+        }
+        print!("Type `purge` to confirm: ");
+        std::io::stdout().flush()?;
+        let mut answer = String::new();
+        std::io::stdin().lock().read_line(&mut answer)?;
+        if answer.trim() != "purge" {
+            println!("Cancelled; nothing was deleted.");
+            return Ok(ExitCode::from(1));
+        }
+    }
+    for p in &present {
+        let r = if std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir()) {
+            std::fs::remove_dir_all(p)
+        } else {
+            std::fs::remove_file(p)
+        };
+        r.with_context(|| format!("deleting {}", p.display()))?;
+    }
+    // Remove the directory itself only if nothing else is in it.
+    let _ = std::fs::remove_dir(root);
+    println!("Deleted.");
+    println!(
+        "If you installed the Claude Code hook, also run `{} setup claude-code --remove`.",
+        product::NAME
+    );
+    Ok(ExitCode::SUCCESS)
+}
+
+fn demo_cmd(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
+    let root = demo::demo_root();
+    demo::reset(&root).with_context(|| format!("preparing {}", root.display()))?;
+    let projects = root.join("claude").join("projects");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    demo::write_sessions(&projects, now).context("writing the demo sessions")?;
+    let data = DataDir::at(root.join("data"));
+    let mut store = Store::open_data_dir(&data).context("creating the demo database")?;
+    {
+        let mut w = IngestWriter::new(&mut store);
+        ClaudeCodeAdapter::new(&projects).poll(&mut w)?;
+        w.checkpoint()?;
+    }
+    drop(store);
+    let server = start_server(&data, port)?;
+    let url = server.login_url();
+    println!(
+        "{} demo: synthetic sessions only. Your real data and Claude Code folder are not touched.\n\
+         (Demo data lives in {} and is replaced on the next run.)\n\n\
+         Open this sign-in link:\n\n  {url}\n\nPress Ctrl-C to stop.",
+        product::NAME,
+        root.display()
+    );
+    if !no_open && !open_browser(&url) {
+        println!("(Couldn't open a browser automatically; copy the link above.)");
+    }
+    loop {
+        std::thread::park();
+    }
+}
+
+fn start_server(data: &DataDir, port: u16) -> anyhow::Result<glassbox_server::Running> {
+    glassbox_server::start(&data.db_path(), port)
+        .with_context(|| format!("starting the local server on 127.0.0.1:{port}"))
 }
 
 fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {

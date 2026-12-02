@@ -413,3 +413,73 @@ fn setup_and_doctor_round_trip() -> R {
     assert_eq!(std::fs::read_to_string(&settings)?.trim(), "{}");
     Ok(())
 }
+
+#[test]
+fn purge_deletes_only_glassbox_files_and_needs_confirmation() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    let out = glassbox(&data)
+        .arg("import")
+        .arg("--path")
+        .arg(fixtures())
+        .output()?;
+    assert!(out.status.success());
+    // Something glassbox didn't create, e.g. GLASSBOX_DATA_DIR pointed at a busy folder.
+    std::fs::write(data.join("notes.txt"), "keep me")?;
+
+    // No terminal and no --yes: refuses, deletes nothing.
+    let out = glassbox(&data)
+        .arg("purge")
+        .stdin(std::process::Stdio::null())
+        .output()?;
+    assert_eq!(out.status.code(), Some(2));
+    assert!(data.join("glassbox.db").exists());
+
+    let out = glassbox(&data).args(["purge", "--yes"]).output()?;
+    let stdout = String::from_utf8(out.stdout)?;
+    assert!(out.status.success(), "{stdout}");
+    assert!(stdout.contains("Deleted."), "{stdout}");
+    assert!(!data.join("glassbox.db").exists());
+    assert!(!data.join("checkpoint-signing.key").exists());
+    assert_eq!(std::fs::read_to_string(data.join("notes.txt"))?, "keep me");
+
+    // Nothing left to delete.
+    let out = glassbox(&data).args(["purge", "--yes"]).output()?;
+    assert!(out.status.success());
+    assert!(String::from_utf8(out.stdout)?.contains("Nothing to delete"));
+    Ok(())
+}
+
+#[test]
+fn demo_serves_synthetic_data_without_touching_the_real_data_dir() -> R {
+    use std::io::{BufRead as _, BufReader};
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    let scratch = tmp.path().join("tmp");
+    std::fs::create_dir(&scratch)?;
+    let mut child = glassbox(&data)
+        .args(["demo", "--no-open", "--port", "0"])
+        .env("TMPDIR", &scratch)
+        .env("TMP", &scratch)
+        .env("TEMP", &scratch)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()?;
+    let stdout = child.stdout.take().ok_or("no stdout")?;
+    let mut url = None;
+    for line in BufReader::new(stdout).lines() {
+        let line = line?;
+        if let Some(u) = line.trim().strip_prefix("http://127.0.0.1:") {
+            url = Some(u.to_owned());
+            break;
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    assert!(url.is_some(), "the demo printed no sign-in link");
+    let demo = scratch.join("glassbox-demo");
+    assert!(demo.join(".glassbox-demo").exists());
+    assert!(demo.join("data").join("glassbox.db").exists());
+    assert!(!data.exists(), "demo must not create the real data dir");
+    Ok(())
+}

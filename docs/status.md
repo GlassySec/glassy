@@ -1,13 +1,13 @@
 # Status and handoff
 
-_Last updated: 2026-12-03, after M8 (next: M9)._
+_Last updated: 2026-12-03, during M9 (demo, purge and docs done; next: packaging, performance, fuzzing)._
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 ## Resume here (state at end of 2026-12-02)
 
 **Where things are:**
 - M1–M8 are done, committed and pushed to `main`.
-- **Next is M9**: demo, packaging (cargo-dist; needs the published name), LICENSE/SECURITY/CONTRIBUTING docs, performance pass, fuzzing, `purge` (see "Next: M9" below).
+- **M9 is in progress.** Done: governance docs, `demo`, `purge`, `docs/architecture.md`. Next: cargo-dist packaging (no publishing), the performance pass, fuzz targets, the JSONL poll-loop cleanup (see "Next: M9" below).
 - The working tree is clean.
 - Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
 
@@ -67,7 +67,8 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `369dfcc` | **M8**: hook, spool adapter, cross-source merge, `setup claude-code`, `doctor`, MSRV 1.89 (DECISIONS #75–80) |
 | `46a23c4` | Renaming checklist (DECISIONS #81) |
 | `b60a8e6` | Rename to **glassbox** (package `glassbox-agent`), compatibility for the old name, `docs/MAINTAINER_TODO.md` (DECISIONS #82) |
-| governance commit | LICENSE, NOTICE, SECURITY, CONTRIBUTING, MAINTAINERS, CHANGELOG, issue and PR templates, `public-safety` CI job (DECISIONS #83) |
+| `e450406` | LICENSE, NOTICE, SECURITY, CONTRIBUTING, MAINTAINERS, CHANGELOG, issue and PR templates, `public-safety` CI job (DECISIONS #83) |
+| M9a (next commit) | `glassbox demo`, `glassbox purge`, `docs/architecture.md` (DECISIONS #84–86) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
@@ -226,12 +227,12 @@ First push to `github.com/momo774/blackbox` on 2026-12-02, after a clean `--hist
 ## Next: M9, demo, packaging, docs, performance, fuzzing
 
 From the plan:
-- **`glassbox demo`:** synthetic sessions with dramatic risky moments, good enough for README screenshots. It must use a throwaway data dir and never touch real data.
+- **`glassbox demo`:** done (DECISIONS #84). Still to do: a README GIF from it (needs a screen recorder on the maintainer's machine).
 - **Packaging:** a cargo-dist config (release binaries for macOS/Linux/Windows, a Homebrew formula, an npm installer) **without publishing**; the user releases. This needs the **published name** decided (`glassbox` is probably taken).
-- **Docs:** `LICENSE` (the full Apache-2.0 text: fetch it from apache.org or GitHub, which may need the allowlist), `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md`, `docs/architecture.md`.
+- **Docs:** done: `LICENSE`, `NOTICE`, `SECURITY.md`, `CONTRIBUTING.md`, `MAINTAINERS.md`, `CHANGELOG.md`, `docs/architecture.md`.
 - **Performance:** generate 1 GB of transcripts, measure import time, DB size and FTS index size, and keep typical queries under 100 ms. Consider parallel parsing only if needed.
 - **Fuzz targets** for the transcript and spool parsers (nightly; CI only).
-- **`purge`:** delete all glassbox data (with confirmation).
+- **`purge`:** done (DECISIONS #85).
 - **Cleanup:** the duplicated JSONL poll loop in `claude_code.rs` and `claude_hook.rs` could share one generic function.
 
 ## Claude Code transcript format (learned from real files; not written down elsewhere)

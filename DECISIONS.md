@@ -193,3 +193,15 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - A `public-safety` CI job runs `scripts/check-public-safety.sh --range` on every push and PR: content, new file names and commit messages, but not contributors' git identities, which are theirs to choose.
     - Hooks and CI invoke the script through `bash`. Its executable bit was recorded as 644 because the repo uses `core.filemode=false` (created on Windows); that's now fixed in the index.
     - **License:** the official Apache-2.0 text (byte-identical to apache.org's `LICENSE-2.0.txt`, verified by SHA-256), with "The glassbox authors" as copyright holder in `NOTICE`, a common form for multi-contributor projects that names no individual.
+
+## M9: demo, purge, docs
+
+84. **`glassbox demo` is fully isolated from real data.**
+    - It writes five synthetic Claude Code sessions (plus one subagent) into `<temp>/glassbox-demo/claude/projects`, imports them through the normal adapter into `<temp>/glassbox-demo/data`, and serves that database. It ignores `GLASSBOX_DATA_DIR` and `GLASSBOX_CLAUDE_DIR` entirely.
+    - The folder is recreated on every run. It's only deleted if it carries the `.glassbox-demo` marker file, so a pre-existing folder with that name is never wiped.
+    - Timestamps are relative to "now", so the demo always looks recent. Secret-shaped values are built at runtime and are obviously fake. A test checks that the expected rules fire (8 rule ids), that the fake secret never reaches a preview, and that the subagent is linked.
+85. **`glassbox purge` deletes an allowlist, never a directory tree.**
+    - It removes only the files glassbox creates (`glassbox.db` and its `-wal`/`-shm`, the pre-rename `blackbox.db` equivalents, `checkpoint-signing.key`, `spool/`), then removes the data directory only if it's now empty. A user-written `rules.toml` is kept on purpose. So `GLASSBOX_DATA_DIR=$HOME purge` can't delete anything else.
+    - It lists the paths and their size first and asks the user to type `purge`. Without a terminal it refuses unless `--yes` is given (exit code 2).
+    - It doesn't touch the Claude Code hook in `settings.json`; it tells the user to run `setup claude-code --remove`. Editing another tool's settings during a deletion is surprising, and `setup` already does it carefully.
+86. **Unimplemented-command plumbing removed.** Every command is now implemented, so the "not implemented yet (milestone N)" path and its exit code 2 are gone.
