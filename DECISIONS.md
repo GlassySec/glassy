@@ -177,3 +177,7 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - The hook command is this binary's absolute path, quoted. On Windows the verbatim `\\?\` prefix from `canonicalize` is dropped, because many shells can't execute it.
 79. **`serde_json` with `preserve_order`** (adds `indexmap` and `hashbrown`), so `setup` keeps the user's `settings.json` keys in their order instead of alphabetizing them. Workspace-wide effect: only JSON snapshot key order changed (verified identical content). JCS canonicalization sorts keys itself, so ledger hashes are unaffected.
 80. **`doctor`:** data-dir privacy (Unix modes; on Windows, a pointer to `icacls`), the database and last ingest per source (from the ledger), the transcripts dir, the hook installed for every event, the hook command pointing at an existing executable and at *this* binary, and any spool backlog. Warnings explain; only real problems give exit code 1. A missing hook is just a warning, since transcripts work without it.
+
+## Naming
+
+81. **`blackbox` stays the working name until the maintainers choose the final one.** The rename will cover everything (command, UI, docs, data directory, environment variables), done in one commit by following `docs/RENAMING.md`. That includes keeping `setup` able to recognize and replace old hook entries, and telling existing users how to move their data directory. Packaging (M9) uses the working name as a placeholder and publishes nothing.

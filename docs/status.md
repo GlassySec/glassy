@@ -20,7 +20,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 **Decisions still open (defaults in brackets):**
 - **Playwright:** decided, CI only (DECISIONS #74). Allowlisting the Playwright download hosts would let agents run it locally too.
-- **Published crate/npm name** before M9 packaging (`blackbox` is probably taken).
+- **Final product name:** not decided yet; `blackbox` is a working name (DECISIONS #81). When it is chosen, rename everything following `docs/RENAMING.md`, and re-check that the package names are free on crates.io and npm first.
 - **VS Code marketplace/server hosts on the firewall allowlist:** [keep].
 - **OWASP ids** on risk rules: shipped "unverified". Verify before release.
 - Remove the `lucide-react@1.84.0` release-age exemption once that version is more than 3 days old (DECISIONS #31).
@@ -333,7 +333,7 @@ There are 21 types. Most are undocumented internals.
 ## Open questions (ask the user when relevant; don't block on them)
 
 - ~~Repository URL~~: resolved; `https://github.com/momo774/blackbox` (in `Cargo.toml`).
-- **Published name:** `blackbox` is probably taken on crates.io and npm, so `npx blackbox` needs a free name. Decide before M9's cargo-dist config.
+- **Product name:** pending a decision by the maintainers; `blackbox` is a placeholder (DECISIONS #81, `docs/RENAMING.md`).
 - **OWASP ASI IDs:** shipped marked "unverified" (user chose this, DECISIONS #64). Verify against the official list before release (or allowlist genai.owasp.org).
 - **pnpm build-script approvals:** settle them once the first `pnpm install` has run in the container.
 - **Dev container firewall:** whether to keep the VS Code marketplace and server domains. They were added beyond the requested list; the user hasn't objected yet.
