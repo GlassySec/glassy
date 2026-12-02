@@ -97,3 +97,7 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - Its public key is recorded in `meta` on first use, and a replaced key file is refused or reported.
     - The threat model is stated plainly in docs: a local key doesn't stop someone with full control of the machine. Checkpoints carry `witnesses[]` for future external anchoring.
 57. **`ed25519-dalek` 3 with default features.** Seeds come from `getrandom`, so its `rand_core` feature isn't needed. **No `proptest`:** the chain tests are *exhaustive* over a 25-record chain (every edit, re-hashed edit, non-canonical rewrite, deletion, and adjacent swap including renumbered ones). That's stronger than sampling and adds no dependency.
+
+## After M5
+
+58. **The Windows data-dir ACL is "protected, private", not "exactly one entry"** (refines #15). After `/inheritance:r` and the user's grant, broad groups (Everyone, Authenticated Users, Users, Guests, CREATOR OWNER) are explicitly removed. Explicit SYSTEM and Administrators entries, which Windows adds from the process's default DACL when nothing is inherited (as on CI runners), are allowed: both can take ownership of any file anyway, and OpenSSH applies the same rule to private keys. The test reads the SDDL (`icacls /save`, raw SIDs), so it doesn't depend on the display language.

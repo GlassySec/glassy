@@ -15,6 +15,7 @@ v0.1 supports Claude Code only. Codex and Cursor are documented adapter stubs. T
    - `cargo clippy --workspace --all-targets -- -D warnings`
    - `cargo test --workspace`
    - `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`
+   - an updated `README.md` (what works, commands, roadmap)
    - a **local** git commit
 2. Never push or publish.
 3. When something isn't covered, choose the simpler and safer option and record it in `DECISIONS.md`.

@@ -91,8 +91,11 @@ pub fn restrict_file(path: &Path) -> io::Result<()> {
     std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))
 }
 
-/// Restrict a directory to the current user: remove inherited ACEs and grant
-/// full control to the current user's SID only, inherited by new children.
+/// Restrict a directory to the current user: remove inherited ACEs, grant
+/// full control to the current user's SID (inherited by new children), and
+/// strip broad groups (Everyone, Users, …). Explicit SYSTEM and Administrators
+/// entries, which Windows adds to new objects when nothing is inherited, are
+/// left alone: both can take any file anyway (DECISIONS.md).
 ///
 /// Uses the built-in `icacls` and `whoami` tools rather than raw Win32 calls,
 /// which keeps `#![forbid(unsafe_code)]` and avoids a large dependency.
@@ -114,7 +117,7 @@ mod windows_acl {
     use std::sync::OnceLock;
 
     /// The current user's SID, e.g. `S-1-5-21-…`.
-    fn current_user_sid() -> io::Result<String> {
+    pub(crate) fn current_user_sid() -> io::Result<String> {
         static SID: OnceLock<Result<String, String>> = OnceLock::new();
         SID.get_or_init(|| {
             let out = Command::new("whoami")
@@ -152,13 +155,38 @@ mod windows_acl {
         if is_dir {
             cmd.arg("/T"); // apply to anything already inside
         }
+        run(cmd, path)?;
+
+        // Broad principals that may be explicit entries on a pre-existing
+        // directory: Everyone, Authenticated Users, Users, Guests, CREATOR OWNER.
+        let mut strip = Command::new("icacls");
+        strip.arg(path).arg("/remove");
+        strip.args(BROAD_SIDS.iter().map(|s| format!("*{s}")));
+        strip.arg("/Q");
+        if is_dir {
+            strip.arg("/T");
+        }
+        run(strip, path)
+    }
+
+    /// Well-known SIDs that must never have access to the data directory.
+    pub(crate) const BROAD_SIDS: [&str; 5] = [
+        "S-1-1-0",      // Everyone
+        "S-1-5-11",     // Authenticated Users
+        "S-1-5-32-545", // Users
+        "S-1-5-32-546", // Guests
+        "S-1-3-0",      // CREATOR OWNER
+    ];
+
+    fn run(mut cmd: Command, path: &Path) -> io::Result<()> {
         let out = cmd.output()?;
         if out.status.success() {
             Ok(())
         } else {
             Err(io::Error::other(format!(
-                "icacls failed on {}: {}",
+                "icacls failed on {}: {} {}",
                 path.display(),
+                String::from_utf8_lossy(&out.stdout).trim(),
                 String::from_utf8_lossy(&out.stderr).trim()
             )))
         }
@@ -193,21 +221,68 @@ mod tests {
         Ok(())
     }
 
+    /// The directory's DACL in SDDL form, via `icacls /save` (UTF-16 output,
+    /// SIDs not display names, so it works in any Windows language).
+    #[cfg(windows)]
+    fn sddl_of(path: &Path) -> Result<String, Error> {
+        let tmp = tempfile::tempdir()?;
+        let save = tmp.path().join("acl.txt");
+        let out = std::process::Command::new("icacls")
+            .arg(path)
+            .arg("/save")
+            .arg(&save)
+            .output()?;
+        assert!(out.status.success(), "icacls /save failed: {out:?}");
+        let bytes = std::fs::read(&save)?;
+        let units: Vec<u16> = bytes
+            .chunks_exact(2)
+            .map(|c| u16::from_le_bytes([c[0], c[1]]))
+            .filter(|u| *u != 0xFEFF)
+            .collect();
+        let text = String::from_utf16_lossy(&units);
+        Ok(text
+            .lines()
+            .find(|l| l.contains("D:"))
+            .unwrap_or_default()
+            .trim()
+            .to_owned())
+    }
+
     #[cfg(windows)]
     #[test]
-    fn windows_acl_is_protected_and_single_user() -> Result<(), Error> {
+    fn windows_acl_is_protected_and_private() -> Result<(), Error> {
         let tmp = tempfile::tempdir()?;
         let dd = DataDir::at(tmp.path().join("bb"));
         dd.ensure()?;
-        let out = std::process::Command::new("icacls")
-            .arg(dd.root())
-            .output()?;
-        let text = String::from_utf8_lossy(&out.stdout);
-        // Exactly one ACE line for the directory (the current user), and no
-        // inherited "(I)" entries.
-        let aces: Vec<&str> = text.lines().filter(|l| l.contains(":(")).collect();
-        assert_eq!(aces.len(), 1, "unexpected ACL: {text}");
-        assert!(!aces[0].contains("(I)"), "ACE is inherited: {text}");
+        let me = windows_acl::current_user_sid()?;
+        for path in [dd.root().to_path_buf(), dd.spool_dir()] {
+            let sddl = sddl_of(&path)?;
+            let dacl = &sddl[sddl.find("D:").unwrap_or(0) + 2..];
+            // Protected: nothing is inherited from the parent.
+            assert!(dacl.starts_with('P'), "DACL not protected: {sddl}");
+            let aces: Vec<Vec<&str>> = dacl
+                .split('(')
+                .skip(1)
+                .map(|a| a.split(')').next().unwrap_or("").split(';').collect())
+                .collect();
+            assert!(!aces.is_empty(), "no ACEs: {sddl}");
+            let mut mine = false;
+            for ace in &aces {
+                // type;flags;rights;object;inherit-object;sid
+                let (flags, rights, sid) = (ace[1], ace[2], ace[5]);
+                assert!(!flags.contains("ID"), "inherited ACE {ace:?}: {sddl}");
+                let allowed = sid == me || ["SY", "BA", "S-1-5-18", "S-1-5-32-544"].contains(&sid);
+                assert!(allowed, "unexpected principal {sid}: {sddl}");
+                assert!(
+                    !windows_acl::BROAD_SIDS.contains(&sid),
+                    "broad group {sid}: {sddl}"
+                );
+                if sid == me && ace[0] == "A" && rights == "FA" {
+                    mine = true;
+                }
+            }
+            assert!(mine, "current user lacks full control: {sddl}");
+        }
         Ok(())
     }
 }

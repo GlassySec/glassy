@@ -1,0 +1,125 @@
+# blackbox
+
+**A local-first flight recorder and session replay for AI coding agents.**
+
+blackbox imports everything your coding agent did (prompts, assistant messages, tool calls, shell commands, file edits, subagents) into a local database. You can then browse, replay and verify it in a fast web UI on your own machine. Nothing leaves your computer.
+
+> **Status: early development (pre-v0.1).** Sessions import, live recording, the sessions list and replay UI, and the tamper-evident ledger all work today. Risk highlighting, search, export and the hook come next (see [Roadmap](#roadmap)). There is no packaged release yet; [run it from source](#quickstart-from-source).
+
+<!-- GIF placeholder: replay of a session in the UI -->
+
+## What it does
+
+- **Imports Claude Code sessions,** past ones and new ones live as they happen, from `~/.claude/projects` on macOS, Linux and Windows.
+- **Replays a session** as a timeline:
+  - prompts and assistant replies (safely rendered markdown);
+  - tool calls joined with their results;
+  - shell commands with output and a best-effort exit code;
+  - inline diffs for file edits;
+  - subagents nested under the task that launched them.
+
+  Keyboard: `j`/`k` steps through events, `g`/`G` jumps to start/end, and `n`/`N` jumps between risky events.
+- **Keeps history after Claude Code deletes it.** Claude Code removes old transcripts after a while (`cleanupPeriodDays`). blackbox stores each raw record compressed in its own database, so replay and verification keep working.
+- **Makes tampering evident.** Every ingested record is appended to a hash chain, and the chain head is signed periodically. `blackbox verify` reports the first record that was edited, deleted or reordered (see [Tamper evidence](#tamper-evidence-honestly)).
+
+## Quickstart (from source)
+
+Requirements: [Rust](https://rustup.rs) (stable), [Node.js 24](https://nodejs.org) and [pnpm](https://pnpm.io) (`corepack enable pnpm`).
+
+```bash
+git clone https://github.com/momo774/blackbox.git
+cd blackbox
+pnpm -C web install --frozen-lockfile
+pnpm -C web build                    # the UI is embedded into the binary at build time
+cargo install --path crates/cli      # installs the `blackbox` command
+blackbox                             # import, start the local UI, open the browser
+```
+
+`blackbox` (the same as `blackbox up`) imports your sessions and starts a server on `127.0.0.1`. It opens a one-time sign-in link in your browser and keeps recording new activity until you press Ctrl-C.
+
+### Commands
+
+| Command | What it does |
+|---|---|
+| `blackbox` / `blackbox up [--port N] [--no-open]` | Import, serve the UI on 127.0.0.1, open the browser, and keep watching for new activity. |
+| `blackbox import [--path DIR]` | Import without starting the server. `--path` takes a `projects` directory, one project directory, or one transcript file. |
+| `blackbox verify` | Check the tamper-evident ledger, every stored blob it references, and the signed checkpoints. Exit code 1 means a problem was found. |
+
+`search`, `export`, `setup`, `doctor`, `purge` and `demo` are listed in `--help` but not implemented yet.
+
+### Environment variables
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `BLACKBOX_CLAUDE_DIR` | `~/.claude` (`%USERPROFILE%\.claude`) | Claude Code directory to import from; its `projects` folder is read. |
+| `BLACKBOX_DATA_DIR` | see below | Where blackbox keeps its database and keys. |
+| `BLACKBOX_LOG` | `warn` | Log filter, for example `info` or `blackbox_ingest=debug`. |
+
+## Privacy: what is stored, and where
+
+- **Everything stays local.** There is no telemetry and no network access except the loopback UI. The server binds only to `127.0.0.1`.
+- **Data directory:**
+  - Linux: `~/.local/share/blackbox`
+  - macOS: `~/Library/Application Support/dev.blackbox.blackbox`
+  - Windows: `%LOCALAPPDATA%\blackbox\blackbox\data`
+
+  It's restricted to your user account: mode 0700 on Unix, and a private ACL on Windows.
+- **What's in it:** a SQLite database (sessions, events, the ledger) and `checkpoint-signing.key`.
+  - The database holds a **copy of your agent transcripts** (all but some internal bookkeeping records): prompts, code, command output, file contents the agent read or wrote, and therefore any secrets that appeared in them. Raw content is kept compressed in a content-addressed blob table. The browsable previews are truncated to 4 KiB.
+  - Treat the data directory like your shell history or your `~/.claude` folder. Automatic redaction of secrets in previews is planned (M6).
+- **The UI is locked to your browser session.** Each launch prints a random sign-in link. The server checks the `Host` and `Origin` headers against DNS-rebinding and cross-site requests, and serves a strict Content-Security-Policy. Transcript content is treated as hostile: it is never rendered as HTML, links open only on click, and remote images are never loaded.
+
+## Tamper evidence, honestly
+
+Each raw record gets a hash, chained to the previous one: `hash = sha256(canonical_json(record) || previous_hash)`. Each record also names the hashes of the content it stored, so stored content can't be swapped unnoticed. An Ed25519 signature over the chain head (a *checkpoint*) is written regularly and at the end of every import.
+
+`blackbox verify` detects edited, deleted or reordered records, altered or missing stored content, forged checkpoints, and a replaced signing key.
+
+**Limits:**
+- The signing key lives on the same machine. Someone with full control of the machine can rewrite the whole chain and re-sign it. This detects accidental or partial tampering, not a determined local attacker.
+- Records newer than the latest checkpoint can be deleted without detection until the next checkpoint; `verify` tells you how many there are.
+
+External witnesses (timestamping or transparency logs) are on the roadmap to close the first gap. Details: [docs/event-schema.md](docs/event-schema.md#tamper-evident-ledger).
+
+## Supported agents
+
+| Agent | Status |
+|---|---|
+| Claude Code | Supported (transcripts). A hook for lower latency is coming. |
+| Codex CLI | Planned (documented adapter stub) |
+| Cursor | Planned (documented adapter stub) |
+
+## Roadmap
+
+v0.1 milestones (details in [docs/plan.md](docs/plan.md)):
+
+- [x] **M1** Workspace, event model, storage schema
+- [x] **M2** Claude Code transcript import (incremental, live)
+- [x] **M3** Local API with sign-in and request guards
+- [x] **M4** Sessions list and session replay UI
+- [x] **M5** Tamper-evident ledger, signed checkpoints, `verify`
+- [ ] **M6** Risk rules (secret reads, destructive commands, remote code execution, …) and secret redaction
+- [ ] **M7** Search, risk feed, files view, live updates in the UI, export
+- [ ] **M8** Claude Code hook, `setup claude-code`, `doctor`
+- [ ] **M9** `demo`, packaged releases (installers), docs, performance
+
+After v0.1: Codex and Cursor adapters, an OpenTelemetry receiver, a team server, external witnesses, alerts, SIEM export.
+
+## Development
+
+All development happens in an isolated dev container (Rust, Node 24, pnpm, and a default-deny firewall). It works with local Docker and in GitHub Codespaces; see [docs/dev-environment.md](docs/dev-environment.md). Inside it, run `cargo run -p blackbox -- up --port 7777 --no-open` and open the printed link through VS Code's port forwarding.
+
+| Doc | What it covers |
+|---|---|
+| [docs/plan.md](docs/plan.md) | The approved v0.1 plan and milestones |
+| [docs/status.md](docs/status.md) | Current progress, findings, what's next |
+| [DECISIONS.md](DECISIONS.md) | Every design decision, with reasons |
+| [docs/event-schema.md](docs/event-schema.md) | The event model, dedupe keys, the ledger |
+| [docs/api.md](docs/api.md) | The local HTTP API and its security rules |
+| [docs/PUBLIC_REPO_SAFETY.md](docs/PUBLIC_REPO_SAFETY.md) | Rules every commit must follow (no secrets, no personal data) |
+
+Before each milestone commit: `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
+
+## License
+
+Apache-2.0 (as declared in the package metadata). The full license text will be added before the first release.

@@ -4,6 +4,8 @@ blackbox is a local-first flight recorder and session replay for AI coding agent
 
 ## Read these first, in order
 
+(`README.md` is the public front page. Keep it accurate: update it whenever behavior, commands or milestone status change.)
+
 1. **`docs/plan.md`**: the approved v0.1 plan, with all revisions folded in, and the milestone list.
 2. **`docs/status.md`**: what's done, what's next, transcript-format findings, gotchas, and open questions. Update it at the end of every milestone.
 3. **`DECISIONS.md`**: every decision made so far. Append to it; don't rewrite history.
@@ -31,7 +33,8 @@ blackbox is a local-first flight recorder and session replay for AI coding agent
   2. `cargo clippy --workspace --all-targets -- -D warnings`
   3. `cargo test --workspace`
   4. `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`
-  5. read `docs/PUBLIC_REPO_SAFETY.md`, then a local git commit with a clear message (`TZ=UTC`; the pre-commit hook must report clean)
+  5. update `README.md` (status, what works, commands, roadmap checkboxes) and `docs/status.md`
+  6. read `docs/PUBLIC_REPO_SAFETY.md`, then a local git commit with a clear message (`TZ=UTC`; the pre-commit hook must report clean)
 - When something isn't specified, choose the simpler and safer option and note it in `DECISIONS.md`.
 - The web package manager is **pnpm**, never npm. Dependency build scripts are blocked by default (`web/pnpm-workspace.yaml`).
 

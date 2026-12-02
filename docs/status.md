@@ -19,7 +19,8 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `87dcfe2` | **M3**: local read API, auth and guards, embedded UI, `up` serves (DECISIONS #44–48, `docs/api.md`) |
 | `9c55f33` | **M4**: sessions list and session replay UI (DECISIONS #49–52) |
 | `32c9b67` | Public-repo safety: checklist, scanner, hooks (CLAUDE.md rule 6) |
-| M5 commit | **M5**: tamper-evident ledger, signed checkpoints, `blackbox verify` (DECISIONS #53–57) |
+| `340ccf4` | **M5**: tamper-evident ledger, signed checkpoints, `blackbox verify` (DECISIONS #53–57) |
+| next commit | README, Windows ACL policy fix for CI (DECISIONS #58), README upkeep rule |
 
 ### M2 results (in the dev container, 2026-12-02)
 
@@ -106,6 +107,10 @@ Known gaps carried forward:
 ## Public-repo safety (2026-12-02)
 
 `docs/PUBLIC_REPO_SAFETY.md`, `scripts/check-public-safety.sh`, and local `pre-commit`/`pre-push` hooks; see CLAUDE.md rule 6. History was rewritten (unpushed) to remove facts derived from real transcripts. **Every clone needs the hooks and `.git/info/safety-patterns` set up** (instructions in that doc).
+
+First push to `github.com/momo774/blackbox` on 2026-12-02, after a clean `--history` scan. **CI after the first push:** the Windows job failed `windows_acl_is_protected_and_single_user`. On the runner, a new directory gets *explicit* SYSTEM and Administrators entries from the default DACL, and `/inheritance:r` doesn't remove explicit entries. The fix is DECISIONS #58, with a language-independent SDDL test. It has only been verified by Windows CI, since the container can't build for Windows. The GitHub API returns 404 for this repo from the container, so CI results have to be relayed by the user.
+
+`README.md` now exists. It must be updated with every milestone (CLAUDE.md workflow step 5).
 
 ## Next: M6, the risk engine and write-time redaction
 
