@@ -798,6 +798,16 @@ pub(crate) fn file_for_call(name: &str, input: &Value) -> Option<FileChange> {
     })
 }
 
+/// Parse one transcript line in isolation (fuzzing entry point).
+#[doc(hidden)]
+pub fn fuzz_line(bytes: &[u8]) -> Option<Observation> {
+    let root = Path::new("/nonexistent-glassbox-fuzz");
+    let path = root.join("p").join("sess-fuzz.jsonl");
+    let mut adapter = ClaudeCodeAdapter::new(root);
+    let mut ctx = FileCtx::new(root, &path);
+    adapter.parse_line(&mut ctx, 1, bytes, &mut PollStats::default())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

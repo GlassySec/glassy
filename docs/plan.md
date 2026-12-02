@@ -197,7 +197,7 @@ The UI should be clean, fast, keyboard-friendly, dark and light, and look great 
 | M6 | risk engine (TOML rules, brush-parser, PowerShell tokenizer) and write-time redaction | done |
 | M7 | search API, FTS, SSE; UI for search, risk feed, files view, live mode, export, command palette; Playwright | done |
 | M8 | hook (per-session spool), dedupe merge, `setup claude-code` (hook only), `doctor` | done |
-| M9 | `demo`, README and docs (README, LICENSE Apache-2.0, SECURITY.md, CONTRIBUTING.md, CHANGELOG.md, docs/architecture.md), cargo-dist config (release binaries, Homebrew, npm installer; no release), performance pass, fuzz targets, cleanup | **in progress** (docs, demo, purge done) |
+| M9 | `demo`, README and docs (README, LICENSE Apache-2.0, SECURITY.md, CONTRIBUTING.md, CHANGELOG.md, docs/architecture.md), cargo-dist config (release binaries, Homebrew, npm installer; no release), performance pass, fuzz targets, cleanup | done (import speed is a known follow-up, DECISIONS #91) |
 
 ## Definition of done for v0.1
 

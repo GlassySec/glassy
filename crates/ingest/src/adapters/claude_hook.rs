@@ -115,7 +115,8 @@ fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 
 /// One spool line → one observation (session metadata, plus events for
 /// prompt and tool hooks). `None` if the line isn't a spool record.
-pub(crate) fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observation> {
+#[doc(hidden)]
+pub fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observation> {
     let rec: Value = serde_json::from_slice(bytes).ok()?;
     let ts: TimestampMs = rec.get("received_at")?.as_i64()?;
     let p = rec.get("payload")?;

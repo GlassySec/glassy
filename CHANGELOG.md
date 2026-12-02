@@ -19,6 +19,7 @@ The first release (0.1.0) is in preparation; nothing has been published yet.
 - **Export:** a self-contained, offline HTML report (strict CSP, no network), Markdown and JSON.
 - **Commands:** `glassbox` / `up`, `import`, `search`, `export`, `verify`, `setup claude-code`, `doctor`, `hook`, `demo` (synthetic sessions in a throwaway folder) and `purge` (deletes only glassbox's own files, after confirmation).
 - Security policy, contribution and maintainer guides, and public-repo safety checks in CI.
+- Release packaging (cargo-dist): binaries for macOS, Linux and Windows, shell and PowerShell installers, the npm package `glassbox-agent` and a Homebrew formula. Fuzz targets for the parsers that read hostile input.
 - `docs/architecture.md`: how the pieces fit together.
 
 ### Changed

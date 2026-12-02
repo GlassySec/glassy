@@ -337,7 +337,9 @@ mod tests {
         assert_eq!(status(&out), [Status::Ok, Status::Ok]);
 
         let mut s = serde_json::json!({});
-        let _ = setup::apply(&mut s, Some("\"/nonexistent/glassbox\" hook"));
+        // Absolute on every OS (a bare `/…` path isn't absolute on Windows).
+        let gone = dir.path().join("gone").join("glassbox");
+        let _ = setup::apply(&mut s, Some(&format!("\"{}\" hook", gone.display())));
         std::fs::write(&settings, s.to_string())?;
         let mut out = Vec::new();
         hook_checks(Some(&settings), &exe, &mut out);

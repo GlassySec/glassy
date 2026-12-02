@@ -1,0 +1,46 @@
+# Fuzz targets (cargo-fuzz, nightly). Not part of the workspace and never
+# published. Run: cargo +nightly fuzz run transcript_line -- -max_total_time=60
+[package]
+name = "glassbox-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+glassbox-core = { path = "../crates/core" }
+glassbox-ingest = { path = "../crates/ingest" }
+glassbox-store = { path = "../crates/store" }
+
+[[bin]]
+name = "transcript_line"
+path = "fuzz_targets/transcript_line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "spool_line"
+path = "fuzz_targets/spool_line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "search_query"
+path = "fuzz_targets/search_query.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "shell_split"
+path = "fuzz_targets/shell_split.rs"
+test = false
+doc = false
+bench = false
+
+[workspace]

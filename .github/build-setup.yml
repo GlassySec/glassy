@@ -1,0 +1,12 @@
+# Steps inserted by cargo-dist into every release build job (dist-workspace.toml
+# `github-build-setup`): the UI in web/dist is embedded into the binary.
+- name: Set up Node.js
+  uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+  with:
+    node-version: 24
+- name: Build the web UI
+  shell: bash
+  run: |
+    corepack enable pnpm
+    pnpm -C web install --frozen-lockfile
+    pnpm -C web build

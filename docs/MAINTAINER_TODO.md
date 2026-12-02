@@ -63,14 +63,14 @@ Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io 
 
 1. **Agent (milestone M9):**
    - Already done: `LICENSE`, `NOTICE`, `SECURITY.md`, `CONTRIBUTING.md`, `MAINTAINERS.md`, `CHANGELOG.md`, issue and PR templates, and the `public-safety` CI check.
-   - cargo-dist configuration: release binaries for macOS, Linux and Windows, the npm installer package `glassbox-agent`, and the Homebrew formula;
+   - done: cargo-dist configuration (release binaries for macOS, Linux and Windows, the npm installer `glassbox-agent`, the Homebrew formula `glassbox`), fuzz targets, the performance check;
    - done: `glassbox demo`, `purge`, `docs/architecture.md`;
-   - still to do: the performance pass and fuzzing;
+   - still to do: the version is already `0.1.0`; a release-notes draft from `CHANGELOG.md` when you are ready;
    - then a version bump to `0.1.0` and a release-notes draft.
 
    The agent **doesn't** push the tag.
 2. **You:** add repository secrets under *Settings → Secrets and variables → Actions*: `NPM_TOKEN`, plus `CARGO_REGISTRY_TOKEN` and `HOMEBREW_TAP_TOKEN` if you use them.
-3. **You:** do a dry run first. Ask the agent to run `dist plan` (it shows exactly what will be built and published), and review it.
+3. **You:** do a dry run first. Ask the agent to run `dist plan` (it shows exactly what will be built and published), and review it. Create the empty public repo `momo774/homebrew-tap` first, or remove `homebrew` from `publish-jobs` in `dist-workspace.toml`; otherwise the Homebrew job fails.
 4. **You:** release. In a terminal on your machine (WSL), in your clone, on an up-to-date `main` with green CI:
    ```bash
    git tag v0.1.0

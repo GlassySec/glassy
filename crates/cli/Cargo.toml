@@ -30,3 +30,11 @@ tempfile.workspace = true
 
 [lints]
 workspace = true
+
+# Release packaging (cargo-dist). Builds installers only when a maintainer
+# pushes a version tag; see docs/MAINTAINER_TODO.md. `publish = false` still
+# keeps `cargo publish` from uploading anything by accident.
+[package.metadata.dist]
+dist = true
+npm-package = "glassbox-agent"
+formula = "glassbox"

@@ -1,0 +1,24 @@
+name: Fuzz
+
+# Fuzzes the parsers that read hostile input. Manual only (Actions → Fuzz →
+# Run workflow), so it never slows normal CI. Needs nightly Rust.
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install nightly --profile minimal && cargo install cargo-fuzz --locked
+      - name: Fuzz each target for 60 s
+        run: |
+          for t in transcript_line spool_line search_query shell_split; do
+            cargo +nightly fuzz run "$t" -- -max_total_time=60
+          done

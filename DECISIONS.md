@@ -209,3 +209,14 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
 87. **Faster CI builds.** CI builds without debug info (`CARGO_PROFILE_DEV_DEBUG=0`), and the native-install check uses `cargo install --debug`, which reuses the test build instead of a full optimized rebuild. That rebuild was the slowest step, most of all on Windows. The check still proves that `cargo install` and the installed binary work on all three OSes; optimized builds are covered by the release workflow (cargo-dist).
 
 88. **#87 reverted.** CI went red after the speed-up, so `ci.yml` is back to its last good state (`41be169`): debug info stays on and the install check builds in release mode again. Speed it up again only after reading the failing logs.
+89. **Packaging with cargo-dist 0.34** (`dist-workspace.toml`, generated `.github/workflows/release.yml`, `.github/build-setup.yml`).
+    - It builds macOS (x86_64 and arm64), Linux (x86_64 and arm64) and Windows (x86_64), plus shell and PowerShell installers, the npm package `glassbox-agent` and the Homebrew formula `glassbox` (tap `momo774/homebrew-tap`).
+    - The build setup builds the web UI first, because it's embedded into the binary.
+    - **It runs only when a maintainer pushes a version tag**; on pull requests it only runs `dist plan`. Publishing needs the `NPM_TOKEN` and `HOMEBREW_TAP_TOKEN` secrets.
+    - Workspace `publish = false` stays (no accidental `cargo publish`); the CLI opts into dist with `[package.metadata.dist] dist = true`.
+90. **Fuzzing:** `fuzz/` (cargo-fuzz, outside the workspace, never published) has four targets: transcript lines, hook payloads, search queries and the shell lexer. They're fed by `#[doc(hidden)]` entry points. `.github/workflows/fuzz.yml` is **manual only** (60 s per target), so it never slows CI.
+91. **Performance check (synthetic data, debug build):** about 33 MB of transcripts (48k events).
+    - Every UI query took under 25 ms (goal: under 100 ms).
+    - The database was about 4× the transcript size.
+    - Import was slow: about 0.1 MB/s with unoptimized crates. A release build is faster, but import speed needs work after v0.1 (profile the ingest writer and FTS updates).
+    - The benchmark file was removed to keep the repo lean; it can be recreated from this description.

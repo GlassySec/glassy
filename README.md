@@ -54,12 +54,30 @@ Environment: `GLASSBOX_CLAUDE_DIR` (default `~/.claude`), `GLASSBOX_DATA_DIR`, `
 - **What redaction covers:** previews, the UI, search and exports. Redaction is pattern-based, and session titles and paths are shown as recorded.
 - **Transcript content is treated as hostile:** it's never rendered as HTML, and a strict CSP is in place.
 - **Tamper evidence has limits:** the signing key is on the same machine, so this detects accidental or partial tampering, not a determined local attacker. Details: [docs/event-schema.md](docs/event-schema.md).
-- **Custom risk rules:** add a `rules.toml` in the data directory. The format is documented in the header of [`crates/core/rules/default.toml`](crates/core/rules/default.toml). The OWASP mappings aren't verified yet.
+
+### Custom risk rules
+
+Create `rules.toml` in the data directory to add, override or switch off rules (format: header of [`crates/core/rules/default.toml`](crates/core/rules/default.toml)):
+
+```toml
+# <data dir>/rules.toml
+disable = ["supply-chain.package-install"]   # turn off a built-in rule
+
+[[rule]]
+id = "team.prod-cluster"
+title = "Touches the production cluster"
+severity = "high"                 # info | low | medium | high | critical
+explanation = "Commands against prod need a second pair of eyes."
+kinds = ["shell_command"]
+command = ['^kubectl\s.*--context[= ]prod\b']
+```
+
+The OWASP mappings on built-in rules aren't verified yet.
 
 ## Roadmap
 
 - [x] M1–M8: import, API, replay UI, ledger, risk rules and redaction, search and export, hook, setup and doctor
-- [ ] M9: `demo` ✓, `purge` ✓, docs ✓; packaged installers, performance pass, fuzzing still to do
+- [x] M9: `demo`, `purge`, docs, release packaging (cargo-dist; nothing published yet), fuzzing, performance check
 
 After v0.1: Codex and Cursor adapters, OpenTelemetry, a team server.
 

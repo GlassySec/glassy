@@ -1,13 +1,13 @@
 # Status and handoff
 
-_Last updated: 2026-12-03, during M9 (demo, purge and docs done; next: packaging, performance, fuzzing)._
+_Last updated: 2026-12-03, M9 done (v0.1 code complete; next: green CI, test on real sessions, release by the maintainer)._
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 ## Resume here (state at end of 2026-12-02)
 
 **Where things are:**
 - M1–M8 are done, committed and pushed to `main`.
-- **M9 is in progress.** Done: governance docs, `demo`, `purge`, `docs/architecture.md`, faster CI, a shorter README. **Left (in this order):** (1) cargo-dist config (`dist init`; needs the `dist` tool, so the firewall may need `github.com` release downloads allowed); (2) the performance pass (generate about 1 GB of synthetic transcripts, measure import time and DB size, check queries stay under 100 ms); (3) fuzz targets for the transcript and spool parsers (nightly, CI only); (4) sharing the JSONL poll loop between `claude_code.rs` and `claude_hook.rs`; (5) bump to 0.1.0 and draft release notes. Then the user releases (`docs/MAINTAINER_TODO.md`).
+- **M1–M9 are done.** v0.1 is code complete. Before releasing: (1) green CI on all three OSes; (2) the maintainer tries `glassbox` on their real sessions; (3) the release steps in `docs/MAINTAINER_TODO.md`. Known follow-up: import speed (DECISIONS #91).
 - The working tree is clean.
 - Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
 
