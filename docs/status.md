@@ -7,7 +7,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 **Where things are:**
 - M1–M8 are done, committed and pushed to `main`.
-- **M9 is in progress.** Done: governance docs, `demo`, `purge`, `docs/architecture.md`. Next: cargo-dist packaging (no publishing), the performance pass, fuzz targets, the JSONL poll-loop cleanup (see "Next: M9" below).
+- **M9 is in progress.** Done: governance docs, `demo`, `purge`, `docs/architecture.md`, faster CI, a shorter README. **Left (in this order):** (1) cargo-dist config (`dist init`; needs the `dist` tool, so the firewall may need `github.com` release downloads allowed); (2) the performance pass (generate about 1 GB of synthetic transcripts, measure import time and DB size, check queries stay under 100 ms); (3) fuzz targets for the transcript and spool parsers (nightly, CI only); (4) sharing the JSONL poll loop between `claude_code.rs` and `claude_hook.rs`; (5) bump to 0.1.0 and draft release notes. Then the user releases (`docs/MAINTAINER_TODO.md`).
 - The working tree is clean.
 - Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
 
