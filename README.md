@@ -16,17 +16,42 @@ glassbox imports everything your coding agent did (prompts, replies, tool calls,
 - **Redacts secrets** in everything it shows.
 - **Makes tampering evident:** a hash chain with signed checkpoints, checked by `glassbox verify`.
 
-## Quickstart (from source)
+## Quickstart
 
-Requires Rust (stable), Node.js 24 and pnpm (`corepack enable pnpm`).
+Two ways to run it before the first release. **Option A** needs only Docker; **option B** installs the toolchain on your machine.
+
+### Option A: Docker (no toolchain installs)
+
+Needs [Docker Desktop](https://www.docker.com/products/docker-desktop/), [VS Code](https://code.visualstudio.com) with the **Dev Containers** extension, and Git. Rust, Node and pnpm all live inside the container.
+
+1. Clone the repo and open the folder in VS Code.
+2. **To see your own sessions** (optional; the demo works without this): copy `.devcontainer/local.env.example` to `.devcontainer/local.env` and set `GLASSBOX_HOST_CLAUDE_PROJECTS` to your Claude Code `projects` folder, e.g. `/Users/<you>/.claude/projects` (macOS) or `/home/<you>/.claude/projects` (Linux). The folder is mounted read-only.
+3. Run **Dev Containers: Reopen in Container** (the first build takes a few minutes).
+4. In the container's terminal:
+   ```bash
+   pnpm -C web install --frozen-lockfile && pnpm -C web build
+   cargo run -p glassbox-agent -- demo --no-open --port 7777   # synthetic data
+   cargo run -p glassbox-agent -- up --no-open --port 7777     # your real sessions
+   ```
+5. Open the printed sign-in link (VS Code forwards the port; see the **Ports** tab).
+
+The container has an outbound firewall; if a download fails, see [docs/dev-environment.md](docs/dev-environment.md), which also covers Windows paths and GitHub Codespaces (the demo works there, but Codespaces can't see your local sessions).
+
+### Option B: install from source
+
+Needs Rust 1.89+, Node.js **24** (not 25+), pnpm (`corepack enable pnpm`), and a C compiler for the bundled SQLite: `xcode-select --install` on macOS, `build-essential` on Linux, Visual Studio Build Tools (C++) on Windows (the Rust installer offers it).
 
 ```bash
-git clone https://github.com/momo774/glassbox-agent.git && cd glassbox-agent
-pnpm -C web install --frozen-lockfile && pnpm -C web build
+git clone https://github.com/momo774/glassbox-agent.git
+cd glassbox-agent
+pnpm -C web install --frozen-lockfile
+pnpm -C web build
 cargo install --path crates/cli
 glassbox demo     # try it on synthetic data first
 glassbox          # your real sessions: import, open the UI, keep recording
 ```
+
+If `glassbox` isn't found afterwards, open a new terminal (it's installed to `~/.cargo/bin`).
 
 ## Commands
 
