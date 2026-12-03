@@ -1,7 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, Route } from "lucide-react";
 
-import { Chip, ControlTags, RiskBadge } from "@/components/Chips";
+import { ControlTags, HeuristicChip, RiskBadge } from "@/components/Chips";
 import { Link } from "@/components/Link";
 import { Loading, QueryError } from "@/components/QueryState";
 import { eventHref, fetchChain, type AgentEvent, type ChainRelation, type ChainStep } from "@/lib/api";
@@ -97,7 +97,7 @@ function StepCard({ step, sessionId }: { step: ChainStep; sessionId: string }) {
               <li key={t.rule_id} className="flex flex-wrap items-center gap-2 text-xs">
                 <RiskBadge severity={t.severity} />
                 <span className="font-medium">{t.title}</span>
-                {t.heuristic ? <Chip>heuristic</Chip> : null}
+                {t.heuristic ? <HeuristicChip confidence={t.confidence} /> : null}
                 <ControlTags controls={t.controls} />
               </li>
             ))}

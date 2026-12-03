@@ -196,6 +196,7 @@ mod tests {
             owasp_id: None,
             heuristic: false,
             controls: Vec::new(),
+            confidence: None,
         });
         let fields: BTreeSet<String> = serde_json::to_value(&e)
             .expect("serializes")

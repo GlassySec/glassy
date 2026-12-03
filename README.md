@@ -155,7 +155,7 @@ Every built-in rule is tagged with the SOC 2 and OWASP Agentic Top 10 controls i
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 

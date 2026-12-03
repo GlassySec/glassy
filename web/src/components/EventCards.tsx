@@ -19,7 +19,7 @@ import {
   Wrench,
 } from "lucide-react";
 
-import { Chip, ControlTags, RiskBadge } from "@/components/Chips";
+import { Chip, ControlTags, HeuristicChip, RiskBadge } from "@/components/Chips";
 import { DiffView } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
 import { chainHref, type AgentEvent, type RiskTag } from "@/lib/api";
@@ -401,7 +401,7 @@ function RiskNotes({ risks }: { risks: RiskTag[] }) {
         <li key={r.rule_id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-xs">
           <RiskBadge severity={r.severity} />
           <span className="font-medium">{r.title}</span>
-          {r.heuristic ? <Chip title="Pattern-based guess; it can misfire.">heuristic</Chip> : null}
+          {r.heuristic ? <HeuristicChip confidence={r.confidence} /> : null}
           <ControlTags controls={r.controls} />
           <p className="w-full break-words text-muted-foreground">{r.explanation}</p>
         </li>

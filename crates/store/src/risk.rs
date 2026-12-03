@@ -52,8 +52,8 @@ pub(crate) fn tag_event(
     let max = tags.iter().map(|t| t.severity).max().unwrap_or_default();
     for t in &tags {
         conn.prepare_cached(
-            "INSERT OR REPLACE INTO risk_tags (event_id, rule_id, severity, title, explanation, owasp_id, heuristic, controls)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT OR REPLACE INTO risk_tags (event_id, rule_id, severity, title, explanation, owasp_id, heuristic, controls, confidence)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         )?
         .execute(params![
             event_id,
@@ -63,7 +63,8 @@ pub(crate) fn tag_event(
             t.explanation,
             t.owasp_id,
             t.heuristic,
-            serde_json::to_string(&t.controls)?
+            serde_json::to_string(&t.controls)?,
+            t.confidence.map(|c| c.as_str())
         ])?;
     }
     if max != Severity::None {

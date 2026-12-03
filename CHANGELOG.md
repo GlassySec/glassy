@@ -27,6 +27,7 @@ The first release (0.1.0) is in preparation; nothing has been published yet.
 - Verified SOC 2 and OWASP Agentic Top 10 control tags on every risk rule; filter findings by control (Risks page, API, `control:` search); `docs/controls.md`.
 - The home screen is now a security overview (risky actions, secret reads, prompt injection, new domains and MCP servers, log integrity); sessions moved to `/sessions`.
 - Causal chains: from any risky event, "Trace it back" shows the prompt, the outside content read before it (with possible prompt injection and its source highlighted) and the reasoning that led to it.
+- Prompt-injection detection with low/medium/high confidence (instruction overrides, fake role turns, hidden characters, encoded payloads, hidden HTML); measured false-positive rate in `docs/detection.md`.
 - First imports are about 18x faster.
 
 ### Changed

@@ -13,7 +13,7 @@ import {
   TriangleExclamationPoint,
 } from "lucide-react";
 
-import { Chip, ControlTags, RiskBadge } from "@/components/Chips";
+import { ControlTags, HeuristicChip, RiskBadge } from "@/components/Chips";
 import { Link } from "@/components/Link";
 import { Loading, QueryError } from "@/components/QueryState";
 import {
@@ -269,7 +269,7 @@ function FindingRow({ item }: { item: RiskItem }) {
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <RiskBadge severity={item.risk.severity} />
           <span className="font-medium">{item.risk.title}</span>
-          {item.risk.heuristic ? <Chip>heuristic</Chip> : null}
+          {item.risk.heuristic ? <HeuristicChip confidence={item.risk.confidence} /> : null}
           <span className="ml-auto text-muted-foreground tabular-nums">{formatDateTime(item.ts)}</span>
         </div>
         <p className="mt-0.5 truncate font-mono text-xs">{item.summary}</p>

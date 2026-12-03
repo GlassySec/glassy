@@ -191,6 +191,9 @@ pub struct RiskTag {
     /// (see `crate::controls`). Evidence only, never a compliance verdict.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub controls: Vec<String>,
+    /// For heuristic detectors: how confident the detection is.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub confidence: Option<crate::injection::Confidence>,
 }
 
 /// How an exit code was obtained. Claude Code transcripts have no exit code

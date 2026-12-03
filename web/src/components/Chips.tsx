@@ -74,3 +74,12 @@ export function ControlTags({ controls }: { controls?: string[] | null }) {
     </span>
   );
 }
+
+/** "heuristic" label, with the detector's confidence when there is one. */
+export function HeuristicChip({ confidence }: { confidence?: string | null }) {
+  return (
+    <Chip title="Pattern-based guess; it can misfire.">
+      {confidence ? `heuristic · ${confidence} confidence` : "heuristic"}
+    </Chip>
+  );
+}

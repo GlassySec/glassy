@@ -62,6 +62,8 @@ export interface RiskTag {
   heuristic: boolean;
   /** Control references this finding is evidence for, e.g. "SOC2:CC8.1". */
   controls?: string[];
+  /** For heuristic detectors (prompt injection): how confident the detection is. */
+  confidence?: "low" | "medium" | "high" | null;
 }
 
 export interface AgentEvent {

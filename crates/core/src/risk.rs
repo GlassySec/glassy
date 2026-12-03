@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde_json::Value;
 
 use crate::ids::sha256_hex;
+use crate::injection::Confidence;
 use crate::model::{EventKind, RiskTag, Severity};
 use crate::redact::redact;
 use crate::shell::{self, Flavor};
@@ -84,6 +85,18 @@ struct RuleDef {
     outside_project: bool,
     #[serde(default)]
     first_seen: Option<FirstSeen>,
+    /// A built-in detector instead of (or in addition to) patterns. The
+    /// finding's severity follows the detector's confidence, capped at
+    /// `severity`.
+    #[serde(default)]
+    detector: Option<Detector>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum Detector {
+    /// [`crate::injection::detect`] on a tool result's output.
+    PromptInjection,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -375,6 +388,27 @@ impl Rule {
                     .find_map(|u| self.unit_evidence(u, input.project_path))?,
             );
         }
+        let mut confidence = None;
+        let mut severity = d.severity;
+        let mut detail = String::new();
+        if let Some(Detector::PromptInjection) = d.detector {
+            // Agent instruction files are *meant* to instruct the agent.
+            if input
+                .file_path
+                .is_some_and(crate::injection::is_agent_instructions_file)
+            {
+                return None;
+            }
+            let det = crate::injection::detect(input.output?)?;
+            severity = severity.min(match det.confidence {
+                Confidence::Low => Severity::Low,
+                Confidence::Medium => Severity::Medium,
+                Confidence::High => Severity::High,
+            });
+            detail = format!(" {}", det.explain());
+            confidence = Some(det.confidence);
+            evidence = Some(det.excerpt);
+        }
         if let Some(kind) = d.first_seen {
             let candidates: Vec<String> = match kind {
                 FirstSeen::Domain => facts
@@ -410,22 +444,23 @@ impl Rule {
                 let clipped: String = e.chars().take(160).collect();
                 let more = if clipped.len() < e.len() { "…" } else { "" };
                 format!(
-                    "{} Matched: `{}{}`",
+                    "{}{detail} Matched: `{}{}`",
                     d.explanation,
                     clipped.replace('`', "'"),
                     more
                 )
             }
-            None => d.explanation.clone(),
+            None => format!("{}{detail}", d.explanation),
         };
         Some(RiskTag {
             rule_id: d.id.clone(),
-            severity: d.severity,
+            severity,
             title: d.title.clone(),
             explanation,
             owasp_id: crate::controls::owasp_id(&d.controls),
             heuristic: d.heuristic,
             controls: d.controls.clone(),
+            confidence,
         })
     }
 

@@ -279,3 +279,13 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - **Honest wording:** the chain shows what the agent could have acted on; it can't prove causation. The API and UI say so on every chain.
     - **UI:** "Why did this happen? Trace it back" on every risky replay card opens `/chain/<event>`. Steps are labeled (Prompt, Source, Possible injection, Input read, Reasoning, Call/launch, This event), content is plain text, and each step links into the replay.
     - **Tested** end to end with a synthetic web fetch → injected text → `curl | sh` session.
+
+## V1, milestone A5: prompt-injection detection
+
+97. **A scored heuristic detector with confidence, measured on a synthetic corpus** (`crates/core/src/injection.rs`, `docs/detection.md`).
+    - **Signals:** instruction overrides, encoded payloads (base64 or hex decoding to instructions), role markers, directives addressed to agents, instructions in hidden markup, and hidden or bidi characters. Weighted scores map to low, medium or high confidence.
+    - **Discount:** text that discusses prompt injection is discounted unless it is also obfuscated.
+    - **Agent instruction files** (`CLAUDE.md`, `AGENTS.md`, …) are skipped by path: instructions there are intended.
+    - **Rules:** they gain `detector = "prompt_injection"`, and the built-in `injection.instructions-in-output` uses it. The finding's severity follows the confidence, capped by the rule's severity. Findings carry `confidence` (migration 0007).
+    - **No new dependencies:** the base64 and hex decoding are a few lines.
+    - **Measured:** 16/16 malicious samples at the expected confidence and 0/30 benign false positives. The test enforces every expected confidence, at most 5% false positives, and none at high confidence. The corpus is small and written by us, and the docs say so.

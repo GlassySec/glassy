@@ -104,6 +104,15 @@ fn json_list(row: &Row<'_>, idx: usize) -> rusqlite::Result<Vec<String>> {
         .unwrap_or_default())
 }
 
+fn confidence_col(
+    row: &Row<'_>,
+    idx: usize,
+) -> rusqlite::Result<Option<glassbox_core::injection::Confidence>> {
+    let s: Option<String> = row.get(idx)?;
+    Ok(s.as_deref()
+        .and_then(glassbox_core::injection::Confidence::parse))
+}
+
 fn u(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
 }
@@ -279,7 +288,7 @@ fn attach_risks(
     let mut by_event: std::collections::HashMap<String, Vec<glassbox_core::RiskTag>> =
         std::collections::HashMap::new();
     let mut stmt = conn.prepare_cached(
-        "SELECT t.event_id, t.rule_id, t.severity, t.title, t.explanation, t.owasp_id, t.heuristic, t.controls
+        "SELECT t.event_id, t.rule_id, t.severity, t.title, t.explanation, t.owasp_id, t.heuristic, t.controls, t.confidence
          FROM risk_tags t JOIN events e ON e.id = t.event_id
          WHERE e.session_id = ?1
          ORDER BY t.severity DESC, t.rule_id",
@@ -295,6 +304,7 @@ fn attach_risks(
                 owasp_id: r.get(5)?,
                 heuristic: r.get(6)?,
                 controls: json_list(r, 7)?,
+                confidence: confidence_col(r, 8)?,
             },
         ))
     })?;
@@ -410,7 +420,7 @@ pub fn risk_feed(
     let mut stmt = conn.prepare_cached(
         "SELECT e.id, e.session_id, s.title, s.project_path, e.ts, e.kind, e.tool_name,
                 substr(COALESCE(e.file_path, e.input_preview, e.text_preview, e.output_preview, ''), 1, 200),
-                t.rule_id, t.severity, t.title, t.explanation, t.owasp_id, t.heuristic, t.controls
+                t.rule_id, t.severity, t.title, t.explanation, t.owasp_id, t.heuristic, t.controls, t.confidence
          FROM risk_tags t
          JOIN events e ON e.id = t.event_id
          JOIN sessions s ON s.id = e.session_id
@@ -446,6 +456,7 @@ pub fn risk_feed(
                     owasp_id: r.get(12)?,
                     heuristic: r.get(13)?,
                     controls: json_list(r, 14)?,
+                    confidence: confidence_col(r, 15)?,
                 },
             })
         },

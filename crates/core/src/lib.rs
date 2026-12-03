@@ -7,6 +7,7 @@
 pub mod chain;
 pub mod controls;
 pub mod ids;
+pub mod injection;
 pub mod jcs;
 pub mod ledger;
 pub mod model;
