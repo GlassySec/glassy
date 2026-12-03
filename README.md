@@ -6,6 +6,8 @@ glassbox imports everything your coding agent did (prompts, replies, tool calls,
 
 > **Status: v0.1 is feature-complete but not published yet.** Everything below works from source. Once released, install with `npx glassbox-agent`, `brew install momo774/tap/glassbox`, or the shell/PowerShell installers on the GitHub release; the command is `glassbox`.
 
+<!-- GIF placeholder: a replay of a risky session from `glassbox demo` -->
+
 ## What it does
 
 - **Imports Claude Code sessions** from `~/.claude/projects` (macOS, Linux, Windows), past and live. It keeps history even after Claude Code deletes old transcripts.
@@ -15,6 +17,19 @@ glassbox imports everything your coding agent did (prompts, replies, tool calls,
 - **Export:** a self-contained offline HTML file, Markdown or JSON, all redacted.
 - **Redacts secrets** in everything it shows.
 - **Makes tampering evident:** a hash chain with signed checkpoints, checked by `glassbox verify`.
+
+## What it is and isn't
+
+- **It is** a security and audit record of what your coding agents did: what ran, what was read and changed, what looks risky and why, kept locally and verifiable.
+- **It isn't** a usage or cost dashboard, an observability or eval tool for improving agents, or a firewall: it records and flags, it never blocks the agent.
+- **It isn't** a cloud service: there is no account, no telemetry, and nothing leaves your machine.
+
+## Supported agents
+
+| Agent | Status |
+|---|---|
+| Claude Code | Supported: transcripts, plus an optional hook for sub-second live updates |
+| OpenAI Codex CLI, Cursor, Gemini CLI | Planned for v0.2 ([docs/plan-v1.md](docs/plan-v1.md)) |
 
 ## Quickstart
 
@@ -130,7 +145,7 @@ The OWASP mappings on built-in rules aren't verified yet.
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 
