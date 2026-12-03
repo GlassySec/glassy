@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use glassbox_ingest::ClaudeCodeAdapter;
-use glassbox_store::{DataDir, Error, IngestWriter, Store};
+use glassbox_store::{DataDir, Error, IngestWriter, Store, read};
 use serde_json::{Value, json};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -240,5 +240,58 @@ fn older_previews_are_reredacted_on_upgrade() -> R {
         |r| r.get(0),
     )?;
     assert_eq!(text, "old note with [REDACTED:github-token]");
+    Ok(())
+}
+
+#[test]
+fn findings_carry_controls_and_filter_by_control() -> R {
+    let (_env, store) = setup()?;
+    let c = store.conn();
+    // Every finding has controls; SOC 2 and OWASP on each built-in rule.
+    let without: i64 = c.query_row(
+        "SELECT count(*) FROM risk_tags WHERE controls = '[]'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(without, 0);
+
+    // Filter by one control: only findings whose rule maps to it.
+    let cc81 = read::risk_feed(c, None, None, Some("SOC2:CC8.1"), 500, 0)?;
+    assert!(!cc81.is_empty());
+    assert!(
+        cc81.iter()
+            .all(|i| i.risk.controls.iter().any(|x| x == "SOC2:CC8.1"))
+    );
+    assert!(cc81.iter().any(|i| i.risk.rule_id == "edit.ci-config"));
+    assert!(
+        !cc81
+            .iter()
+            .any(|i| i.risk.rule_id.starts_with("secret-read."))
+    );
+
+    // Filter by a whole framework; a prefix of a control id doesn't match.
+    let all = read::risk_feed(c, None, None, None, 500, 0)?;
+    assert_eq!(
+        read::risk_feed(c, None, None, Some("SOC2"), 500, 0)?.len(),
+        all.len()
+    );
+    assert!(read::risk_feed(c, None, None, Some("SOC2:CC8"), 500, 0)?.is_empty());
+
+    // Per-control summary.
+    let summary = read::control_summary(c)?;
+    let row = summary
+        .iter()
+        .find(|s| s.control == "SOC2:CC8.1")
+        .ok_or("CC8.1 missing")?;
+    assert_eq!(row.findings, cc81.len() as i64);
+    assert!(row.rules.contains(&"edit.ci-config".to_owned()));
+
+    // Search filter.
+    let hits = store.search(
+        &glassbox_store::search::parse("control:OWASP-ASI:ASI03")?,
+        100,
+        0,
+    )?;
+    assert!(!hits.hits.is_empty());
     Ok(())
 }

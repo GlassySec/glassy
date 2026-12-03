@@ -57,6 +57,10 @@ struct RuleDef {
     severity: Severity,
     #[serde(default)]
     owasp: Option<String>,
+    /// Control references, e.g. `["SOC2:CC8.1", "OWASP-ASI:ASI02"]`
+    /// (see `controls.toml`). `owasp` is the older single-id form.
+    #[serde(default)]
+    controls: Vec<String>,
     explanation: String,
     #[serde(default)]
     heuristic: bool,
@@ -170,6 +174,17 @@ impl RuleSet {
                     "rule {}: severity must not be `none`",
                     def.id
                 )));
+            }
+            let mut def = def;
+            if let Some(o) = def.owasp.take() {
+                let r = format!("OWASP-ASI:{o}");
+                if !def.controls.contains(&r) {
+                    def.controls.push(r);
+                }
+            }
+            for c in &def.controls {
+                crate::controls::check(c)
+                    .map_err(|e| RulesError(format!("rule {}: {e}", def.id)))?;
             }
             rules.push(Rule {
                 tool: compile(&def.id, "tool", &def.tool)?,
@@ -408,8 +423,9 @@ impl Rule {
             severity: d.severity,
             title: d.title.clone(),
             explanation,
-            owasp_id: d.owasp.clone(),
+            owasp_id: crate::controls::owasp_id(&d.controls),
             heuristic: d.heuristic,
+            controls: d.controls.clone(),
         })
     }
 
@@ -632,7 +648,11 @@ mod tests {
                 "{prefix}"
             );
         }
-        assert!(r.rules.iter().all(|x| x.def.owasp.is_some()));
+        assert!(
+            r.rules
+                .iter()
+                .all(|x| crate::controls::owasp_id(&x.def.controls).is_some())
+        );
     }
 
     #[test]
@@ -853,6 +873,68 @@ mod tests {
         assert!(tags[0].heuristic);
     }
 
+    #[test]
+    fn every_builtin_rule_has_verified_controls() {
+        let defs: RuleFile = toml::from_str(BUILTIN_RULES).expect("built-in rules parse");
+        for d in &defs.rule {
+            assert!(d.owasp.is_none(), "{}: use `controls`, not `owasp`", d.id);
+            let soc2 = d.controls.iter().filter(|c| c.starts_with("SOC2:")).count();
+            let asi = d
+                .controls
+                .iter()
+                .filter(|c| c.starts_with("OWASP-ASI:"))
+                .count();
+            assert!(
+                soc2 >= 1 && asi >= 1,
+                "{}: needs SOC 2 and OWASP controls",
+                d.id
+            );
+            for c in &d.controls {
+                assert!(
+                    crate::controls::lookup(c).is_some(),
+                    "{}: {c} not in catalog",
+                    d.id
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn user_rules_controls_and_legacy_owasp() {
+        let user = r#"
+[[rule]]
+id = "team.a"
+title = "A"
+severity = "low"
+explanation = "x"
+owasp = "ASI02"
+controls = ["ISO27001:A.8.5"]
+kinds = ["shell_command"]
+command = ['^deploy\b']
+"#;
+        let r = RuleSet::load(Some(user)).expect("loads");
+        let input = json!({ "command": "deploy prod" });
+        let tags = r.evaluate(
+            &RiskInput {
+                kind: EventKind::ShellCommand,
+                tool_name: Some("Bash"),
+                input: Some(&input),
+                file_path: None,
+                output: None,
+                project_path: None,
+            },
+            &mut MemorySeen::default(),
+        );
+        let t = tags.iter().find(|t| t.rule_id == "team.a").expect("fires");
+        assert_eq!(t.controls, ["ISO27001:A.8.5", "OWASP-ASI:ASI02"]);
+        assert_eq!(t.owasp_id.as_deref(), Some("ASI02"));
+        let bad = user.replace("ISO27001:A.8.5", "SOC2:CC99.1");
+        let err = RuleSet::load(Some(&bad)).expect_err("typo rejected");
+        assert!(
+            err.0.contains("team.a") && err.0.contains("SOC2:CC99.1"),
+            "{err}"
+        );
+    }
     #[test]
     fn large_sql_reads_are_flagged() {
         let r = rules();

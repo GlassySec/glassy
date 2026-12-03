@@ -243,3 +243,18 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - **New rule `data.large-sql-read`** (medium): database client output reporting 10,000 or more rows. It uses the existing `output` condition, so the rule engine needed no change.
     - **UI:** a surface filter in the replay ("Actions / Reasoning / Inputs"), plus trace details on tool cards. **Search:** `surface:` filter.
     - **Cost:** the enrichment and validation make import about 8% slower (synthetic 64 MB, release: 3.7 → 3.4 MB/s), still about 17× faster than v0.1. The backfill runs once per database (a `meta` marker).
+
+## V1, milestone A2: control tags
+
+94. **Rules carry `controls`, verified against the official sources** (2026-12-03, after the maintainer allowlisted the sources).
+    - **Frameworks:** the SOC 2 criteria come from the AICPA *2017 Trust Services Criteria (revised points of focus, 2022)* PDF; the OWASP ids from the official per-risk pages of the *Top 10 for Agentic Applications 2026*. The catalog (`crates/core/rules/controls.toml`) lists only verified ids.
+    - **Validation:** rules referencing a catalog framework with an unknown id fail to load, which catches typos. Other frameworks (e.g. ISO 27001) are allowed in user rules but not checked.
+    - **ISO 27001 isn't built in:** its control list isn't freely available to verify against.
+    - **Titles** are short descriptions in our own words; the AICPA text is copyrighted, and the docs link to it.
+    - **Mappings reviewed against the official definitions:**
+      - `edit.outside-project` moved from ASI03 to ASI02 (scope overreach is tool misuse; ASI03 is escalation through delegation and credentials).
+      - `edit.agent-config` also gets ASI03 (permissions and hooks).
+      - CC7.3 and CC7.4 aren't on rules: they describe incident evaluation and response, which glassbox supports as evidence.
+    - **Storage:** a `controls` JSON column on `risk_tags` (migration 0006). The built-in rules changed, so every event is re-tagged on first open.
+    - **Compatibility:** `owasp = "ASIxx"` in user rules still works and becomes `OWASP-ASI:ASIxx`. `owasp_id` stays in the API for compatibility.
+    - **Wording:** "evidence relevant to", never "compliant" or "violation". A test scans the catalog and disclaimer for banned words, and the UI shows the disclaimer in the By-control view.

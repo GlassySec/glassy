@@ -7,7 +7,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
 **Where things are:**
 - M1–M8 are done, committed and pushed to `main`.
-- **M1–M9 are done; v0.1 audit done 2026-12-03. V1 in progress** (`docs/plan-v1.md`): V0 import speed done (#92), A1 event model v2 done (#93); next A2 (control tags). Open: the license decision (`docs/license-decision.md`) and the plan's "Open decisions" before Phase B.
+- **M1–M9 are done; v0.1 audit done 2026-12-03. V1 in progress** (`docs/plan-v1.md`): V0 import speed done (#92), A1 event model v2 done (#93), A2 control tags done (#94); next A3 (security overview home screen). Open: the license decision (`docs/license-decision.md`) and the plan's "Open decisions" before Phase B.
 - **v0.1 audit:** every definition-of-done item has passing tests (replay, search, risks, live, export, verify, demo). Gaps: (1) first-import speed: **fixed in V0** (about 18× faster, DECISIONS #92); the maintainer should time `glassbox import` on their own history (release build) to confirm it is under a minute; (2) CI green on all three OSes must be confirmed by the maintainer; (3) the demo hasn't been checked in a real browser. History scan: clean.
 - The working tree is clean.
 - Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
@@ -23,7 +23,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 - **Playwright:** decided, CI only (DECISIONS #74). Allowlisting the Playwright download hosts would let agents run it locally too.
 - **Name:** done 2026-12-03. Command `glassbox`, package `glassbox-agent` (DECISIONS #82, `docs/RENAMING.md`). The GitHub repo rename is up to the user.
 - **VS Code marketplace/server hosts on the firewall allowlist:** [keep].
-- **OWASP ids** on risk rules: shipped "unverified". Verify before release.
+- **OWASP ids:** verified 2026-12-03 together with the SOC 2 mappings (V1 A2, DECISIONS #94).
 - Remove the `lucide-react@1.84.0` release-age exemption once that version is more than 3 days old (DECISIONS #31).
 
 **Known gaps and risks (not bugs, but don't lose track):**

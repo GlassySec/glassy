@@ -15,3 +15,13 @@ export function riskRing(severity: Severity): string {
       return "";
   }
 }
+
+const FRAMEWORK_LABEL: Record<string, string> = { SOC2: "SOC 2", "OWASP-ASI": "OWASP" };
+
+/** "SOC2:CC8.1" → "SOC 2 CC8.1"; "SOC2:" → "SOC 2". */
+export function controlLabel(ref: string): string {
+  const i = ref.indexOf(":");
+  if (i < 0) return ref;
+  const fw = ref.slice(0, i);
+  return `${FRAMEWORK_LABEL[fw] ?? fw} ${ref.slice(i + 1)}`.trim();
+}

@@ -113,7 +113,7 @@ kinds = ["shell_command"]
 command = ['^kubectl\s.*--context[= ]prod\b']
 ```
 
-The OWASP mappings on built-in rules aren't verified yet.
+Every built-in rule is tagged with the SOC 2 and OWASP Agentic Top 10 controls its findings are evidence for, verified against the official sources ([docs/controls.md](docs/controls.md)). Add `controls = [...]` to your own rules. glassbox provides evidence; compliance is determined by an auditor.
 
 ## Roadmap
 
@@ -122,7 +122,7 @@ The OWASP mappings on built-in rules aren't verified yet.
 **v0.1.x: release and hardening**
 - [ ] First public release: binaries for macOS, Linux and Windows, `npx glassbox-agent`, Homebrew.
 - [ ] **Faster first import:** large histories currently take many minutes. Planned: profile the ingest writer and the search-index updates, batch more work per transaction, and parse in parallel if needed.
-- [ ] Verify the OWASP Agentic Top 10 mappings on every built-in rule.
+- [x] Verified SOC 2 and OWASP Agentic Top 10 control tags on every built-in rule ([docs/controls.md](docs/controls.md)).
 - [ ] Redact session titles, project paths and branch names too (today only event content is redacted).
 - [ ] Link subagent events whose metadata file appears late during live recording.
 - [ ] Signed and notarized binaries for macOS and Windows (no Gatekeeper/SmartScreen warnings).
@@ -145,7 +145,7 @@ The OWASP mappings on built-in rules aren't verified yet.
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 

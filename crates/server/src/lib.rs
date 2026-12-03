@@ -95,6 +95,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/search", get(search))
         .route("/api/v1/risks", get(risks))
         .route("/api/v1/risks/summary", get(risk_summary))
+        .route("/api/v1/controls", get(controls))
         .route("/api/v1/files", get(files))
         .route("/api/v1/files/touches", get(file_touches))
         .route("/api/v1/stream", get(stream))
@@ -439,6 +440,7 @@ async fn search(State(state): State<AppState>, Query(p): Query<SearchParams>) ->
 struct RiskParams {
     rule: Option<String>,
     min: Option<String>,
+    control: Option<String>,
     limit: Option<i64>,
     offset: Option<i64>,
 }
@@ -464,7 +466,14 @@ async fn risks(State(state): State<AppState>, Query(p): Query<RiskParams>) -> Re
     let min = severity_param(p.min.as_deref());
     with_db(&state, move |s| {
         Ok(Some(json!({
-            "items": read::risk_feed(s.conn(), p.rule.as_deref().filter(|r| !r.is_empty()), min, limit, offset)?
+            "items": read::risk_feed(
+                s.conn(),
+                p.rule.as_deref().filter(|r| !r.is_empty()),
+                min,
+                p.control.as_deref().filter(|c| !c.is_empty()),
+                limit,
+                offset,
+            )?
         })))
     })
     .await
@@ -473,6 +482,49 @@ async fn risks(State(state): State<AppState>, Query(p): Query<RiskParams>) -> Re
 async fn risk_summary(State(state): State<AppState>) -> Response {
     with_db(&state, |s| {
         Ok(Some(json!({ "rules": read::risk_summary(s.conn())? })))
+    })
+    .await
+}
+
+/// The control catalog with finding counts, and the evidence disclaimer.
+async fn controls(State(state): State<AppState>) -> Response {
+    with_db(&state, |s| {
+        let counts = read::control_summary(s.conn())?;
+        let frameworks: Vec<serde_json::Value> = glassbox_core::controls::catalog()
+            .iter()
+            .map(|f| {
+                let controls: Vec<serde_json::Value> = f
+                    .controls
+                    .iter()
+                    .map(|c| {
+                        let reference = format!("{}:{}", f.id, c.id);
+                        let summary = counts.iter().find(|x| x.control == reference);
+                        json!({
+                            "control": reference,
+                            "id": c.id,
+                            "title": c.title,
+                            "url": c.url,
+                            "findings": summary.map_or(0, |x| x.findings),
+                            "events": summary.map_or(0, |x| x.events),
+                            "rules": summary.map(|x| x.rules.clone()).unwrap_or_default(),
+                            "max_severity": summary.map(|x| x.max_severity),
+                            "last_ts": summary.map(|x| x.last_ts),
+                        })
+                    })
+                    .collect();
+                json!({ "id": f.id, "name": f.name, "url": f.url, "verified": f.verified, "controls": controls })
+            })
+            .collect();
+        let known: std::collections::HashSet<String> = glassbox_core::controls::catalog()
+            .iter()
+            .flat_map(|f| f.controls.iter().map(move |c| format!("{}:{}", f.id, c.id)))
+            .collect();
+        let custom: Vec<_> = counts.into_iter().filter(|c| !known.contains(&c.control)).collect();
+        Ok(Some(json!({
+            "disclaimer": glassbox_core::controls::DISCLAIMER,
+            "frameworks": frameworks,
+            "custom": custom,
+        })))
     })
     .await
 }

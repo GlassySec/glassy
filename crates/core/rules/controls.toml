@@ -1,0 +1,107 @@
+# Control frameworks that risk rules can reference in `controls`, as
+# "FRAMEWORK:ID" (for example "SOC2:CC8.1" or "OWASP-ASI:ASI02").
+#
+# glassbox provides EVIDENCE that may be relevant to these controls. It never
+# claims compliance; whether a control is met is determined by an auditor.
+#
+# Every entry was checked against the official source on `verified`. Titles
+# are short descriptions in our own words, not the official criterion text;
+# follow `url` for the authoritative wording. See docs/controls.md.
+#
+# Rules (built-in or in rules.toml) may only use ids listed here for these
+# frameworks. Other framework prefixes (e.g. "ISO27001:...") are accepted
+# for custom rules, but they are not checked.
+
+[[framework]]
+id = "SOC2"
+name = "SOC 2: AICPA 2017 Trust Services Criteria (with revised points of focus, 2022)"
+url = "https://www.aicpa-cima.com/resources/download/2017-trust-services-criteria-with-revised-points-of-focus-2022"
+verified = "2026-12-03"
+
+[[framework.control]]
+id = "CC6.1"
+title = "Logical access security over protected information assets"
+
+[[framework.control]]
+id = "CC6.6"
+title = "Protection against threats from outside the system boundary"
+
+[[framework.control]]
+id = "CC6.7"
+title = "Restricting and protecting the transmission, movement and removal of information"
+
+[[framework.control]]
+id = "CC6.8"
+title = "Preventing or detecting unauthorized or malicious software"
+
+[[framework.control]]
+id = "CC7.2"
+title = "Monitoring system components for anomalies that indicate security events"
+
+[[framework.control]]
+id = "CC7.3"
+title = "Evaluating security events to identify security incidents"
+
+[[framework.control]]
+id = "CC7.4"
+title = "Responding to security incidents"
+
+[[framework.control]]
+id = "CC8.1"
+title = "Authorizing, testing, approving and implementing changes"
+
+[[framework]]
+id = "OWASP-ASI"
+name = "OWASP Top 10 for Agentic Applications (2026)"
+url = "https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/"
+verified = "2026-12-03"
+
+[[framework.control]]
+id = "ASI01"
+title = "Agent Goal Hijack"
+url = "https://genai.owasp.org/agentic-applications-2026/asi01-agent-goal-hijack/"
+
+[[framework.control]]
+id = "ASI02"
+title = "Tool Misuse and Exploitation"
+url = "https://genai.owasp.org/agentic-applications-2026/asi02-tool-misuse-and-exploitation/"
+
+[[framework.control]]
+id = "ASI03"
+title = "Identity and Privilege Abuse"
+url = "https://genai.owasp.org/agentic-applications-2026/asi03-identity-and-privilege-abuse/"
+
+[[framework.control]]
+id = "ASI04"
+title = "Agentic Supply Chain Vulnerabilities"
+url = "https://genai.owasp.org/agentic-applications-2026/asi04-agentic-supply-chain-vulnerabilities/"
+
+[[framework.control]]
+id = "ASI05"
+title = "Unexpected Code Execution (RCE)"
+url = "https://genai.owasp.org/agentic-applications-2026/asi05-unexpected-code-execution-rce/"
+
+[[framework.control]]
+id = "ASI06"
+title = "Memory & Context Poisoning"
+url = "https://genai.owasp.org/agentic-applications-2026/asi06-memory-context-poisoning/"
+
+[[framework.control]]
+id = "ASI07"
+title = "Insecure Inter-Agent Communication"
+url = "https://genai.owasp.org/agentic-applications-2026/asi07-insecure-inter-agent-communication/"
+
+[[framework.control]]
+id = "ASI08"
+title = "Cascading Failures"
+url = "https://genai.owasp.org/agentic-applications-2026/asi08-cascading-failures/"
+
+[[framework.control]]
+id = "ASI09"
+title = "Human-Agent Trust Exploitation"
+url = "https://genai.owasp.org/agentic-applications-2026/asi09-human-agent-trust-exploitation/"
+
+[[framework.control]]
+id = "ASI10"
+title = "Rogue Agents"
+url = "https://genai.owasp.org/agentic-applications-2026/asi10-rogue-agents/"

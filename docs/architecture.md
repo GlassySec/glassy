@@ -60,7 +60,7 @@ This detects edits made by anyone who doesn't also hold the signing key. It can'
 
 ## Risk engine
 
-Rules live in TOML: the built-in `crates/core/rules/default.toml`, plus an optional `rules.toml` in the data directory. A rule matches on the event kind, tool, file paths, URLs or shell commands. Commands are tokenized by a small POSIX and PowerShell lexer, so `rm -rf` hidden in `bash -c '…'` or behind `sudo` is still found. Findings carry a severity, an explanation of what matched (redacted), and an OWASP Agentic Top 10 id (currently marked unverified). A session's risk is the maximum over its events.
+Rules live in TOML: the built-in `crates/core/rules/default.toml`, plus an optional `rules.toml` in the data directory. A rule matches on the event kind, tool, file paths, URLs or shell commands. Commands are tokenized by a small POSIX and PowerShell lexer, so `rm -rf` hidden in `bash -c '…'` or behind `sudo` is still found. Findings carry a severity, an explanation of what matched (redacted), and the controls they are evidence for (SOC 2 and the OWASP Agentic Top 10, verified; see `docs/controls.md`). A session's risk is the maximum over its events.
 
 ## Server and UI security
 

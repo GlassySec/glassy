@@ -13,7 +13,7 @@ The first release (0.1.0) is in preparation; nothing has been published yet.
   - a sessions list, and a session replay with tool cards, inline diffs and nested subagents;
   - keyboard navigation and a command palette (Ctrl/Cmd+K);
   - full-text search with filters, a risk feed, a files view, and live updates.
-- **Risk highlighting:** user-extensible TOML rules for secret reads, destructive commands, remote code execution, network uploads, new domains and MCP servers, package installs and publishes, and changes to CI, agent or shell-startup files, plus prompt-injection heuristics. Findings explain what matched. OWASP Agentic Top 10 mappings are marked unverified.
+- **Risk highlighting:** user-extensible TOML rules for secret reads, destructive commands, remote code execution, network uploads, new domains and MCP servers, package installs and publishes, and changes to CI, agent or shell-startup files, plus prompt-injection heuristics. Findings explain what matched.
 - **Secret redaction** in everything the timeline shows, search, risk explanations and exports.
 - **Tamper-evident ledger:** a hash chain over every ingested record, Ed25519-signed checkpoints, and `glassbox verify`.
 - **Export:** a self-contained, offline HTML report (strict CSP, no network), Markdown and JSON.
@@ -24,6 +24,7 @@ The first release (0.1.0) is in preparation; nothing has been published yet.
 
 ### Added (V1, in progress)
 - Event model v2: OpenTelemetry-compatible trace and span ids, AgentTrace surfaces (operational, cognitive, contextual) and derived context (domains, SQL) on every event; a published JSON Schema, with invalid events quarantined. A surface filter in the replay and `surface:` in search. Rule `data.large-sql-read`.
+- Verified SOC 2 and OWASP Agentic Top 10 control tags on every risk rule; filter findings by control (Risks page, API, `control:` search); `docs/controls.md`.
 - First imports are about 18x faster.
 
 ### Changed

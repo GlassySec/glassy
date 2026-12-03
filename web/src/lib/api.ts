@@ -56,10 +56,12 @@ export interface RiskTag {
   title: string;
   /** Includes the matched evidence (already redacted). */
   explanation: string;
-  /** OWASP Agentic Top 10 id. Not yet verified against the official list. */
+  /** OWASP Agentic Top 10 id (also in `controls`). */
   owasp_id?: string | null;
   /** True for rules that can misfire (e.g. prompt-injection detection). */
   heuristic: boolean;
+  /** Control references this finding is evidence for, e.g. "SOC2:CC8.1". */
+  controls?: string[];
 }
 
 export interface AgentEvent {
@@ -206,6 +208,7 @@ export interface RuleSummary {
   last_ts: number;
   owasp_id: string | null;
   heuristic: boolean;
+  controls?: string[];
 }
 
 export interface RiskItem {
@@ -224,8 +227,9 @@ export async function fetchRiskSummary(): Promise<RuleSummary[]> {
   return (await getJson<{ rules: RuleSummary[] }>("/api/v1/risks/summary")).rules;
 }
 
-export async function fetchRiskFeed(rule: string | null): Promise<RiskItem[]> {
-  const q = rule ? `&rule=${encodeURIComponent(rule)}` : "";
+export async function fetchRiskFeed(rule: string | null, control: string | null = null): Promise<RiskItem[]> {
+  const q =
+    (rule ? `&rule=${encodeURIComponent(rule)}` : "") + (control ? `&control=${encodeURIComponent(control)}` : "");
   return (await getJson<{ items: RiskItem[] }>(`/api/v1/risks?limit=1000${q}`)).items;
 }
 
@@ -260,4 +264,35 @@ export async function fetchFileTouches(path: string): Promise<FileTouch[]> {
 /** Link to one event inside its session's replay. */
 export function eventHref(sessionId: string, eventId: string): string {
   return `/sessions/${encodeURIComponent(sessionId)}?event=${encodeURIComponent(eventId)}`;
+}
+
+export interface ControlEntry {
+  /** "FRAMEWORK:ID", e.g. "SOC2:CC8.1". */
+  control: string;
+  id: string;
+  title: string;
+  url?: string | null;
+  findings: number;
+  events: number;
+  rules: string[];
+  max_severity: Severity | null;
+  last_ts: number | null;
+}
+
+export interface Framework {
+  id: string;
+  name: string;
+  url: string;
+  verified: string;
+  controls: ControlEntry[];
+}
+
+export interface ControlCatalog {
+  disclaimer: string;
+  frameworks: Framework[];
+  custom: { control: string; findings: number; events: number; rules: string[] }[];
+}
+
+export function fetchControls(): Promise<ControlCatalog> {
+  return getJson<ControlCatalog>("/api/v1/controls");
 }

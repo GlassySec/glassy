@@ -29,7 +29,7 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 - [ ] **Confirm the name.** The package is `glassbox-agent` and the command is `glassbox` (DECISIONS #82). If it changes again, tell the agent; `docs/RENAMING.md` describes how.
 - [x] **Copyright holder:** "The glassbox authors" (`LICENSE` and `NOTICE` are in place). Change it only if you want a company name there later.
 - [x] **Security reports:** `SECURITY.md` points reporters to GitHub's private vulnerability reporting. **You still have to switch that on** (section 3).
-- [ ] **OWASP Agentic Top 10 ids** on the risk rules are marked *unverified*. Before v0.1.0, check them against the official list at genai.owasp.org (or allowlist that domain so the agent can).
+- [x] **OWASP and SOC 2 ids** on the risk rules: verified against the official sources on 2026-12-03 (`docs/controls.md`).
 - [ ] **macOS and Windows code signing:** sign, or ship unsigned for v0.1? Unsigned binaries work, but macOS Gatekeeper and Windows SmartScreen show warnings. Signing needs an Apple Developer account (about $99/year) and a Windows code-signing certificate. Unsigned is fine for an early release; the npm and Homebrew installs mostly avoid the prompts.
 
 ## 3. GitHub repository settings (You)

@@ -29,7 +29,7 @@ All text in responses comes from **preview columns** (redacted, at most 4 KiB). 
 **Event:** `id, parent_id, agent_id, seq, ts, kind, tool_name, tool_use_id, prompt_id, text, input, input_truncated, output{preview, bytes, truncated, has_full}, exit_code, exit_code_origin, is_error, duration_ms, model, file{path, op, hunks[]}, sources[], risk_max, raw{origin, line}, risks[], trace_id, span_id, parent_span_id, surface, context`.
 - `trace_id`, `span_id`, `parent_span_id`, `surface` and `context` are the event model v2 fields (`docs/event-schema.md`).
 - `input` is parsed JSON when the preview is complete; when `input_truncated` is set, it's the cut preview as a string.
-- `risks[]`: `{rule_id, severity, title, explanation, owasp_id, heuristic}`, highest severity first. `explanation` ends with the matched evidence, which is redacted. `owasp_id` mappings are **not yet verified**. `heuristic: true` marks rules that can misfire.
+- `risks[]`: `{rule_id, severity, title, explanation, owasp_id, heuristic, controls[]}`, highest severity first. `explanation` ends with the matched evidence, which is redacted. `controls` lists the control references the finding is evidence for (`SOC2:CC8.1`, `OWASP-ASI:ASI02`; see `docs/controls.md`); `owasp_id` repeats the OWASP one. `heuristic: true` marks rules that can misfire.
 - Session `risk_max` is the highest event severity, and `risk_counts` counts events per highest severity, e.g. `{"high": 2, "low": 5}`.
 - A tool call and its `tool_result` share `tool_use_id`, and the result's `parent_id` is the call's `id`.
 - Kinds and fields are described in `docs/event-schema.md`. Timestamps are ms since the epoch (UTC).
@@ -41,8 +41,9 @@ The UI is served from the same origin. Unknown extension-less paths return `inde
 | Endpoint | Returns |
 |---|---|
 | `GET /api/v1/search?q=&limit&offset` | `{hits: [Hit], more}`, newest first. `limit` defaults to 100 (max 1000). A malformed query gets `400 {"error": "<what to fix>"}`. |
-| `GET /api/v1/risks?rule=&min=&limit&offset` | `{items: [RiskItem]}`, newest first. `rule` is a rule-id prefix; `min` is a minimum severity (`info` … `critical`). |
-| `GET /api/v1/risks/summary` | `{rules: [{rule_id, title, severity, count, last_ts, owasp_id, heuristic}]}`, most severe and most frequent first. |
+| `GET /api/v1/risks?rule=&min=&control=&limit&offset` | `{items: [RiskItem]}`, newest first. `rule` is a rule-id prefix; `min` is a minimum severity (`info` … `critical`); `control` is a control reference (`SOC2:CC8.1`) or a whole framework (`SOC2`). |
+| `GET /api/v1/controls` | `{disclaimer, frameworks: [{id, name, url, verified, controls: [{control, id, title, url, findings, events, rules[], max_severity, last_ts}]}], custom: [...]}`: the control catalog with finding counts. Custom framework references from user rules are listed under `custom`. |
+| `GET /api/v1/risks/summary` | `{rules: [{rule_id, title, severity, count, last_ts, owasp_id, heuristic, controls[]}]}`, most severe and most frequent first. |
 | `GET /api/v1/files?q=&sort=recent&limit&offset` | `{files: [{path, touches, edits, reads, sessions, last_ts}]}`, most touched first (or most recent with `sort=recent`). `q` filters by path substring. |
 | `GET /api/v1/files/touches?path=` | `{touches: [{event_id, session_id, session_title, ts, op}]}`, newest first. |
 | `GET /api/v1/stream` | Server-Sent Events: `ready` on connect, then `change` whenever stored data changes (new events, tags or sessions). The data is an opaque change token. Refetch on `change`. |
@@ -58,6 +59,7 @@ The UI is served from the same origin. Unknown extension-less paths return `inde
   - `kind:shell|edit|read|prompt|assistant|thinking|mcp|fetch|subagent|result|error|system`
   - `path:.env`: file paths, and shell commands containing the text.
   - `surface:operational|cognitive|contextual`: the AgentTrace surface (see `docs/event-schema.md`).
+  - `control:SOC2:CC8.1` or `control:OWASP-ASI`: findings that are evidence for a control or framework.
   - `risk:any`, `risk:high` (that level or above), or `risk:secret-read` (a rule-id prefix).
   - `project:<substring>`, `session:<id prefix>`
   - `after:2026-01-31`, `before:2026-02-01T12:00:00Z` (UTC; `before` is exclusive).

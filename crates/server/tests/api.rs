@@ -555,6 +555,33 @@ fn search_risks_and_files_endpoints() -> R {
             "fixtures have nothing critical"
         );
 
+        // Control tags: catalog with counts, the disclaimer, and filtering.
+        let (st, v) = get_json("/api/v1/controls".into()).await?;
+        assert_eq!(st, StatusCode::OK);
+        assert!(
+            v["disclaimer"]
+                .as_str()
+                .is_some_and(|d| d.contains("auditor")),
+            "{v}"
+        );
+        let asi04 = v["frameworks"]
+            .as_array()
+            .ok_or("frameworks")?
+            .iter()
+            .flat_map(|f| f["controls"].as_array().into_iter().flatten())
+            .find(|c| c["control"] == "OWASP-ASI:ASI04")
+            .ok_or("ASI04")?;
+        assert_eq!(asi04["title"], "Agentic Supply Chain Vulnerabilities");
+        assert!(asi04["findings"].as_i64().is_some_and(|n| n > 0), "{asi04}");
+        let (_, v) = get_json("/api/v1/risks?control=OWASP-ASI%3AASI04".into()).await?;
+        let items = v["items"].as_array().ok_or("items")?;
+        assert!(!items.is_empty());
+        assert!(items.iter().all(|i| {
+            i["risk"]["controls"]
+                .as_array()
+                .is_some_and(|c| c.iter().any(|x| x == "OWASP-ASI:ASI04"))
+        }));
+
         // Files and their history.
         let (_, v) = get_json("/api/v1/files".into()).await?;
         let files = v["files"].as_array().ok_or("files")?;

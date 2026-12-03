@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import type { Severity } from "@/lib/api";
+import { controlLabel } from "@/lib/risk";
 import { cn } from "@/lib/utils";
 
 export function Chip({
@@ -55,3 +56,21 @@ export function RiskBadge({ severity, count }: { severity: Severity; count?: num
   );
 }
 
+
+/** Control references a finding is evidence for. Wording: "relevant to", never "violation". */
+export function ControlTags({ controls }: { controls?: string[] | null }) {
+  if (!controls?.length) return null;
+  return (
+    <span className="inline-flex flex-wrap gap-1" aria-label="Relevant controls">
+      {controls.map((c) => (
+        <span
+          key={c}
+          title={`Evidence relevant to ${controlLabel(c)}. glassbox doesn't determine compliance; an auditor does.`}
+          className="rounded border px-1 py-px font-mono text-[10px] text-muted-foreground"
+        >
+          {controlLabel(c)}
+        </span>
+      ))}
+    </span>
+  );
+}

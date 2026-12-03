@@ -187,6 +187,10 @@ pub struct RiskTag {
     /// injection detection). The UI labels these as such.
     #[serde(default)]
     pub heuristic: bool,
+    /// Control references this finding is evidence for, e.g. `SOC2:CC8.1`
+    /// (see `crate::controls`). Evidence only, never a compliance verdict.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub controls: Vec<String>,
 }
 
 /// How an exit code was obtained. Claude Code transcripts have no exit code

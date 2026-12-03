@@ -435,9 +435,20 @@ fn markdown(data: &ExportData) -> String {
                     .cloned()
                     .and_then(|v| serde_json::from_value::<Severity>(v).ok())
                     .unwrap_or_default();
-                let owasp = str_field(risk, "owasp_id")
-                    .map(|o| format!(", OWASP {} (unverified)", code_span(o)))
-                    .unwrap_or_default();
+                // Control references, e.g. "relevant to `SOC2:CC8.1`, `OWASP-ASI:ASI02`".
+                let controls: Vec<String> = risk
+                    .get("controls")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(Value::as_str)
+                    .map(code_span)
+                    .collect();
+                let owasp = if controls.is_empty() {
+                    String::new()
+                } else {
+                    format!("; relevant to {}", controls.join(", "))
+                };
                 let _ = writeln!(
                     out,
                     "- **Risk: {}**: {} ({}{}): {}\n",

@@ -98,6 +98,12 @@ fn json_col(row: &Row<'_>, idx: usize) -> rusqlite::Result<Value> {
         .unwrap_or(Value::Null))
 }
 
+fn json_list(row: &Row<'_>, idx: usize) -> rusqlite::Result<Vec<String>> {
+    let s: Option<String> = row.get(idx)?;
+    Ok(s.and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default())
+}
+
 fn u(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
 }
@@ -270,7 +276,7 @@ fn attach_risks(
     let mut by_event: std::collections::HashMap<String, Vec<glassbox_core::RiskTag>> =
         std::collections::HashMap::new();
     let mut stmt = conn.prepare_cached(
-        "SELECT t.event_id, t.rule_id, t.severity, t.title, t.explanation, t.owasp_id, t.heuristic
+        "SELECT t.event_id, t.rule_id, t.severity, t.title, t.explanation, t.owasp_id, t.heuristic, t.controls
          FROM risk_tags t JOIN events e ON e.id = t.event_id
          WHERE e.session_id = ?1
          ORDER BY t.severity DESC, t.rule_id",
@@ -285,6 +291,7 @@ fn attach_risks(
                 explanation: r.get(4)?,
                 owasp_id: r.get(5)?,
                 heuristic: r.get(6)?,
+                controls: json_list(r, 7)?,
             },
         ))
     })?;
@@ -310,12 +317,13 @@ pub struct RuleSummary {
     pub last_ts: i64,
     pub owasp_id: Option<String>,
     pub heuristic: bool,
+    pub controls: Vec<String>,
 }
 
 /// Every rule that fired, most severe and most frequent first.
 pub fn risk_summary(conn: &Connection) -> Result<Vec<RuleSummary>, Error> {
     let mut stmt = conn.prepare_cached(
-        "SELECT t.rule_id, MAX(t.title), MAX(t.severity), count(*), MAX(e.ts), MAX(t.owasp_id), MAX(t.heuristic)
+        "SELECT t.rule_id, MAX(t.title), MAX(t.severity), count(*), MAX(e.ts), MAX(t.owasp_id), MAX(t.heuristic), MAX(t.controls)
          FROM risk_tags t JOIN events e ON e.id = t.event_id
          GROUP BY t.rule_id
          ORDER BY MAX(t.severity) DESC, count(*) DESC, t.rule_id",
@@ -329,6 +337,43 @@ pub fn risk_summary(conn: &Connection) -> Result<Vec<RuleSummary>, Error> {
             last_ts: r.get(4)?,
             owasp_id: r.get(5)?,
             heuristic: r.get(6)?,
+            controls: json_list(r, 7)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+/// Findings per control reference (one row per control, most findings
+/// first). Controls from the catalog with no findings are not listed; the
+/// server adds catalog titles.
+#[derive(Debug, Clone, Serialize)]
+pub struct ControlSummary {
+    pub control: String,
+    pub findings: i64,
+    pub events: i64,
+    pub rules: Vec<String>,
+    pub max_severity: Severity,
+    pub last_ts: i64,
+}
+
+pub fn control_summary(conn: &Connection) -> Result<Vec<ControlSummary>, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT c.value, count(*), count(DISTINCT t.event_id),
+                json_group_array(DISTINCT t.rule_id), MAX(t.severity), MAX(e.ts)
+         FROM risk_tags t
+         JOIN json_each(t.controls) c
+         JOIN events e ON e.id = t.event_id
+         GROUP BY c.value
+         ORDER BY count(*) DESC, c.value",
+    )?;
+    let rows = stmt.query_map([], |r| {
+        Ok(ControlSummary {
+            control: r.get(0)?,
+            findings: r.get(1)?,
+            events: r.get(2)?,
+            rules: json_list(r, 3)?,
+            max_severity: Severity::from_rank(r.get(4)?),
+            last_ts: r.get(5)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -349,22 +394,26 @@ pub struct RiskItem {
     pub risk: glassbox_core::RiskTag,
 }
 
-/// Findings, newest first. `rule` matches a rule id prefix.
+/// Findings, newest first. `rule` matches a rule id prefix; `control` a
+/// control reference (`SOC2:CC8.1`) or a whole framework (`SOC2`).
 pub fn risk_feed(
     conn: &Connection,
     rule: Option<&str>,
     min_severity: Option<Severity>,
+    control: Option<&str>,
     limit: i64,
     offset: i64,
 ) -> Result<Vec<RiskItem>, Error> {
     let mut stmt = conn.prepare_cached(
         "SELECT e.id, e.session_id, s.title, s.project_path, e.ts, e.kind, e.tool_name,
                 substr(COALESCE(e.file_path, e.input_preview, e.text_preview, e.output_preview, ''), 1, 200),
-                t.rule_id, t.severity, t.title, t.explanation, t.owasp_id, t.heuristic
+                t.rule_id, t.severity, t.title, t.explanation, t.owasp_id, t.heuristic, t.controls
          FROM risk_tags t
          JOIN events e ON e.id = t.event_id
          JOIN sessions s ON s.id = e.session_id
          WHERE (?1 IS NULL OR t.rule_id LIKE ?1 || '%') AND t.severity >= ?2
+           AND (?5 IS NULL OR EXISTS (SELECT 1 FROM json_each(t.controls) c
+                                      WHERE c.value = ?5 OR c.value LIKE ?5 || ':%'))
          ORDER BY e.ts DESC, e.seq DESC, t.severity DESC
          LIMIT ?3 OFFSET ?4",
     )?;
@@ -373,7 +422,8 @@ pub fn risk_feed(
             rule,
             min_severity.unwrap_or(Severity::Info).rank(),
             limit,
-            offset
+            offset,
+            control
         ],
         |r| {
             Ok(RiskItem {
@@ -392,6 +442,7 @@ pub fn risk_feed(
                     explanation: r.get(11)?,
                     owasp_id: r.get(12)?,
                     heuristic: r.get(13)?,
+                    controls: json_list(r, 14)?,
                 },
             })
         },

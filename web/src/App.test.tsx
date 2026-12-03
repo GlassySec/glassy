@@ -126,7 +126,8 @@ describe("Risk findings", () => {
     const findings = within(feed).getAllByRole("list", { name: "Risk findings" });
     expect(findings).toHaveLength(2);
     expect(within(feed).getByText("CI configuration changed")).toBeInTheDocument();
-    expect(within(feed).getByText("OWASP ASI04 (unverified)")).toBeInTheDocument();
+    expect(within(feed).getByText("OWASP ASI04")).toBeInTheDocument();
+    expect(within(feed).getByText("SOC 2 CC6.8")).toBeInTheDocument();
     expect(within(feed).getByText("heuristic")).toBeInTheDocument();
     // Evidence is shown as text, never as markup.
     expect(feed.querySelector("img")).toBeNull();

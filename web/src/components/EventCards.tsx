@@ -18,7 +18,7 @@ import {
   Wrench,
 } from "lucide-react";
 
-import { Chip, RiskBadge } from "@/components/Chips";
+import { Chip, ControlTags, RiskBadge } from "@/components/Chips";
 import { DiffView } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
 import type { AgentEvent, RiskTag } from "@/lib/api";
@@ -399,14 +399,7 @@ function RiskNotes({ risks }: { risks: RiskTag[] }) {
           <RiskBadge severity={r.severity} />
           <span className="font-medium">{r.title}</span>
           {r.heuristic ? <Chip title="Pattern-based guess; it can misfire.">heuristic</Chip> : null}
-          {r.owasp_id ? (
-            <span
-              className="text-[10px] text-muted-foreground"
-              title="OWASP Top 10 for Agentic Applications. This mapping hasn't been verified against the official list yet."
-            >
-              OWASP {r.owasp_id} (unverified)
-            </span>
-          ) : null}
+          <ControlTags controls={r.controls} />
           <p className="w-full break-words text-muted-foreground">{r.explanation}</p>
         </li>
       ))}

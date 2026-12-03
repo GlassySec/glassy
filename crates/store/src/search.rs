@@ -95,6 +95,8 @@ pub struct Query {
     pub surfaces: Vec<String>,
     pub paths: Vec<String>,
     pub risk: Option<RiskFilter>,
+    /// Control references or frameworks (`SOC2:CC8.1`, `OWASP-ASI`).
+    pub controls: Vec<String>,
     pub projects: Vec<String>,
     pub sessions: Vec<String>,
     pub after: Option<i64>,
@@ -206,6 +208,7 @@ pub fn parse(q: &str) -> Result<Query, QueryError> {
                     },
                 })
             }
+            "control" => query.controls.push(value),
             "project" => query.projects.push(value),
             "session" => query.sessions.push(value),
             "after" => query.after = Some(date(&value, "after")?),
@@ -338,6 +341,13 @@ pub fn run(conn: &Connection, q: &Query, limit: i64, offset: i64) -> Result<Resu
         let p = arg(SqlValue::Text(like_contains(path)));
         wheres.push(format!(
             "(e.file_path LIKE {p} ESCAPE '\\' OR (e.kind = 'shell_command' AND e.input_preview LIKE {p} ESCAPE '\\'))"
+        ));
+    }
+    for c in &q.controls {
+        let p = arg(SqlValue::Text(c.clone()));
+        let pl = arg(SqlValue::Text(format!("{}:%", like_escape(c))));
+        wheres.push(format!(
+            "EXISTS (SELECT 1 FROM risk_tags t, json_each(t.controls) j WHERE t.event_id = e.id AND (j.value = {p} OR j.value LIKE {pl} ESCAPE '\\'))"
         ));
     }
     match &q.risk {

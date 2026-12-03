@@ -198,6 +198,9 @@ fn export_formats_redaction_and_errors() -> R {
     let text = String::from_utf8(md.stdout)?;
     assert!(text.starts_with("# `Fix the failing build`"), "{text}");
     assert!(text.contains("Exit code 101 (best-effort)"), "{text}");
+    // Findings name the controls they are evidence for, never "unverified".
+    assert!(text.contains("relevant to `SOC2:"), "{text}");
+    assert!(!text.contains("unverified"), "{text}");
 
     // Raw records only for JSON, and only into an owner-only file.
     let refused = glassbox(&data)

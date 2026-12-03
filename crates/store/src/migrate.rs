@@ -14,6 +14,7 @@ const MIGRATIONS: &[(i64, &str)] = &[
     (3, include_str!("../migrations/0003_ledger_raw.sql")),
     (4, include_str!("../migrations/0004_fts_rowid.sql")),
     (5, include_str!("../migrations/0005_event_model_v2.sql")),
+    (6, include_str!("../migrations/0006_risk_controls.sql")),
 ];
 
 /// Latest schema version this build understands.
