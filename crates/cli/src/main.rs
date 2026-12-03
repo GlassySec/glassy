@@ -6,6 +6,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::time::Instant;
 
+mod agents;
 mod demo;
 mod doctor;
 mod setup;
@@ -211,6 +212,11 @@ fn legacy_data_hint(dir: &DataDir) {
 }
 
 fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
+    let mut others = if path.is_some() {
+        agents::OtherAgents::none()
+    } else {
+        agents::OtherAgents::detect()
+    };
     let mut adapter = adapter_for(path)?;
     let spool_dir = DataDir::resolve()?.spool_dir();
     let has_spool = !HookSpoolAdapter::new(&spool_dir).spool_files().is_empty();
@@ -221,14 +227,14 @@ fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
             adapter.root().display(),
             product::NAME
         );
-        // Hook data may still be waiting even without transcripts.
-        if !has_spool {
+        // Hook data or other agents may still be waiting.
+        if !has_spool && others.names().is_empty() {
             return Ok(ExitCode::SUCCESS);
         }
     }
     let mut store = open_store()?;
     let mut spool = HookSpoolAdapter::new(spool_dir);
-    import_all(&mut store, &mut adapter, &mut spool)?;
+    import_all(&mut store, &mut adapter, &mut spool, &mut others)?;
     Ok(ExitCode::SUCCESS)
 }
 
@@ -265,6 +271,7 @@ fn import_all(
     store: &mut Store,
     adapter: &mut ClaudeCodeAdapter,
     spool: &mut HookSpoolAdapter,
+    others: &mut agents::OtherAgents,
 ) -> anyhow::Result<PollStats> {
     let quarantined_before = store.quarantine_count()?;
     let started = Instant::now();
@@ -284,6 +291,7 @@ fn import_all(
                 );
             }
         }
+        stats.add(others.poll(&mut writer)?);
         stats.add(spool.poll(&mut writer)?);
         // Sign the new ledger head so `verify` can detect later truncation.
         writer.checkpoint()?;
@@ -810,6 +818,7 @@ fn start_server(data: &DataDir, port: u16) -> anyhow::Result<glassbox_server::Ru
 
 fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
     let mut adapter = adapter_for(None)?;
+    let mut others = agents::OtherAgents::detect();
     let dir = DataDir::resolve()?;
     legacy_data_hint(&dir);
     let mut store = Store::open_data_dir(&dir)
@@ -821,7 +830,11 @@ fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
             adapter.root().display()
         );
     }
-    import_all(&mut store, &mut adapter, &mut spool)?;
+    let found = others.names();
+    if !found.is_empty() {
+        println!("Also recording: {}.", found.join(", "));
+    }
+    import_all(&mut store, &mut adapter, &mut spool, &mut others)?;
 
     let server = glassbox_server::start(&dir.db_path(), port)
         .with_context(|| format!("starting the local server on 127.0.0.1:{port}"))?;
@@ -843,12 +856,15 @@ fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
         adapter.root().display()
     );
 
-    let roots = [adapter.root().to_path_buf(), dir.spool_dir()];
-    watch::watch(&[roots[0].as_path(), roots[1].as_path()], || {
+    let mut roots = vec![adapter.root().to_path_buf(), dir.spool_dir()];
+    roots.extend(others.roots());
+    let root_refs: Vec<&std::path::Path> = roots.iter().map(PathBuf::as_path).collect();
+    watch::watch(&root_refs, || {
         let mut writer = IngestWriter::new(&mut store);
         // The spool first: hooks arrive before the transcript catches up.
         let result = spool.poll(&mut writer).and_then(|mut s| {
             s.add(adapter.poll(&mut writer)?);
+            s.add(others.poll(&mut writer)?);
             Ok(s)
         });
         match result {

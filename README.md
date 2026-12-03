@@ -16,7 +16,7 @@ glassbox records everything your coding agents do (prompts, tool calls, shell co
 - **Highlights risky actions** (never blocks them): secret reads, `rm -rf` outside the project, `curl | sh`, force pushes, package installs and publishes, CI and shell-startup edits, large database reads, and prompt injection in tool output. Each finding says what matched and which **SOC 2 and OWASP Agentic Top 10 controls** it is evidence for ([docs/controls.md](docs/controls.md)).
 - **Makes tampering evident:** a hash chain with signed checkpoints, checked by `glassbox verify` and on the overview.
 - **Replays sessions:** tool calls with their results, shell output and exit codes, inline diffs, nested subagents, and a filter for actions, reasoning and inputs. Keyboard: `j`/`k`, `g`/`G`, `n`/`N`, Ctrl/Cmd+K.
-- **Imports Claude Code sessions** from `~/.claude/projects` (macOS, Linux, Windows), past and live, and keeps history after Claude Code deletes old transcripts.
+- **Imports sessions from Claude Code, OpenAI Codex CLI, Gemini CLI and Cursor** (macOS, Linux, Windows), past and live, and keeps history after an agent deletes old transcripts.
 - **Tool and MCP inventory:** every server and tool the agents used; a tool whose description changes after first use is flagged ([docs/inventory.md](docs/inventory.md)).
 - **Search, risk feed by rule or control, files view, live updates.** Events carry OpenTelemetry-compatible trace and span ids.
 - **Export:** a self-contained offline HTML file, Markdown or JSON, all redacted.
@@ -41,7 +41,11 @@ glassbox records everything your coding agents do (prompts, tool calls, shell co
 | Agent | Status |
 |---|---|
 | Claude Code | Supported: transcripts, plus an optional hook for sub-second live updates |
-| OpenAI Codex CLI, Cursor, Gemini CLI | Planned for v0.2 ([docs/plan-v1.md](docs/plan-v1.md)) |
+| OpenAI Codex CLI | Supported: rollout transcripts (`~/.codex/sessions`) |
+| Gemini CLI | Supported: recorded chats (`~/.gemini/tmp/*/chats`), including the legacy JSON format |
+| Cursor | Supported: CLI agent transcripts and the IDE's chat history (read-only) |
+
+Locations, formats and limits: [docs/agents.md](docs/agents.md).
 
 ## Quickstart
 

@@ -15,6 +15,7 @@ thiserror.workspace = true
 tracing.workspace = true
 directories.workspace = true
 notify.workspace = true
+rusqlite.workspace = true   # read Cursor's IDE history (state.vscdb), read-only; already used by the store
 
 [dev-dependencies]
 insta.workspace = true

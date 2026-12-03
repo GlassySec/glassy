@@ -309,3 +309,16 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - **Change detection:** a description change (on normalized text) or a version change is logged in `inventory_changes` with before and after (redacted, truncated) and attached to the reporting event.
     - **Rules:** an `inventory_change` condition drives `supply-chain.tool-description-changed` (high) and `supply-chain.mcp-server-version-changed` (low). They re-tag from the stored changes, like secret flows. Findings reported for an earlier event re-evaluate that event.
     - **UI:** a Tools page (`/tools`) with servers, tools and before/after changes, as text only.
+
+## V1, milestone A8: Codex CLI, Gemini CLI and Cursor
+
+100. **Three new transcript adapters, same pipeline, read-only** (`docs/agents.md`).
+     - **Codex CLI rollouts:** `call_id` links calls and results; prompts come from `user_message`, because model-history user messages carry injected context.
+     - **Gemini CLI:** JSONL with in-place rewrites (same id → same dedupe key → merge), `$set` and `$rewindTo`, plus legacy JSON files re-read when they change (`jsonl::poll_whole_file`).
+     - **Cursor CLI transcripts:** no ids or timestamps, so keys come from the line (plus the subagent) and times from the file mtime.
+     - **Cursor IDE `state.vscdb`:** read with `rusqlite` (already a workspace dependency; now also used by ingest) through a read-only URI, falling back to `immutable`. It's never written; a test checks the bytes are unchanged.
+     - **Shared helpers** in `adapters/common.rs`; one tool-name → kind mapping across agents. `Agent::GeminiCli` added.
+     - **Risk rules without a project directory** (Gemini, Cursor IDE): home-relative and system paths now count as outside the project. Before, nothing did.
+     - **CLI:** `glassbox`/`import` read every agent found; `import --path` stays Claude Code only. CLI tests point every agent location at empty folders: a new test showed that, without that, `import` would read the machine's real Claude Code data. The data only went into a deleted temporary directory, never into the repository.
+     - **Fuzz targets** for each parser, plus a local hostile-input test.
+     - **Deferred:** `setup` for the Codex, Gemini CLI and Cursor hooks (transcripts already give full replay), and Codex token usage.

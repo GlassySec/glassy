@@ -11,9 +11,15 @@ fn fixtures() -> std::path::PathBuf {
 
 fn glassbox(data: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_glassbox"));
+    let none = data.join("absent");
     c.env("GLASSBOX_DATA_DIR", data)
         .env("GLASSBOX_LOG", "error")
-        .env_remove("GLASSBOX_CLAUDE_DIR");
+        // Never read real agent data on the test machine (Claude Code included).
+        .env("GLASSBOX_CLAUDE_DIR", none.join("claude"))
+        .env("CODEX_HOME", none.join("codex"))
+        .env("GEMINI_CLI_HOME", none.join("gemini"))
+        .env("CURSOR_CONFIG_DIR", none.join("cursor"))
+        .env("GLASSBOX_CURSOR_USER_DIR", none.join("cursor-user"));
     c
 }
 
@@ -484,5 +490,41 @@ fn demo_serves_synthetic_data_without_touching_the_real_data_dir() -> R {
     assert!(demo.join(".glassbox-demo").exists());
     assert!(demo.join("data").join("glassbox.db").exists());
     assert!(!data.exists(), "demo must not create the real data dir");
+    Ok(())
+}
+
+#[test]
+fn import_reads_other_agents_from_their_homes() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    let codex = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ingest/tests/fixtures/codex");
+    let gemini_home = tmp.path().join("gemini-home");
+    // GEMINI_CLI_HOME holds `.gemini/tmp`.
+    let src = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../ingest/tests/fixtures/gemini/tmp/abc123/chats");
+    let dst = gemini_home.join(".gemini/tmp/abc123/chats");
+    std::fs::create_dir_all(&dst)?;
+    for f in std::fs::read_dir(&src)? {
+        let f = f?;
+        std::fs::copy(f.path(), dst.join(f.file_name()))?;
+    }
+    let out = glassbox(&data)
+        .arg("import")
+        .env("CODEX_HOME", &codex)
+        .env("GEMINI_CLI_HOME", &gemini_home)
+        .output()?;
+    let stdout = String::from_utf8(out.stdout)?;
+    assert!(out.status.success(), "{stdout}");
+    assert!(stdout.contains("2 sessions"), "{stdout}");
+    assert!(
+        !stdout.contains("No Claude Code transcripts") || stdout.contains("Imported"),
+        "{stdout}"
+    );
+    let hits = glassbox(&data).args(["search", "cargo test"]).output()?;
+    assert_eq!(
+        hits.status.code(),
+        Some(0),
+        "the Codex command is searchable"
+    );
     Ok(())
 }

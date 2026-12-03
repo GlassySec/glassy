@@ -608,9 +608,45 @@ fn components(p: &str) -> Option<Vec<String>> {
 /// Is `path` (as written in a command or tool input) outside `project`?
 /// Unknown cases (no project, unexpandable variables) count as inside, so
 /// this never invents a critical finding.
+/// Home-relative or system paths: outside any project checkout. Used when a
+/// source doesn't record the project directory (Gemini CLI, Cursor's IDE).
+fn is_home_or_system_path(path: &str) -> bool {
+    let p = path.trim_matches(|c| c == '"' || c == '\'');
+    let home = [
+        "~",
+        "$HOME",
+        "${HOME}",
+        "$env:USERPROFILE",
+        "%USERPROFILE%",
+        "$env:HOME",
+    ]
+    .iter()
+    .any(|h| p == *h || p.starts_with(&format!("{h}/")) || p.starts_with(&format!("{h}\\")));
+    let lower = p.to_ascii_lowercase().replace('\\', "/");
+    let system = lower == "/"
+        || lower == "/*"
+        || [
+            "/etc",
+            "/usr",
+            "/bin",
+            "/sbin",
+            "/var",
+            "/boot",
+            "/lib",
+            "/opt",
+            "/root",
+            "/system",
+            "c:/windows",
+            "c:/program files",
+        ]
+        .iter()
+        .any(|s| lower == *s || lower.starts_with(&format!("{s}/")));
+    home || system
+}
+
 fn is_outside(path: &str, project: Option<&str>) -> bool {
     let Some(project) = project else {
-        return false;
+        return is_home_or_system_path(path);
     };
     let home = infer_home(project);
     let path = path.trim_matches(|c| c == '"' || c == '\'');
@@ -1167,10 +1203,12 @@ command = ['^deploy\b']
         assert!(is_outside("~", Some(PROJECT)));
         assert!(!is_outside("~/projects/app/build", Some(PROJECT)));
         assert!(!is_outside("$SOME_VAR/x", Some(PROJECT)));
-        assert!(
-            !is_outside("/etc", None),
-            "unknown project never counts as outside"
-        );
+        // Unknown project: only home-relative and system paths count.
+        assert!(is_outside("/etc", None));
+        assert!(is_outside("~/old", None));
+        assert!(is_outside("/", None));
+        assert!(!is_outside("/srv/app/build", None));
+        assert!(!is_outside("build", None));
         // Windows profile paths, assembled so no home-path literal is in the source.
         let win_project = concat!("C:\\Users", "\\dev\\app");
         assert_eq!(

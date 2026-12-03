@@ -465,6 +465,7 @@ dependencies = [
  "glassbox-core",
  "insta",
  "notify",
+ "rusqlite",
  "serde_json",
  "tempfile",
  "thiserror",

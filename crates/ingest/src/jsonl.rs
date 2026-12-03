@@ -240,6 +240,60 @@ pub fn poll_file(
     Ok(stats)
 }
 
+/// For files that are rewritten rather than appended to (a JSON document, a
+/// database): if the file changed since the saved cursor, hand its full
+/// bytes to `parse`, which returns the observations to accept. Repeats are
+/// harmless because events dedupe by key.
+pub fn poll_whole_file(
+    path: &Path,
+    sink: &mut dyn crate::ObservationSink,
+    max_bytes: u64,
+    parse: impl FnOnce(&[u8], &mut crate::PollStats) -> Vec<crate::Observation>,
+) -> Result<crate::PollStats, crate::IngestError> {
+    let io_err = |source| crate::IngestError::Io {
+        path: path.to_path_buf(),
+        source,
+    };
+    let mut stats = crate::PollStats {
+        files_scanned: 1,
+        ..crate::PollStats::default()
+    };
+    let mut file = File::open(path).map_err(io_err)?;
+    let st = stat(&file).map_err(io_err)?;
+    let prev = sink.cursor(&path.to_string_lossy())?;
+    if prev
+        .as_ref()
+        .is_some_and(|c| c.size == st.size && c.mtime_ms == st.mtime_ms)
+    {
+        return Ok(stats);
+    }
+    if st.size > max_bytes {
+        return Err(io_err(io::Error::other(format!(
+            "file is larger than {max_bytes} bytes"
+        ))));
+    }
+    let mut bytes = Vec::with_capacity(usize::try_from(st.size).unwrap_or(0));
+    file.read_to_end(&mut bytes).map_err(io_err)?;
+    stats.bytes_read = bytes.len() as u64;
+    for obs in parse(&bytes, &mut stats) {
+        stats.records_read += 1;
+        stats.events_emitted += obs.events.len() as u64;
+        sink.accept(obs)?;
+    }
+    let head = head_hash(&mut file, st.size)
+        .map_err(io_err)?
+        .unwrap_or_default();
+    sink.commit(&FileCursor {
+        path: path.to_string_lossy().into_owned(),
+        size: st.size,
+        mtime_ms: st.mtime_ms,
+        byte_offset: st.size,
+        line_no: 0,
+        head_hash: head,
+    })?;
+    Ok(stats)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

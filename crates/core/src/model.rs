@@ -19,6 +19,7 @@ pub enum Agent {
     ClaudeCode,
     Codex,
     Cursor,
+    GeminiCli,
 }
 
 impl Agent {
@@ -27,6 +28,7 @@ impl Agent {
             Agent::ClaudeCode => "claude-code",
             Agent::Codex => "codex",
             Agent::Cursor => "cursor",
+            Agent::GeminiCli => "gemini-cli",
         }
     }
 }

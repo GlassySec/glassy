@@ -19,6 +19,6 @@ jobs:
       - run: rustup toolchain install nightly --profile minimal && cargo install cargo-fuzz --locked
       - name: Fuzz each target for 60 s
         run: |
-          for t in transcript_line spool_line search_query shell_split; do
+          for t in transcript_line spool_line search_query shell_split codex_line gemini_line cursor_line; do
             cargo +nightly fuzz run "$t" -- -max_total_time=60
           done

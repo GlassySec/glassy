@@ -1,0 +1,8 @@
+{"type":"session_metadata","sessionId":"gem-demo","projectHash":"abc123","startTime":"2026-02-02T10:00:00.000Z"}
+{"id":"m1","timestamp":"2026-02-02T10:00:01.000Z","type":"user","content":[{"text":"Check the config and clean up"}]}
+{"id":"m2","timestamp":"2026-02-02T10:00:02.000Z","type":"gemini","content":"Reading the config.","model":"gemini-2.5-pro","thoughts":[{"subject":"Plan","description":"Read the env file, then clean up."}],"toolCalls":[{"id":"tc1","name":"read_file","args":{"absolute_path":"/tmp/demo/.env"},"status":"executing","timestamp":"2026-02-02T10:00:02.500Z"}],"tokens":{"input":100,"output":20,"cached":0}}
+{"id":"m2","timestamp":"2026-02-02T10:00:02.000Z","type":"gemini","content":"Reading the config.","model":"gemini-2.5-pro","thoughts":[{"subject":"Plan","description":"Read the env file, then clean up."}],"toolCalls":[{"id":"tc1","name":"read_file","args":{"absolute_path":"/tmp/demo/.env"},"status":"success","timestamp":"2026-02-02T10:00:02.500Z","result":[{"functionResponse":{"id":"tc1","name":"read_file","response":{"output":"DEBUG=false"}}}]}],"tokens":{"input":100,"output":20,"cached":0}}
+{"id":"m3","timestamp":"2026-02-02T10:00:03.000Z","type":"gemini","content":"","model":"gemini-2.5-pro","toolCalls":[{"id":"tc2","name":"run_shell_command","args":{"command":"rm -rf ~/old-projects"},"status":"error","resultDisplay":"Command was denied."}]}
+{"$rewindTo":"m3"}
+{"$set":{"summary":"Config check"}}
+{"id":"m4","timestamp":"2026-02-02T10:00:04.000Z","type":"info","content":"Session resumed."}

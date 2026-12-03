@@ -17,6 +17,9 @@ use glassbox_core::{Agent, Event, Session, Source, TokenUsage};
 
 pub use adapters::claude_code::ClaudeCodeAdapter;
 pub use adapters::claude_hook::HookSpoolAdapter;
+pub use adapters::codex::CodexAdapter;
+pub use adapters::cursor::CursorAdapter;
+pub use adapters::gemini::GeminiAdapter;
 pub use jsonl::FileCursor;
 
 #[derive(Debug, thiserror::Error)]
@@ -168,7 +171,14 @@ pub fn all_adapters() -> Vec<Box<dyn SourceAdapter>> {
     if let Some(cc) = ClaudeCodeAdapter::from_env() {
         v.push(Box::new(cc));
     }
-    v.push(Box::new(adapters::codex::CodexAdapter));
-    v.push(Box::new(adapters::cursor::CursorAdapter));
+    if let Some(c) = adapters::codex::CodexAdapter::from_env() {
+        v.push(Box::new(c));
+    }
+    if let Some(g) = adapters::gemini::GeminiAdapter::from_env() {
+        v.push(Box::new(g));
+    }
+    if let Some(c) = adapters::cursor::CursorAdapter::from_env() {
+        v.push(Box::new(c));
+    }
     v
 }

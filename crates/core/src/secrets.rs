@@ -144,22 +144,29 @@ pub fn outbound(
         }
         EventKind::McpCall => Some((Channel::Mcp, input.to_string())),
         EventKind::FileEdit => {
-            let written: Vec<String> = ["content", "new_string", "new_source"]
-                .iter()
-                .filter_map(|k| s(k))
-                .chain(
-                    input
-                        .get("edits")
-                        .and_then(Value::as_array)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|e| {
-                            e.get("new_string")
-                                .and_then(Value::as_str)
-                                .map(str::to_owned)
-                        }),
-                )
-                .collect();
+            let written: Vec<String> = [
+                "content",
+                "contents",
+                "new_string",
+                "new_source",
+                "patch",
+                "code_edit",
+            ]
+            .iter()
+            .filter_map(|k| s(k))
+            .chain(
+                input
+                    .get("edits")
+                    .and_then(Value::as_array)
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|e| {
+                        e.get("new_string")
+                            .and_then(Value::as_str)
+                            .map(str::to_owned)
+                    }),
+            )
+            .collect();
             (!written.is_empty()).then(|| (Channel::File, written.join("\n")))
         }
         EventKind::ToolCall if tool_name.is_some_and(|t| t.starts_with("mcp__")) => {

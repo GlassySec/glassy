@@ -44,3 +44,24 @@ doc = false
 bench = false
 
 [workspace]
+
+[[bin]]
+name = "codex_line"
+path = "fuzz_targets/codex_line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "gemini_line"
+path = "fuzz_targets/gemini_line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "cursor_line"
+path = "fuzz_targets/cursor_line.rs"
+test = false
+doc = false
+bench = false
