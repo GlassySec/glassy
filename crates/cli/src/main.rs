@@ -266,6 +266,7 @@ fn import_all(
     adapter: &mut ClaudeCodeAdapter,
     spool: &mut HookSpoolAdapter,
 ) -> anyhow::Result<PollStats> {
+    let quarantined_before = store.quarantine_count()?;
     let started = Instant::now();
     let files = adapter.transcript_files();
     let tty = std::io::stderr().is_terminal();
@@ -303,6 +304,13 @@ fn import_all(
         println!(
             "Skipped {} malformed lines, {} records of unknown type, {} unreadable files (GLASSBOX_LOG=warn shows where).",
             stats.malformed, stats.unknown, stats.files_failed
+        );
+    }
+    let quarantined = store.quarantine_count()? - quarantined_before;
+    if quarantined > 0 {
+        println!(
+            "Quarantined {quarantined} events that failed validation (their raw records are kept; `{} doctor` lists why).",
+            product::NAME
         );
     }
     Ok(stats)

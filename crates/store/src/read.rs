@@ -71,6 +71,12 @@ pub struct EventView {
     /// Why the event is risky, highest severity first. The OWASP ids are
     /// not yet verified against the official list.
     pub risks: Vec<glassbox_core::RiskTag>,
+    /// Event model v2 (see `docs/event-schema.md`).
+    pub trace_id: Option<String>,
+    pub span_id: Option<String>,
+    pub parent_span_id: Option<String>,
+    pub surface: Option<String>,
+    pub context: Option<Value>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -202,6 +208,14 @@ fn event_row(r: &Row<'_>) -> rusqlite::Result<EventView> {
         risk_max: Severity::from_rank(r.get(26)?),
         raw: (origin.is_some() || line.is_some()).then_some(RawView { origin, line }),
         risks: Vec::new(),
+        trace_id: r.get(27)?,
+        span_id: r.get(28)?,
+        parent_span_id: r.get(29)?,
+        surface: r.get(30)?,
+        context: match json_col(r, 31)? {
+            Value::Null => None,
+            v => Some(v),
+        },
     })
 }
 
@@ -227,7 +241,7 @@ pub fn session_events(
                 text_preview, input_preview, input_blob, output_preview, output_blob,
                 output_bytes, output_truncated, exit_code, exit_code_origin, is_error,
                 duration_ms, model, file_path, file_change, sources, raw_origin, raw_line,
-                risk_max
+                risk_max, trace_id, span_id, parent_span_id, surface, context
          FROM events WHERE session_id = ?1
          ORDER BY ts, seq
          LIMIT ?2 OFFSET ?3",

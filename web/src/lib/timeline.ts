@@ -2,7 +2,7 @@
 // joined with their results, and subagent activity is nested under the call
 // that launched it.
 
-import type { AgentEvent, EventKind, RiskTag, Severity } from "@/lib/api";
+import type { AgentEvent, EventKind, RiskTag, Severity, Surface } from "@/lib/api";
 
 const CALL_KINDS: ReadonlySet<EventKind> = new Set<EventKind>([
   "tool_call",
@@ -164,4 +164,23 @@ function itemContains(item: Item, eventId: string): boolean {
 /** Index of the top-level item showing `eventId`, or -1. */
 export function itemIndexOf(items: Item[], eventId: string): number {
   return items.findIndex((it) => itemContains(it, eventId));
+}
+
+/** Every event inside an item (calls, results, nested subagent activity). */
+export function itemEvents(item: Item): AgentEvent[] {
+  switch (item.type) {
+    case "message":
+    case "result":
+      return [item.event];
+    case "tool":
+      return item.result ? [item.call, item.result] : [item.call];
+    case "subagent":
+      return [item.call, ...(item.result ? [item.result] : []), ...item.children.flatMap(itemEvents)];
+  }
+}
+
+/** Keep items with at least one event on the given AgentTrace surface. */
+export function filterBySurface(items: Item[], surface: Surface | null): Item[] {
+  if (!surface) return items;
+  return items.filter((it) => itemEvents(it).some((e) => e.surface === surface));
 }

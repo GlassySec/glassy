@@ -130,6 +130,23 @@ fn database_checks(dir: &DataDir, now: i64, out: &mut Vec<Check>) {
     out.push(ok(format!(
         "Database: {sessions} sessions, {events} events"
     )));
+    let reasons: Vec<(String, i64)> = store
+        .conn()
+        .prepare("SELECT reason, count(*) FROM quarantine GROUP BY reason ORDER BY count(*) DESC LIMIT 5")
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+        .unwrap_or_default();
+    if !reasons.is_empty() {
+        let total: i64 = store.quarantine_count().unwrap_or(0);
+        let top = reasons
+            .iter()
+            .map(|(r, n)| format!("{n}× {r}"))
+            .collect::<Vec<_>>()
+            .join("; ");
+        out.push(warn(
+            format!("{total} events failed validation and were quarantined ({top})"),
+            "Their raw records are kept and verified. Usually a corrupt or unusual transcript line; if it keeps happening, report the reason (not the content).",
+        ));
+    }
     let last: Vec<(String, i64)> = store
         .conn()
         .prepare("SELECT source, max(ts) FROM ledger GROUP BY source ORDER BY source")

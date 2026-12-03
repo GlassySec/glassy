@@ -22,5 +22,9 @@ The first release (0.1.0) is in preparation; nothing has been published yet.
 - Release packaging (cargo-dist): binaries for macOS, Linux and Windows, shell and PowerShell installers, the npm package `glassbox-agent` and a Homebrew formula. Fuzz targets for the parsers that read hostile input.
 - `docs/architecture.md`: how the pieces fit together.
 
+### Added (V1, in progress)
+- Event model v2: OpenTelemetry-compatible trace and span ids, AgentTrace surfaces (operational, cognitive, contextual) and derived context (domains, SQL) on every event; a published JSON Schema, with invalid events quarantined. A surface filter in the replay and `surface:` in search. Rule `data.large-sql-read`.
+- First imports are about 18x faster.
+
 ### Changed
 - The project was renamed from its working name `blackbox` to **glassbox** (package `glassbox-agent`). Old hook entries and an old data directory are recognized; see `docs/RENAMING.md`.

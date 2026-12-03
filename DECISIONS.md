@@ -230,3 +230,16 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - SQLite's page cache is raised to 64 MiB (default 2 MiB).
     - **Synthetic benchmark, release build:** 16 MB went from 78 s to under 4 s; 64 MB takes about 18 s (about 3.7 MB/s, roughly linear).
     - Remaining cost by elimination: search indexing about 50%, the ledger about 25%, risk rules about 12%. All of that is work the product needs; parallel parsing is the next lever if it's ever needed.
+
+## V1, milestone A1: event model v2
+
+93. **Trace ids, surfaces and context on every event; schema validation with quarantine** (migration 0005).
+    - **Ids:** `trace_id`, `span_id` and `parent_span_id` are OpenTelemetry-compatible and derived deterministically: one trace per session, one span per event; the parent is the parent event, otherwise the turn's prompt. Determinism makes re-import, merge and backfill idempotent. Real OTLP ids are kept when a source provides them (A9).
+    - **`surface`:** AgentTrace's operational, cognitive or contextual. Tool results are contextual because they carry outside content into the agent's context.
+    - **`context`:** derived URLs, domains and SQL metadata (client, operations, tables, reported row count). It goes through redaction, and credentials are stripped from URLs.
+    - **Validation without a schema-engine dependency:** the published JSON Schema (`crates/core/schemas/event.v2.json`) is mirrored by hand-written checks, and tests compare the schema's properties, required fields and enums with the Rust model. Invalid events go to `quarantine` with a reason; their raw record is still stored and chained.
+    - **Backfill:** older databases are backfilled on open, from stored columns.
+    - **Out-of-range timestamps** never move session bounds.
+    - **New rule `data.large-sql-read`** (medium): database client output reporting 10,000 or more rows. It uses the existing `output` condition, so the rule engine needed no change.
+    - **UI:** a surface filter in the replay ("Actions / Reasoning / Inputs"), plus trace details on tool cards. **Search:** `surface:` filter.
+    - **Cost:** the enrichment and validation make import about 8% slower (synthetic 64 MB, release: 3.7 → 3.4 MB/s), still about 17× faster than v0.1. The backfill runs once per database (a `meta` marker).

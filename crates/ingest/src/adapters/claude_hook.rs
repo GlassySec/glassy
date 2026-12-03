@@ -156,6 +156,11 @@ pub fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observatio
         sources: vec![Source::Hook],
         raw: Some(raw.clone()),
         risks: Vec::new(),
+        trace_id: None,
+        span_id: None,
+        parent_span_id: None,
+        surface: None,
+        context: None,
     };
     let mut events = Vec::new();
     let mut blobs = Vec::new();

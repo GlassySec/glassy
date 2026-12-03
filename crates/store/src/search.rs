@@ -91,6 +91,8 @@ pub struct Query {
     pub terms: Vec<String>,
     pub tools: Vec<String>,
     pub kinds: Vec<String>,
+    /// AgentTrace surfaces: operational, cognitive, contextual.
+    pub surfaces: Vec<String>,
     pub paths: Vec<String>,
     pub risk: Option<RiskFilter>,
     pub projects: Vec<String>,
@@ -186,6 +188,12 @@ pub fn parse(q: &str) -> Result<Query, QueryError> {
             "kind" => query.kinds.push(
                 kind_alias(&value)
                     .ok_or_else(|| QueryError(format!("kind: unknown kind {value:?} (try shell, edit, read, prompt, mcp, fetch, result)")))?
+                    .to_owned(),
+            ),
+            "surface" => query.surfaces.push(
+                glassbox_core::trace::Surface::parse(&value.to_ascii_lowercase())
+                    .ok_or_else(|| QueryError(format!("surface: unknown surface {value:?} (try operational, cognitive or contextual)")))?
+                    .as_str()
                     .to_owned(),
             ),
             "path" | "file" => query.paths.push(value),
@@ -317,6 +325,14 @@ pub fn run(conn: &Connection, q: &Query, limit: i64, offset: i64) -> Result<Resu
             .map(|k| arg(SqlValue::Text(k.clone())))
             .collect();
         wheres.push(format!("e.kind IN ({})", ps.join(",")));
+    }
+    if !q.surfaces.is_empty() {
+        let ps: Vec<String> = q
+            .surfaces
+            .iter()
+            .map(|s| arg(SqlValue::Text(s.clone())))
+            .collect();
+        wheres.push(format!("e.surface IN ({})", ps.join(",")));
     }
     for path in &q.paths {
         let p = arg(SqlValue::Text(like_contains(path)));

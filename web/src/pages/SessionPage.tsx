@@ -7,7 +7,7 @@ import { Chip, RiskBadge } from "@/components/Chips";
 import { EmptyState } from "@/components/EmptyState";
 import { TimelineItemView } from "@/components/EventCards";
 import { Loading, QueryError } from "@/components/QueryState";
-import { fetchAllEvents, fetchSession, type Session } from "@/lib/api";
+import { fetchAllEvents, fetchSession, type Session, type Surface } from "@/lib/api";
 import {
   formatCost,
   formatDateTime,
@@ -18,7 +18,7 @@ import {
 } from "@/lib/format";
 import { useHotkeys } from "@/lib/hotkeys";
 import { Link } from "@/components/Link";
-import { buildTimeline, itemIndexOf, itemKey, itemSeverity, type Item } from "@/lib/timeline";
+import { buildTimeline, filterBySurface, itemIndexOf, itemKey, itemSeverity, type Item } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 
 function Meta({ icon, children, title }: { icon: ReactNode; children: ReactNode; title?: string }) {
@@ -197,14 +197,17 @@ function Timeline({ items, focusEvent }: { items: Item[]; focusEvent?: string | 
 export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: string | null }) {
   const session = useQuery({ queryKey: ["session", id], queryFn: () => fetchSession(id) });
   const events = useQuery({ queryKey: ["events", id], queryFn: () => fetchAllEvents(id) });
-  const items = useMemo(() => buildTimeline(events.data ?? []), [events.data]);
+  const [surface, setSurface] = useState<Surface | null>(null);
+  const all = useMemo(() => buildTimeline(events.data ?? []), [events.data]);
+  const items = useMemo(() => filterBySurface(all, surface), [all, surface]);
 
   if (session.isPending) return <Loading label="Loading session…" />;
   if (session.isError) return <QueryError error={session.error} what="Session" />;
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <SessionHeader s={session.data} />
-      <div className="flex items-center gap-3 border-b px-4 py-1.5 text-[11px] text-muted-foreground">
+      <div className="flex flex-wrap items-center gap-3 border-b px-4 py-1.5 text-[11px] text-muted-foreground">
+        <SurfaceFilter value={surface} onChange={setSurface} />
         <span>
           <kbd>j</kbd>/<kbd>k</kbd> step · <kbd>n</kbd>/<kbd>N</kbd> next/previous risky · <kbd>g</kbd>/<kbd>G</kbd> start/end
         </span>
@@ -214,12 +217,16 @@ export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: strin
         <Loading label="Loading events…" />
       ) : events.isError ? (
         <QueryError error={events.error} what="Events" />
-      ) : items.length === 0 ? (
+      ) : all.length === 0 ? (
         <EmptyState icon={<Radio />} title="No events in this session yet">
           If the session is still running, new activity appears after a reload.
         </EmptyState>
+      ) : items.length === 0 ? (
+        <EmptyState icon={<Radio />} title="No events on this surface">
+          Choose “All” to see every event.
+        </EmptyState>
       ) : (
-        <Timeline items={items} focusEvent={focusEvent} />
+        <Timeline key={surface ?? "all"} items={items} focusEvent={focusEvent} />
       )}
     </div>
   );
@@ -245,6 +252,37 @@ function ExportLinks({ id }: { id: string }) {
         >
           {label}
         </a>
+      ))}
+    </div>
+  );
+}
+
+const SURFACES: { value: Surface | null; label: string; title: string }[] = [
+  { value: null, label: "All", title: "Show every event" },
+  { value: "operational", label: "Actions", title: "Operational: tool calls, commands, edits" },
+  { value: "cognitive", label: "Reasoning", title: "Cognitive: prompts, replies, thinking" },
+  { value: "contextual", label: "Inputs", title: "Contextual: what the agent read (tool results, files, web pages)" },
+];
+
+/** Filter the replay by AgentTrace surface. */
+function SurfaceFilter({ value, onChange }: { value: Surface | null; onChange: (s: Surface | null) => void }) {
+  return (
+    <div role="radiogroup" aria-label="Filter by surface" className="flex items-center gap-1">
+      {SURFACES.map((s) => (
+        <button
+          key={s.label}
+          type="button"
+          role="radio"
+          aria-checked={value === s.value}
+          title={s.title}
+          onClick={() => onChange(s.value)}
+          className={cn(
+            "rounded-md border px-2 py-0.5 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+            value === s.value && "bg-muted text-foreground",
+          )}
+        >
+          {s.label}
+        </button>
       ))}
     </div>
   );

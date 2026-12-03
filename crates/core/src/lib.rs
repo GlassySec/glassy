@@ -12,8 +12,10 @@ pub mod preview;
 pub mod product;
 pub mod redact;
 pub mod risk;
+pub mod schema;
 pub mod shell;
 pub mod time;
+pub mod trace;
 
 pub use ids::{DedupeKey, EventId, Phase};
 pub use model::*;

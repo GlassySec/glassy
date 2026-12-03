@@ -87,6 +87,21 @@ export interface AgentEvent {
   raw: { origin: string | null; line: number | null } | null;
   /** Why the event is risky, highest severity first. */
   risks?: RiskTag[];
+  /** Event model v2: OpenTelemetry-compatible ids and the AgentTrace surface. */
+  trace_id?: string | null;
+  span_id?: string | null;
+  parent_span_id?: string | null;
+  surface?: Surface | null;
+  /** External-resource metadata (URLs, domains, SQL), when derivable. */
+  context?: EventContext | null;
+}
+
+export type Surface = "operational" | "cognitive" | "contextual";
+
+export interface EventContext {
+  urls?: string[];
+  domains?: string[];
+  sql?: { client?: string; operations?: string[]; tables?: string[]; rows?: number };
 }
 
 export interface EventPage {

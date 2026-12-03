@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { buildTimeline, callSummary, itemSeverity, mcpParts } from "@/lib/timeline";
+import { buildTimeline, callSummary, filterBySurface, itemSeverity, mcpParts } from "@/lib/timeline";
 import { ev, sampleEvents } from "@/test/fixtures";
 
 describe("buildTimeline", () => {
@@ -32,5 +32,19 @@ describe("buildTimeline", () => {
     expect(callSummary(ev({ kind: "tool_call", input: "raw text" }))).toBe("raw text");
     expect(mcpParts("mcp__github__create_issue")).toEqual({ server: "github", tool: "create_issue" });
     expect(mcpParts("Bash")).toBeNull();
+  });
+});
+
+describe("filterBySurface", () => {
+  it("keeps items with an event on the chosen surface", () => {
+    const prompt = ev({ id: "p", kind: "user_prompt", text: "go", surface: "cognitive" });
+    const call = ev({ id: "c", kind: "shell_command", input: { command: "ls" }, surface: "operational" });
+    const result = ev({ id: "r", kind: "tool_result", parent_id: "c", surface: "contextual" });
+    const items = buildTimeline([prompt, call, result]);
+    expect(filterBySurface(items, null)).toHaveLength(2);
+    expect(filterBySurface(items, "cognitive").map((i) => i.type)).toEqual(["message"]);
+    // A tool item has an operational call and a contextual result.
+    expect(filterBySurface(items, "contextual").map((i) => i.type)).toEqual(["tool"]);
+    expect(filterBySurface(items, "operational").map((i) => i.type)).toEqual(["tool"]);
   });
 });

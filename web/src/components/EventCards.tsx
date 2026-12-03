@@ -224,6 +224,7 @@ function ToolCard({ call, result }: { call: AgentEvent; result: AgentEvent | nul
         }
       >
         <ToolBody call={call} result={result} />
+        <TraceDetails call={call} result={result} />
       </Collapsible>
     </div>
   );
@@ -410,5 +411,34 @@ function RiskNotes({ risks }: { risks: RiskTag[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** Event model v2 details: where the action reached, and its trace ids. */
+function TraceDetails({ call, result }: { call: AgentEvent; result: AgentEvent | null }) {
+  const ctx = call.context ?? result?.context ?? null;
+  const sql = call.context?.sql ?? result?.context?.sql ?? null;
+  const rows = result?.context?.sql?.rows ?? sql?.rows;
+  const parts: string[] = [];
+  if (ctx?.domains?.length) parts.push(`domains: ${ctx.domains.join(", ")}`);
+  if (sql?.operations?.length || sql?.tables?.length) {
+    parts.push(
+      `sql: ${[sql.client, sql.operations?.join("/"), sql.tables?.length ? `on ${sql.tables.join(", ")}` : null]
+        .filter(Boolean)
+        .join(" ")}`,
+    );
+  }
+  if (rows != null) parts.push(`${rows.toLocaleString()} rows`);
+  if (!parts.length && !call.span_id) return null;
+  return (
+    <p className="mt-2 font-mono text-[11px] text-muted-foreground" aria-label="Trace details">
+      {parts.length ? <span>{parts.join(" · ")}</span> : null}
+      {call.span_id ? (
+        <span className="block opacity-70" title={`trace ${call.trace_id ?? "?"}`}>
+          {call.surface ?? "?"} · span {call.span_id}
+          {result?.surface ? ` · result ${result.surface}` : ""}
+        </span>
+      ) : null}
+    </p>
   );
 }

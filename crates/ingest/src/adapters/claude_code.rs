@@ -404,6 +404,11 @@ impl Rec<'_> {
             sources: vec![Source::Transcript],
             raw: Some(self.raw.clone()),
             risks: Vec::new(),
+            trace_id: None,
+            span_id: None,
+            parent_span_id: None,
+            surface: None,
+            context: None,
         }
     }
 

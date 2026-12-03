@@ -267,3 +267,151 @@ fn appended_lines_are_picked_up_incrementally() -> R {
     assert_eq!(cur.byte_offset, std::fs::metadata(&file)?.len());
     Ok(())
 }
+
+// ---- Event model v2 (V1 milestone A1) -------------------------------------
+
+#[test]
+fn every_event_gets_trace_span_and_surface() -> R {
+    let mut env = setup()?;
+    import(&mut env)?;
+    let s = &env.store;
+    assert_eq!(
+        q::<i64>(
+            s,
+            "SELECT count(*) FROM events WHERE trace_id IS NULL OR span_id IS NULL OR surface IS NULL"
+        )?,
+        0
+    );
+    assert_eq!(
+        q::<i64>(
+            s,
+            "SELECT count(*) FROM events WHERE length(trace_id) <> 32 OR length(span_id) <> 16"
+        )?,
+        0
+    );
+    // One trace per session.
+    assert_eq!(
+        q::<i64>(s, "SELECT count(DISTINCT trace_id) FROM events")?,
+        q::<i64>(s, "SELECT count(DISTINCT session_id) FROM events")?
+    );
+    // A tool result's parent span is its call's span.
+    assert_eq!(
+        q::<i64>(
+            s,
+            "SELECT count(*) FROM events r JOIN events c ON c.id = r.parent_id
+             WHERE r.kind = 'tool_result' AND r.parent_span_id <> c.span_id"
+        )?,
+        0
+    );
+    assert!(
+        q::<i64>(
+            s,
+            "SELECT count(*) FROM events WHERE kind = 'tool_result' AND parent_span_id IS NOT NULL"
+        )? > 0
+    );
+    // Surfaces follow the kinds.
+    assert_eq!(
+        q::<i64>(
+            s,
+            "SELECT count(*) FROM events WHERE kind IN ('thinking','user_prompt','assistant_message') AND surface <> 'cognitive'"
+        )?,
+        0
+    );
+    assert_eq!(
+        q::<i64>(
+            s,
+            "SELECT count(*) FROM events WHERE kind IN ('tool_result','web_fetch','file_read') AND surface <> 'contextual'"
+        )?,
+        0
+    );
+    assert_eq!(
+        q::<i64>(
+            s,
+            "SELECT count(*) FROM events WHERE kind = 'shell_command' AND surface <> 'operational'"
+        )?,
+        0
+    );
+    // Web fetches carry their domain.
+    assert!(
+        q::<i64>(
+            s,
+            "SELECT count(*) FROM events WHERE kind = 'web_fetch' AND json_array_length(context, '$.domains') > 0"
+        )? > 0
+    );
+    // `surface:` search filter.
+    let hits = env.store.search(
+        &glassbox_store::search::parse("surface:contextual")?,
+        100,
+        0,
+    )?;
+    assert!(!hits.hits.is_empty());
+    assert!(glassbox_store::search::parse("surface:nope").is_err());
+    Ok(())
+}
+
+#[test]
+fn backfill_rebuilds_identical_v2_fields() -> R {
+    let mut env = setup()?;
+    import(&mut env)?;
+    let snapshot = |s: &Store| -> R<String> {
+        q::<String>(
+            s,
+            "SELECT group_concat(id || trace_id || span_id || COALESCE(parent_span_id, '-') || surface || COALESCE(context, '-'), '|')
+             FROM (SELECT * FROM events ORDER BY id)",
+        )
+    };
+    let before = snapshot(&env.store)?;
+    env.store.conn().execute_batch(
+        "UPDATE events SET trace_id = NULL, span_id = NULL, parent_span_id = NULL, surface = NULL, context = NULL;
+         DELETE FROM meta WHERE key = 'event_model'",
+    )?;
+    let data = env._tmp.path().join("data");
+    drop(env.store);
+    let store = Store::open_data_dir(&DataDir::at(data))?;
+    assert_eq!(snapshot(&store)?, before);
+    Ok(())
+}
+
+#[test]
+fn invalid_events_are_quarantined_not_stored() -> R {
+    let mut env = setup()?;
+    let dir = env.root.join("-tmp-demo");
+    std::fs::write(
+        dir.join("sess-bad.jsonl"),
+        concat!(
+            r#"{"type":"user","uuid":"u-bad","sessionId":"sess-bad","promptId":"p-bad","timestamp":"9999-01-01T00:00:00.000Z","cwd":"/tmp/demo","message":{"role":"user","content":"from the far future"}}"#,
+            "\n",
+            r#"{"type":"user","uuid":"u-ok","sessionId":"sess-bad","promptId":"p-ok","timestamp":"2026-01-15T10:00:00.000Z","cwd":"/tmp/demo","message":{"role":"user","content":"a normal prompt"}}"#,
+            "\n"
+        ),
+    )?;
+    import(&mut env)?;
+    let s = &env.store;
+    assert_eq!(q::<i64>(s, "SELECT count(*) FROM quarantine")?, 1);
+    assert!(q::<String>(s, "SELECT reason FROM quarantine")?.contains("timestamp"));
+    assert_eq!(
+        q::<i64>(
+            s,
+            "SELECT count(*) FROM events WHERE session_id = 'sess-bad'"
+        )?,
+        1
+    );
+    assert!(
+        q::<i64>(s, "SELECT ended_at FROM sessions WHERE id = 'sess-bad'")?
+            < glassbox_core::schema::MAX_TIMESTAMP_MS
+    );
+    // The raw record is still kept and chained; the ledger verifies.
+    assert_eq!(
+        q::<i64>(
+            s,
+            "SELECT count(*) FROM ledger l JOIN quarantine x ON x.raw_blob = l.raw_blob"
+        )?,
+        1
+    );
+    assert_eq!(s.verify()?.problem, None);
+    // Re-import doesn't duplicate the quarantine entry.
+    s.conn().execute("DELETE FROM ingest_cursors", [])?;
+    import(&mut env)?;
+    assert_eq!(q::<i64>(&env.store, "SELECT count(*) FROM quarantine")?, 1);
+    Ok(())
+}

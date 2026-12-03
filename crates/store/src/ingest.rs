@@ -144,15 +144,55 @@ impl<'a> IngestWriter<'a> {
         Ok(())
     }
 
-    fn accept_inner(&mut self, obs: Observation) -> Result<(), Error> {
+    fn accept_inner(&mut self, mut obs: Observation) -> Result<(), Error> {
         if self.identity.is_none() {
             return Err(Error::Ledger("this store is read-only".into()));
         }
         self.begin()?;
         let raw_hash = glassbox_core::ids::sha256_hex(&obs.raw.bytes);
         put_blob(self.conn, &raw_hash, &obs.raw.bytes)?;
+        // Event model v2: derive trace/span/surface/context, then validate
+        // against the published schema. Invalid events are quarantined (the
+        // raw record is still stored and chained), never stored as events.
+        let mut rejected: Vec<(String, String, String)> = Vec::new();
+        obs.events.retain_mut(|e| {
+            glassbox_core::trace::enrich(e);
+            match glassbox_core::schema::validate(e) {
+                Ok(()) => true,
+                Err(reason) => {
+                    rejected.push((e.session_id.clone(), e.id.as_str().to_owned(), reason));
+                    false
+                }
+            }
+        });
+        for (session_id, event_id, reason) in rejected {
+            tracing::warn!(origin = %obs.raw.origin, line = ?obs.raw.line, %reason, "quarantined an invalid event");
+            self.conn
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO quarantine (created_at, session_id, event_id, source,
+                       raw_blob, raw_origin, raw_line, reason)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+                )?
+                .execute(params![
+                    now_ms(),
+                    session_id,
+                    event_id,
+                    obs.source.as_str(),
+                    raw_hash,
+                    obs.raw.origin,
+                    obs.raw.line.map(to_i64),
+                    reason,
+                ])?;
+        }
         for b in &obs.blobs {
             put_blob(self.conn, &b.hash, &b.bytes)?;
+        }
+        // Out-of-range timestamps (corrupt or hostile records) never move a
+        // session's bounds.
+        if let Some(s) = obs.session.as_mut() {
+            let ok = |t: &i64| (0..=glassbox_core::schema::MAX_TIMESTAMP_MS).contains(t);
+            s.started_at = s.started_at.filter(ok);
+            s.ended_at = s.ended_at.filter(ok);
         }
         if let Some(s) = &obs.session {
             upsert_session(self.conn, s)?;
@@ -413,11 +453,11 @@ fn insert_event(conn: &Connection, e: &Event) -> Result<Upsert, Error> {
            tool_name, tool_use_id, prompt_id, text_preview, input_preview, input_blob,
            output_preview, output_blob, output_bytes, output_truncated, exit_code,
            exit_code_origin, is_error, duration_ms, model, file_path, file_change, sources,
-           raw_blob, raw_origin, raw_line, risk_max)
+           raw_blob, raw_origin, raw_line, risk_max, trace_id, span_id, parent_span_id, surface, context)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8,
            COALESCE(?9, (SELECT tool_name FROM events WHERE id = ?4)),
            ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, ?21, ?22, ?23, ?24, ?25,
-           ?26, ?27, ?28, ?29, ?30)",
+           ?26, ?27, ?28, ?29, ?30, ?31, ?32, ?33, ?34, ?35)",
     )?
     .execute(params![
         e.id.as_str(),
@@ -454,6 +494,11 @@ fn insert_event(conn: &Connection, e: &Event) -> Result<Upsert, Error> {
         e.raw.as_ref().map(|r| r.origin.as_str()),
         e.raw.as_ref().and_then(|r| r.line).map(to_i64),
         e.risk_max().rank(),
+        e.trace_id,
+        e.span_id,
+        e.parent_span_id,
+        e.surface.map(|s| s.as_str()),
+        context_json(e),
     ])?;
     touch_file(conn, e)?;
     Ok(Upsert::Inserted)
@@ -523,7 +568,12 @@ fn merge_event(conn: &Connection, e: &Event, sources: &str) -> Result<(), Error>
            model = COALESCE(model, ?18),
            file_path = COALESCE(file_path, ?19),
            file_change = COALESCE(file_change, ?20),
-           sources = ?21
+           sources = ?21,
+           trace_id = COALESCE(trace_id, ?22),
+           span_id = COALESCE(span_id, ?23),
+           parent_span_id = COALESCE(parent_span_id, ?24),
+           surface = COALESCE(surface, ?25),
+           context = COALESCE(context, ?26)
          WHERE id = ?1",
     )?
     .execute(params![
@@ -552,14 +602,27 @@ fn merge_event(conn: &Connection, e: &Event, sources: &str) -> Result<(), Error>
         e.file.as_ref().map(|f| f.path.as_str()),
         file_change,
         sources,
+        e.trace_id,
+        e.span_id,
+        e.parent_span_id,
+        e.surface.map(|s| s.as_str()),
+        context_json(e),
     ])?;
     touch_file(conn, e)
+}
+
+/// The derived context, through the same redaction hook as other previews
+/// (URLs can carry tokens in their query strings).
+fn context_json(e: &Event) -> Option<String> {
+    e.context
+        .as_ref()
+        .map(|c| make_preview_json(&c.to_string()))
 }
 
 /// File changes are stored as JSON; they go through the same redaction hook
 /// as every other preview. They are not truncated, because a cut JSON
 /// document would be unreadable; their size is bounded by the diff.
-fn make_preview_json(json: &str) -> String {
+pub(crate) fn make_preview_json(json: &str) -> String {
     glassbox_core::preview::redact(json).into_owned()
 }
 

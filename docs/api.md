@@ -26,7 +26,8 @@ All text in responses comes from **preview columns** (redacted, at most 4 KiB). 
 
 **Session:** `id, agent, project_path, git_branch, title, started_at, ended_at, models[], tokens{input, output, cache_read, cache_creation}, cost_usd, action_count, files_changed, event_count, risk_max, risk_counts`.
 
-**Event:** `id, parent_id, agent_id, seq, ts, kind, tool_name, tool_use_id, prompt_id, text, input, input_truncated, output{preview, bytes, truncated, has_full}, exit_code, exit_code_origin, is_error, duration_ms, model, file{path, op, hunks[]}, sources[], risk_max, raw{origin, line}, risks[]`.
+**Event:** `id, parent_id, agent_id, seq, ts, kind, tool_name, tool_use_id, prompt_id, text, input, input_truncated, output{preview, bytes, truncated, has_full}, exit_code, exit_code_origin, is_error, duration_ms, model, file{path, op, hunks[]}, sources[], risk_max, raw{origin, line}, risks[], trace_id, span_id, parent_span_id, surface, context`.
+- `trace_id`, `span_id`, `parent_span_id`, `surface` and `context` are the event model v2 fields (`docs/event-schema.md`).
 - `input` is parsed JSON when the preview is complete; when `input_truncated` is set, it's the cut preview as a string.
 - `risks[]`: `{rule_id, severity, title, explanation, owasp_id, heuristic}`, highest severity first. `explanation` ends with the matched evidence, which is redacted. `owasp_id` mappings are **not yet verified**. `heuristic: true` marks rules that can misfire.
 - Session `risk_max` is the highest event severity, and `risk_counts` counts events per highest severity, e.g. `{"high": 2, "low": 5}`.
@@ -56,6 +57,7 @@ The UI is served from the same origin. Unknown extension-less paths return `inde
   - `tool:Bash`, `tool:mcp__*`: tool name, with `*` as a wildcard.
   - `kind:shell|edit|read|prompt|assistant|thinking|mcp|fetch|subagent|result|error|system`
   - `path:.env`: file paths, and shell commands containing the text.
+  - `surface:operational|cognitive|contextual`: the AgentTrace surface (see `docs/event-schema.md`).
   - `risk:any`, `risk:high` (that level or above), or `risk:secret-read` (a rule-id prefix).
   - `project:<substring>`, `session:<id prefix>`
   - `after:2026-01-31`, `before:2026-02-01T12:00:00Z` (UTC; `before` is exclusive).

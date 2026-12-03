@@ -2,6 +2,7 @@
 //! store, and the append-only hash-chained ledger.
 #![forbid(unsafe_code)]
 
+mod enrich;
 pub mod ingest;
 pub mod ledger;
 pub mod migrate;
@@ -121,6 +122,7 @@ impl Store {
         };
         let rules = glassbox_core::risk::RuleSet::load(user_rules.as_deref())
             .map_err(|e| Error::Rules(e.to_string()))?;
+        enrich::backfill(&conn)?;
         risk::refresh(&conn, &rules)?;
         Ok(Self {
             conn,
@@ -184,6 +186,13 @@ impl Store {
         Ok(self
             .conn
             .query_row("SELECT count(*) FROM events", [], |r| r.get(0))?)
+    }
+
+    /// Events that failed schema validation at ingest (event model v2).
+    pub fn quarantine_count(&self) -> Result<i64, Error> {
+        Ok(self
+            .conn
+            .query_row("SELECT count(*) FROM quarantine", [], |r| r.get(0))?)
     }
 }
 

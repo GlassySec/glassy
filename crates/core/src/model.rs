@@ -324,6 +324,20 @@ pub struct Event {
     pub raw: Option<RawRef>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub risks: Vec<RiskTag>,
+    /// OpenTelemetry-compatible trace id (32 hex). See [`crate::trace`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
+    /// OpenTelemetry-compatible span id (16 hex).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub span_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_span_id: Option<String>,
+    /// AgentTrace surface: operational, cognitive or contextual.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub surface: Option<crate::trace::Surface>,
+    /// External-resource metadata (URLs, domains, SQL), when derivable.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub context: Option<serde_json::Value>,
 }
 
 impl Event {
