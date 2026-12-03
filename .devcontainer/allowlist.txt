@@ -41,3 +41,6 @@ registry.npmjs.org
 update.code.visualstudio.com
 marketplace.visualstudio.com
 vscode.blob.core.windows.net
+genai.owasp.org
+www.aicpa-cima.com
+assets.ctfassets.net
