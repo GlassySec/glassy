@@ -93,7 +93,7 @@ Environment: `GLASSBOX_CLAUDE_DIR` (default `~/.claude`), `GLASSBOX_DATA_DIR`, `
   - Windows: `%LOCALAPPDATA%\glassbox\glassbox\data`
 - **What redaction covers:** previews, the UI, search and exports. Redaction is pattern-based, and session titles and paths are shown as recorded.
 - **Transcript content is treated as hostile:** it's never rendered as HTML, and a strict CSP is in place.
-- **Known limitation:** the first import of a large history is slow (it can take many minutes); later runs only read what's new.
+- **First import:** a few MB per second; large histories can take a minute or two. Later runs only read what's new.
 - **Tamper evidence has limits:** the signing key is on the same machine, so this detects accidental or partial tampering, not a determined local attacker. Details: [docs/event-schema.md](docs/event-schema.md).
 
 ### Custom risk rules

@@ -103,7 +103,39 @@ fn check(store: &Store) -> R {
         0,
     )?;
     assert_eq!(hits.hits.len(), 1);
+    // Exactly one search row per event, each found through `fts_rowid`
+    // (merges replace an event's row instead of adding one).
+    assert_eq!(
+        n(store, "SELECT count(*) FROM events_fts")?,
+        n(store, "SELECT count(*) FROM events")?
+    );
+    assert_eq!(
+        n(
+            store,
+            "SELECT count(*) FROM events e JOIN events_fts f ON f.rowid = e.fts_rowid AND f.event_id = e.id"
+        )?,
+        n(store, "SELECT count(*) FROM events")?
+    );
     Ok(())
+}
+
+#[test]
+fn old_search_index_is_rebuilt_with_row_links() -> R {
+    let tmp = tempfile::tempdir()?;
+    let spool = tmp.path().join("spool");
+    write_spool(&spool)?;
+    let dd = DataDir::at(tmp.path().join("data"));
+    {
+        let mut store = Store::open_data_dir(&dd)?;
+        import(&mut store, &spool, false)?;
+        // Simulate a database from before FTS_VERSION 2: no row links.
+        store.conn().execute_batch(
+            "UPDATE events SET fts_rowid = NULL;
+             UPDATE meta SET value = '1' WHERE key LIKE '%fts%';",
+        )?;
+    }
+    let store = Store::open_data_dir(&dd)?;
+    check(&store)
 }
 
 fn n_str(store: &Store, sql: &str) -> R<String> {

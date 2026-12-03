@@ -8,7 +8,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 **Where things are:**
 - M1–M8 are done, committed and pushed to `main`.
 - **M1–M9 are done; v0.1 audit done 2026-12-03** (results below). **Next: V1**, planned in `docs/plan-v1.md` and **waiting for maintainer approval**; no V1 code until then. Open: the license decision (`docs/license-decision.md`) and the plan's "Open decisions" before Phase B.
-- **v0.1 audit:** every definition-of-done item has passing tests (replay, search, risks, live, export, verify, demo). Gaps: (1) **first-import speed** is unverified on a real history and likely over a minute (V0); (2) CI green on all three OSes must be confirmed by the maintainer; (3) the demo hasn't been checked in a real browser. History scan: clean.
+- **v0.1 audit:** every definition-of-done item has passing tests (replay, search, risks, live, export, verify, demo). Gaps: (1) first-import speed: **fixed in V0** (about 18× faster, DECISIONS #92); the maintainer should time `glassbox import` on their own history (release build) to confirm it is under a minute; (2) CI green on all three OSes must be confirmed by the maintainer; (3) the demo hasn't been checked in a real browser. History scan: clean.
 - The working tree is clean.
 - Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
 

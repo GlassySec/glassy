@@ -220,3 +220,13 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - The database was about 4× the transcript size.
     - Import was slow: about 0.1 MB/s with unoptimized crates. A release build is faster, but import speed needs work after v0.1 (profile the ingest writer and FTS updates).
     - The benchmark file was removed to keep the repo lean; it can be recreated from this description.
+
+## V1, milestone V0: closing the v0.1 gaps
+
+92. **Import speed: search rows are linked by `events.fts_rowid`** (migration 0004, `FTS_VERSION` 2).
+    - Indexing an event used to `DELETE … WHERE event_id = ?`, but `event_id` is an UNINDEXED FTS5 column, so every insert scanned the whole index and imports were quadratic.
+    - Now each event records its index rowid. Re-indexing deletes by rowid; a rebuild reuses the events' rowids and sets the links.
+    - Existing databases rebuild the index once on open (`old_search_index_is_rebuilt_with_row_links`).
+    - SQLite's page cache is raised to 64 MiB (default 2 MiB).
+    - **Synthetic benchmark, release build:** 16 MB went from 78 s to under 4 s; 64 MB takes about 18 s (about 3.7 MB/s, roughly linear).
+    - Remaining cost by elimination: search indexing about 50%, the ledger about 25%, risk rules about 12%. All of that is work the product needs; parallel parsing is the next lever if it's ever needed.

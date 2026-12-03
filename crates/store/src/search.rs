@@ -15,7 +15,7 @@ use serde::Serialize;
 use crate::Error;
 
 /// Bump to rebuild every FTS row on the next start.
-pub(crate) const FTS_VERSION: u32 = 1;
+pub(crate) const FTS_VERSION: u32 = 2;
 
 /// Highlight markers inside `snippet()` output. Private-use characters,
 /// stripped from indexed text so content can't forge them.
@@ -27,21 +27,41 @@ const BODY_SQL: &str = "replace(replace(concat_ws(char(10), tool_name, file_path
     input_preview, output_preview), char(57344), ' '), char(57345), ' ')";
 
 /// (Re)index one event.
+///
+/// The event's index row is found through `events.fts_rowid`, never by
+/// `event_id` (an UNINDEXED column: looking it up scans the whole index,
+/// which made imports quadratic).
 pub(crate) fn index_event(conn: &Connection, event_id: &str) -> Result<(), Error> {
-    conn.prepare_cached("DELETE FROM events_fts WHERE event_id = ?1")?
+    use rusqlite::OptionalExtension as _;
+    let old: Option<i64> = conn
+        .prepare_cached("SELECT fts_rowid FROM events WHERE id = ?1")?
+        .query_row([event_id], |r| r.get(0))
+        .optional()?
+        .flatten();
+    if let Some(rowid) = old {
+        conn.prepare_cached("DELETE FROM events_fts WHERE rowid = ?1")?
+            .execute([rowid])?;
+    }
+    let inserted = conn
+        .prepare_cached(&format!(
+            "INSERT INTO events_fts (event_id, session_id, body) SELECT id, session_id, {BODY_SQL} FROM events WHERE id = ?1"
+        ))?
         .execute([event_id])?;
-    conn.prepare_cached(&format!(
-        "INSERT INTO events_fts (event_id, session_id, body) SELECT id, session_id, {BODY_SQL} FROM events WHERE id = ?1"
-    ))?
-    .execute([event_id])?;
+    if inserted == 1 {
+        conn.prepare_cached("UPDATE events SET fts_rowid = last_insert_rowid() WHERE id = ?1")?
+            .execute([event_id])?;
+    }
     Ok(())
 }
 
-/// Rebuild the whole index (after redaction changes, or to backfill).
+/// Rebuild the whole index (after redaction changes, or to backfill). Index
+/// rows reuse each event's rowid, recorded in `events.fts_rowid`.
 pub(crate) fn rebuild(conn: &Connection) -> Result<(), Error> {
     conn.execute_batch(&format!(
         "DELETE FROM events_fts;
-         INSERT INTO events_fts (event_id, session_id, body) SELECT id, session_id, {BODY_SQL} FROM events;"
+         INSERT INTO events_fts (rowid, event_id, session_id, body)
+           SELECT rowid, id, session_id, {BODY_SQL} FROM events;
+         UPDATE events SET fts_rowid = rowid;"
     ))?;
     Ok(())
 }
