@@ -428,7 +428,7 @@ dependencies = [
 
 [[package]]
 name = "glassbox-agent"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -445,7 +445,7 @@ dependencies = [
 
 [[package]]
 name = "glassbox-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ed25519-dalek",
  "hex",
@@ -459,7 +459,7 @@ dependencies = [
 
 [[package]]
 name = "glassbox-ingest"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "directories",
  "glassbox-core",
@@ -474,7 +474,7 @@ dependencies = [
 
 [[package]]
 name = "glassbox-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -495,7 +495,7 @@ dependencies = [
 
 [[package]]
 name = "glassbox-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "directories",
  "ed25519-dalek",

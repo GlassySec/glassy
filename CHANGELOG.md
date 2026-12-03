@@ -4,9 +4,23 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
-The first release (0.1.0) is in preparation; nothing has been published yet.
+## [0.2.0] - not released yet (draft)
 
-### Added
+The first public release. 0.1.0 was never published, so 0.2.0 includes everything below. The maintainers tag and publish it (docs/MAINTAINER_TODO.md).
+
+### Security and audit (new in 0.2)
+- Event model v2: OpenTelemetry-compatible trace and span ids, AgentTrace surfaces (operational, cognitive, contextual) and derived context (domains, SQL) on every event; a published JSON Schema, with invalid events quarantined. A surface filter in the replay and `surface:` in search. Rule `data.large-sql-read`.
+- Verified SOC 2 and OWASP Agentic Top 10 control tags on every risk rule; filter findings by control (Risks page, API, `control:` search); `docs/controls.md`.
+- The home screen is now a security overview (risky actions, secret reads, prompt injection, new domains and MCP servers, log integrity); sessions moved to `/sessions`.
+- Causal chains: from any risky event, "Trace it back" shows the prompt, the outside content read before it (with possible prompt injection and its source highlighted) and the reasoning that led to it.
+- Prompt-injection detection with low/medium/high confidence (instruction overrides, fake role turns, hidden characters, encoded payloads, hidden HTML); measured false-positive rate in `docs/detection.md`.
+- Secret exposure tracking: a secret the agent read and later sent over the network, to an MCP server or into a file is flagged (high/medium), tracked by keyed fingerprint only; the causal chain shows where it was first seen.
+- Tools page: MCP servers and tools the agents used, with changed tool descriptions (tool poisoning) and server versions flagged.
+- OpenAI Codex CLI, Gemini CLI and Cursor (CLI and IDE) sessions import and replay alongside Claude Code's (`docs/agents.md`).
+- OpenTelemetry input: `glassbox up` receives OTLP/HTTP (protobuf or JSON) on 127.0.0.1:4318, so SDK-based agents (OTel GenAI, OpenInference) show up in the same UI; `setup claude-code --otel` sends Claude Code's telemetry there without ever overwriting existing OTEL settings.
+- First imports are about 18x faster.
+
+### Foundations
 - **Import of Claude Code sessions:** past and live, from `~/.claude/projects` on macOS, Linux and Windows. It covers subagents, edits with diffs, spilled long outputs and best-effort exit codes. Raw records are kept compressed, so history survives Claude Code's transcript cleanup.
 - **Optional Claude Code hook** (`glassbox setup claude-code`) for sub-second live updates. Hook and transcript reports of the same action merge into one event.
 - **Local web UI** on `127.0.0.1`:
@@ -21,18 +35,6 @@ The first release (0.1.0) is in preparation; nothing has been published yet.
 - Security policy, contribution and maintainer guides, and public-repo safety checks in CI.
 - Release packaging (cargo-dist): binaries for macOS, Linux and Windows, shell and PowerShell installers, the npm package `glassbox-agent` and a Homebrew formula. Fuzz targets for the parsers that read hostile input.
 - `docs/architecture.md`: how the pieces fit together.
-
-### Added (V1, in progress)
-- Event model v2: OpenTelemetry-compatible trace and span ids, AgentTrace surfaces (operational, cognitive, contextual) and derived context (domains, SQL) on every event; a published JSON Schema, with invalid events quarantined. A surface filter in the replay and `surface:` in search. Rule `data.large-sql-read`.
-- Verified SOC 2 and OWASP Agentic Top 10 control tags on every risk rule; filter findings by control (Risks page, API, `control:` search); `docs/controls.md`.
-- The home screen is now a security overview (risky actions, secret reads, prompt injection, new domains and MCP servers, log integrity); sessions moved to `/sessions`.
-- Causal chains: from any risky event, "Trace it back" shows the prompt, the outside content read before it (with possible prompt injection and its source highlighted) and the reasoning that led to it.
-- Prompt-injection detection with low/medium/high confidence (instruction overrides, fake role turns, hidden characters, encoded payloads, hidden HTML); measured false-positive rate in `docs/detection.md`.
-- Secret exposure tracking: a secret the agent read and later sent over the network, to an MCP server or into a file is flagged (high/medium), tracked by keyed fingerprint only; the causal chain shows where it was first seen.
-- Tools page: MCP servers and tools the agents used, with changed tool descriptions (tool poisoning) and server versions flagged.
-- OpenAI Codex CLI, Gemini CLI and Cursor (CLI and IDE) sessions import and replay alongside Claude Code's (`docs/agents.md`).
-- OpenTelemetry input: `glassbox up` receives OTLP/HTTP (protobuf or JSON) on 127.0.0.1:4318, so SDK-based agents (OTel GenAI, OpenInference) show up in the same UI; `setup claude-code --otel` sends Claude Code's telemetry there without ever overwriting existing OTEL settings.
-- First imports are about 18x faster.
 
 ### Changed
 - The project was renamed from its working name `blackbox` to **glassbox** (package `glassbox-agent`). Old hook entries and an old data directory are recognized; see `docs/RENAMING.md`.

@@ -1,6 +1,6 @@
 # V1 plan: from local tool to self-hostable security and audit platform
 
-_Status: **draft for maintainer approval** (2026-12-03). No V1 code is written until this plan is approved, and no server code until the decisions in "Open decisions" are made._
+_Status: approved; **Phase A (V0, A1–A10) done** 2026-12-03 (0.2.0, unpublished; DECISIONS #92–#102). **Phase B waits** for the decisions in "Open decisions" and the B0 threat model._
 
 V1 turns glassbox from a single-user local tool into a free, open-source, self-hostable team platform for agent security and audit. Local use stays exactly as it is today. It's the same codebase, UI, event schema and security model throughout, with security first.
 

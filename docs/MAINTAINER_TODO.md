@@ -25,12 +25,13 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 
 ## 2. Decisions only you can make
 
-- [ ] **Approve the V1 plan** (`docs/plan-v1.md`) and decide the **server license** (`docs/license-decision.md`) plus the plan's other open decisions, before any team-server code.
+- [x] **V1 plan approved;** Phase A is done.
+- [ ] **Before Phase B (team server):** decide the **server license** (`docs/license-decision.md`) and the plan's other open decisions (`docs/plan-v1.md`, "Open decisions"). The agent stops there until you do.
 - [ ] **Confirm the name.** The package is `glassbox-agent` and the command is `glassbox` (DECISIONS #82). If it changes again, tell the agent; `docs/RENAMING.md` describes how.
 - [x] **Copyright holder:** "The glassbox authors" (`LICENSE` and `NOTICE` are in place). Change it only if you want a company name there later.
 - [x] **Security reports:** `SECURITY.md` points reporters to GitHub's private vulnerability reporting. **You still have to switch that on** (section 3).
 - [x] **OWASP and SOC 2 ids** on the risk rules: verified against the official sources on 2026-12-03 (`docs/controls.md`).
-- [ ] **macOS and Windows code signing:** sign, or ship unsigned for v0.1? Unsigned binaries work, but macOS Gatekeeper and Windows SmartScreen show warnings. Signing needs an Apple Developer account (about $99/year) and a Windows code-signing certificate. Unsigned is fine for an early release; the npm and Homebrew installs mostly avoid the prompts.
+- [ ] **macOS and Windows code signing:** sign, or ship unsigned for the first release? Unsigned binaries work, but macOS Gatekeeper and Windows SmartScreen show warnings. Signing needs an Apple Developer account (about $99/year) and a Windows code-signing certificate. Unsigned is fine for an early release; the npm and Homebrew installs mostly avoid the prompts.
 
 ## 3. GitHub repository settings (You)
 
@@ -54,11 +55,11 @@ Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io 
   3. For the first release, create a *granular access token* (Read and write, limited to the `glassbox-agent` package, short expiry) and store it as the GitHub secret `NPM_TOKEN` (section 5). Later, switch to **trusted publishing** from GitHub Actions, which needs no long-lived token.
 - [ ] **crates.io**
   1. Log in at crates.io with GitHub, then *Account settings* → **verify your email** (publishing requires it).
-  2. `cargo install glassbox-agent` needs **all five crates** on crates.io (the CLI depends on `glassbox-core`, `-ingest`, `-store` and `-server`). Either publish all five (section 5), or skip crates.io for v0.1 and rely on binaries, npm and Homebrew. **Decide which.**
+  2. `cargo install glassbox-agent` needs **all five crates** on crates.io (the CLI depends on `glassbox-core`, `-ingest`, `-store` and `-server`). Either publish all five (section 5), or skip crates.io for the first release and rely on binaries, npm and Homebrew. **Decide which.**
   3. If publishing: *Account → API tokens* → a token with scopes `publish-new` and `publish-update`, limited to those five crate names. Store it as the GitHub secret `CARGO_REGISTRY_TOKEN`, or use crates.io trusted publishing.
 - [ ] **Homebrew** (optional): create an empty public repo `momo774/homebrew-tap`. The release workflow will put the formula there, and users run `brew install momo774/tap/glassbox`. Create a fine-grained token with **Contents: Read and write on that repo only** and store it as the secret `HOMEBREW_TAP_TOKEN`.
 
-## 5. The first release (v0.1.0)
+## 5. The first release (v0.2.0)
 
 **The agent prepares; you press the button.**
 
@@ -66,16 +67,15 @@ Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io 
    - Already done: `LICENSE`, `NOTICE`, `SECURITY.md`, `CONTRIBUTING.md`, `MAINTAINERS.md`, `CHANGELOG.md`, issue and PR templates, and the `public-safety` CI check.
    - done: cargo-dist configuration (release binaries for macOS, Linux and Windows, the npm installer `glassbox-agent`, the Homebrew formula `glassbox`), fuzz targets, the performance check;
    - done: `glassbox demo`, `purge`, `docs/architecture.md`;
-   - still to do: the version is already `0.1.0`; a release-notes draft from `CHANGELOG.md` when you are ready;
-   - then a version bump to `0.1.0` and a release-notes draft.
+   - done: V1 Phase A (security overview, causal chains, injection detection, secret tracking, inventory, Codex/Gemini/Cursor, OTLP receiver); the version is `0.2.0` and `CHANGELOG.md` has the release-notes draft;
 
    The agent **doesn't** push the tag.
 2. **You:** add repository secrets under *Settings → Secrets and variables → Actions*: `NPM_TOKEN`, plus `CARGO_REGISTRY_TOKEN` and `HOMEBREW_TAP_TOKEN` if you use them.
 3. **You:** do a dry run first. Ask the agent to run `dist plan` (it shows exactly what will be built and published), and review it. Create the empty public repo `momo774/homebrew-tap` first, or remove `homebrew` from `publish-jobs` in `dist-workspace.toml`; otherwise the Homebrew job fails.
 4. **You:** release. In a terminal on your machine (WSL), in your clone, on an up-to-date `main` with green CI:
    ```bash
-   git tag v0.1.0
-   git push origin v0.1.0
+   git tag v0.2.0
+   git push origin v0.2.0
    ```
    The release workflow builds the binaries, creates the GitHub Release, publishes the npm installer and updates the Homebrew tap. Watch it under *Actions*.
 5. **You** (only if publishing to crates.io, and only if the workflow doesn't do it): from your clone, `cargo login` (paste the token, then revoke it afterwards), then publish in dependency order:

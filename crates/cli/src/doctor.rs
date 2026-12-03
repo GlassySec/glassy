@@ -303,11 +303,23 @@ fn spool_checks(dir: &DataDir, out: &mut Vec<Check>) {
 }
 
 /// Run every check.
+/// Other agents whose history glassbox will read (informational).
+fn other_agent_checks(out: &mut Vec<Check>) {
+    let names = crate::agents::OtherAgents::detect().names();
+    out.push(ok(if names.is_empty() {
+        "No Codex CLI, Gemini CLI or Cursor history found (that's fine if you don't use them)"
+            .to_owned()
+    } else {
+        format!("Also recording: {}", names.join(", "))
+    }));
+}
+
 pub fn run(dir: &DataDir, settings: Option<&Path>, exe: &Path, now: i64) -> Vec<Check> {
     let mut out = Vec::new();
     data_dir_checks(dir, &mut out);
     database_checks(dir, now, &mut out);
     transcript_checks(&mut out);
+    other_agent_checks(&mut out);
     hook_checks(settings, exe, &mut out);
     spool_checks(dir, &mut out);
     out

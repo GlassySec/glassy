@@ -333,3 +333,15 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **Browser protection:** requests with an `Origin` header are refused, as are non-OTLP content types, bodies over 8 MiB and compressed bodies.
      - **`setup claude-code --otel`** adds five `env` entries and refuses if any OpenTelemetry setting exists with another value, in the file or the environment. Removal deletes only glassbox's exact values.
      - **Deferred:** gRPC (port 4317) and gzip-compressed requests.
+
+## V1, milestone A10: v0.2 hardening and release prep
+
+102. **Version 0.2.0; Phase A complete; stop before Phase B.**
+     - **0.1.0 was never published, so the first public release is 0.2.0.** The CHANGELOG draft groups the Phase A security features ahead of the v0.1 foundations. The maintainer tags and publishes; `docs/MAINTAINER_TODO.md` now says `v0.2.0`.
+     - **Hardening:**
+       - **Import speed:** re-measured after A5–A9 on the synthetic benchmark (release, 64 MB): 3.3 MB/s, against 3.4 after A1, so the new per-event analysis costs almost nothing.
+       - **New untrusted-input parsers** (Codex, Gemini, Cursor, OTLP) all have fuzz targets and a local hostile-input test.
+       - **CLI tests** never read the machine's real agent data.
+       - **`doctor`** reports which other agents it found.
+     - **Docs:** the README (status, supported agents, commands, roadmap), architecture, API, event schema, controls, detection, secrets, inventory, agents and OTel docs are all current.
+     - **Stop:** at the maintainer's request, work stops after A10. Phase B needs the license decision, the plan's open decisions and an approved threat model first.

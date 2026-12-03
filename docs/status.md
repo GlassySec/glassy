@@ -1,16 +1,35 @@
 # Status and handoff
 
-_Last updated: 2026-12-03, M9 done (v0.1 code complete; next: green CI, test on real sessions, release by the maintainer)._
+_Last updated: 2026-12-03: V1 Phase A done (0.2.0, unpublished). Stopped before Phase B, as asked._
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 
-## Resume here (state at end of 2026-12-02)
+## Resume here (state at end of 2026-12-03)
 
 **Where things are:**
-- M1–M8 are done, committed and pushed to `main`.
-- **M1–M9 are done; v0.1 audit done 2026-12-03. V1 in progress** (`docs/plan-v1.md`): V0 import speed done (#92), A1 event model v2 done (#93), A2 control tags done (#94), A3 security overview done (#95), A4 causal chain done (#96), A5 prompt-injection detection done (#97), A6 secret exposure tracking done (#98), A7 MCP and tool inventory done (#99), A8 Codex/Gemini CLI/Cursor adapters done (#100; hook setup for them deferred), A9 OTLP receiver done (#101); next A10 (v0.2 hardening, docs, release prep): the last Phase A milestone. The maintainer asked to stop after A10. Open: the license decision (`docs/license-decision.md`) and the plan's "Open decisions" before Phase B.
-- **v0.1 audit:** every definition-of-done item has passing tests (replay, search, risks, live, export, verify, demo). Gaps: (1) first-import speed: **fixed in V0** (about 18× faster, DECISIONS #92); the maintainer should time `glassbox import` on their own history (release build) to confirm it is under a minute; (2) CI green on all three OSes must be confirmed by the maintainer; (3) the demo hasn't been checked in a real browser. History scan: clean.
-- The working tree is clean.
-- Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
+- **v0.1 (M1–M9) and V1 Phase A (V0, A1–A10) are done, committed and pushed.** The version is **0.2.0** (not published). `CHANGELOG.md` has the release-notes draft.
+- **Phase A, by milestone** (DECISIONS #92–#102):
+  - V0: import speed;
+  - A1: event model v2;
+  - A2: verified control tags;
+  - A3: security overview home screen;
+  - A4: causal chains;
+  - A5: prompt-injection detection;
+  - A6: secret exposure tracking;
+  - A7: MCP and tool inventory;
+  - A8: Codex CLI, Gemini CLI and Cursor;
+  - A9: OTLP receiver;
+  - A10: hardening and release prep.
+- **STOP HERE.** The maintainer asked to stop after A10. **Phase B (team server) must not start** until the maintainer:
+  1. decides the server license (`docs/license-decision.md`);
+  2. answers the "Open decisions" in `docs/plan-v1.md`;
+  3. approves `docs/threat-model.md` (milestone B0, not written yet).
+- **Deferred from Phase A** (small, can happen before or after the release):
+  - `setup` for the Codex, Gemini CLI and Cursor hooks;
+  - Codex token usage;
+  - gRPC and compressed OTLP;
+  - redacting session titles and paths.
+- **Unverified here:** CI on all three OSes for the Phase A commits, the Playwright e2e (CI only; the landing page is now the overview), and the UI in a real browser.
+- The working tree is clean. Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
 
 **Waiting on the user (agents: remind them; don't do these yourself):** the full, detailed list is in **`docs/MAINTAINER_TODO.md`** (keep it current). Short version:
 1. **Before the next container rebuild:** copy `.devcontainer/local.env.example` to `.devcontainer/local.env` and set `GLASSBOX_HOST_CLAUDE_PROJECTS` to the Windows `.claude/projects` path (as WSL sees it). Otherwise `/host-claude` is empty after the rebuild.

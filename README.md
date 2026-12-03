@@ -4,7 +4,7 @@
 
 glassbox records everything your coding agents do (prompts, tool calls, shell commands, file edits, web fetches, MCP calls, subagents) in a tamper-evident local log. Its home screen is a security overview: risky actions, secrets the agents read, outside content that tried to steer them, new hosts and tools, and whether the log itself is intact. Every finding links to the exact moment in a replay. Nothing leaves your computer.
 
-> **Status: v0.1 is feature-complete but not published yet; V1 is in progress** ([docs/plan-v1.md](docs/plan-v1.md)). Everything below works from source. Once released, install with `npx glassbox-agent`, `brew install momo774/tap/glassbox`, or the shell/PowerShell installers on the GitHub release; the command is `glassbox`.
+> **Status: 0.2.0 is ready but not published yet** ([CHANGELOG](CHANGELOG.md)); the team server (v1.0) is planned in [docs/plan-v1.md](docs/plan-v1.md). Everything below works from source. Once released, install with `npx glassbox-agent`, `brew install momo774/tap/glassbox`, or the shell/PowerShell installers on the GitHub release; the command is `glassbox`.
 
 <!-- GIF placeholder: the security overview, then a replay of a risky session from `glassbox demo` -->
 
@@ -135,35 +135,32 @@ Every built-in rule is tagged with the SOC 2 and OWASP Agentic Top 10 controls i
 
 ## Roadmap
 
-**v0.1 is feature-complete** (milestones M1–M9 in [docs/plan.md](docs/plan.md)). What comes next is a plan, not a promise; priorities may change.
+What comes next is a plan, not a promise; priorities may change. Details: [docs/plan-v1.md](docs/plan-v1.md).
 
-**v0.1.x: release and hardening**
-- [ ] First public release: binaries for macOS, Linux and Windows, `npx glassbox-agent`, Homebrew.
-- [ ] **Faster first import:** large histories currently take many minutes. Planned: profile the ingest writer and the search-index updates, batch more work per transaction, and parse in parallel if needed.
-- [x] Verified SOC 2 and OWASP Agentic Top 10 control tags on every built-in rule ([docs/controls.md](docs/controls.md)).
-- [ ] Redact session titles, project paths and branch names too (today only event content is redacted).
-- [ ] Link subagent events whose metadata file appears late during live recording.
-- [ ] Signed and notarized binaries for macOS and Windows (no Gatekeeper/SmartScreen warnings).
-- [ ] A demo GIF and screenshots in this README.
+**v0.2: security core and more agents (done, not yet released)**
+- [x] Security overview home screen; causal chains; prompt-injection detection with confidence; secret exposure tracking; MCP and tool inventory.
+- [x] Verified SOC 2 and OWASP Agentic Top 10 control tags on every rule ([docs/controls.md](docs/controls.md)).
+- [x] OpenAI Codex CLI, Gemini CLI and Cursor; an OpenTelemetry receiver for SDK-based agents.
+- [x] Event model v2: OpenTelemetry trace and span ids, AgentTrace surfaces, a published JSON Schema.
+- [x] About 18× faster first import.
+- [ ] First public release: binaries for macOS, Linux and Windows, `npx glassbox-agent`, Homebrew (the maintainers publish it).
+- [ ] `setup` for the Codex, Gemini CLI and Cursor hooks; gRPC and compressed OTLP.
+- [ ] Redact session titles, project paths and branch names too.
+- [ ] Signed and notarized binaries for macOS and Windows; a demo GIF.
 
-**v0.2: more agents**
-- [ ] **OpenAI Codex CLI:** import its session "rollout" files (messages, shell commands, patches), with the same replay, search, risk rules and ledger. A documented stub exists in `crates/ingest/src/adapters/codex.rs`.
-- [ ] **Cursor:** read its agent and composer history read-only from Cursor's local databases. A stub exists in `crates/ingest/src/adapters/cursor.rs`.
-- [ ] **OpenTelemetry (OTLP) receiver:** accept agent telemetry directly. `setup` will detect an existing OTEL configuration and never overwrite it.
-- [ ] Side-by-side views of sessions across agents for the same project.
+**v1.0: self-hostable team server (Phase B, waiting on maintainer decisions)**
+- [ ] `glassbox server` (same binary) with Postgres and S3-compatible storage, organizations, projects and roles; `glassbox login` and client-side-redacted sync; a team security overview; Slack and webhook alerts; OTLP and webhook exports; retention; an access log; a Docker image and compose file.
+- [ ] Before any server code: the license decision ([docs/license-decision.md](docs/license-decision.md)) and the threat model.
 
-**Later: stronger guarantees and teams**
-- [ ] **External witnesses:** publish ledger checkpoints to a timestamping service or transparency log, so even someone with full control of the machine can't silently rewrite history. Checkpoints already have a `witnesses` field for this.
-- [ ] **Alerts:** desktop or webhook notifications when a high-severity rule fires during a live session.
-- [ ] **SIEM export:** stream findings and events to Splunk, Elastic, Datadog and similar tools.
-- [ ] **Compliance reports:** periodic summaries of agent activity and findings, built on the HTML export.
-- [ ] **Team server (opt-in):** a self-hosted server where a team's machines send redacted sessions, with access control. Local-only stays the default.
+**Later**
+- [ ] External witnesses for the ledger (timestamping or transparency logs).
+- [ ] SSO/SAML, compliance report packs and a hosted service are possible enterprise features, not planned.
 
 ## Development
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 

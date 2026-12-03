@@ -28,10 +28,10 @@ glassbox is a single local binary. It reads what AI coding agents leave on disk,
 
 | Crate | Package | Role |
 |---|---|---|
-| `crates/core` | `glassbox-core` | Pure logic, no I/O: the event model, dedupe keys, RFC 3339 parsing, previews, **redaction**, the **risk engine** (TOML rules plus a shell lexer), JCS canonicalization and ledger hashing. |
-| `crates/ingest` | `glassbox-ingest` | Source adapters (`SourceAdapter`). They turn files into `Observation`s and resume incrementally from per-file cursors. Also the hook's spool writer and the file watcher. Codex and Cursor are stubs. |
+| `crates/core` | `glassbox-core` | Pure logic, no I/O: the event model and its JSON Schema (`schema`), trace ids and surfaces (`trace`), dedupe keys, previews, **redaction**, the **risk engine** (TOML rules, a shell lexer, control tags), prompt-injection detection (`injection`), secret fingerprints (`secrets`), causal chains (`chain`), the tool inventory (`inventory`), JCS and ledger hashing. |
+| `crates/ingest` | `glassbox-ingest` | Source adapters for Claude Code (transcripts and hook spool), Codex CLI, Gemini CLI and Cursor (CLI and IDE), plus OTLP decoding and its spool (`otlp`). They turn files into `Observation`s and resume incrementally from per-file cursors. Also the file watcher. |
 | `crates/store` | `glassbox-store` | SQLite schema and migrations, the data directory (restrictive permissions), `IngestWriter`, search, read queries, the ledger and checkpoints. |
-| `crates/server` | `glassbox-server` | The axum HTTP API, sign-in, request guards, server-sent events, exports, and the UI embedded at build time (`build.rs`). |
+| `crates/server` | `glassbox-server` | The axum HTTP API, sign-in, request guards, server-sent events, exports, the UI embedded at build time (`build.rs`), and the local OTLP receiver (`otlp`). |
 | `crates/cli` | `glassbox-agent` | The `glassbox` binary: `up`, `import`, `search`, `export`, `verify`, `setup`, `doctor`, `hook`, `demo`, `purge`. |
 | `web/` | (not published) | React, TypeScript, Vite and Tailwind. Built into `web/dist` and embedded into the server crate. A second build produces the script for self-contained HTML exports. |
 
@@ -85,3 +85,18 @@ Transcript content is treated as **hostile** everywhere:
 - **A new agent:** implement `SourceAdapter` in `crates/ingest/src/adapters/`, map its ids to dedupe keys, and add synthetic fixtures and snapshot tests. See `docs/event-schema.md`.
 - **A new risk rule:** add it to `default.toml` with tests in `crates/core`. Users can add their own in `rules.toml`.
 - **A new API endpoint:** add it in `crates/server/src/lib.rs` behind the same guards, and document it in `docs/api.md`.
+
+## Security analysis (v0.2)
+
+These run inside ingest, after redaction-safe enrichment and before the risk rules, so every finding is tagged with its controls (`docs/controls.md`):
+
+| Feature | Where | How it works |
+|---|---|---|
+| Event model v2 | `core::trace`, `core::schema`, `store::enrich` | Derives trace/span ids, surface and context for every event, validates against the published schema, quarantines invalid events, and backfills older databases once. |
+| Prompt-injection detection | `core::injection` | Scores signals in tool results; the rule's severity follows the confidence. Measured on a corpus (`docs/detection.md`). |
+| Secret exposure | `core::secrets`, `store::secrets` | Fingerprints (HMAC, per-install key) secrets the agent saw and sent; a `secret_flow` rule condition flags seen → sent. Values are never stored (`docs/secrets.md`). |
+| Tool inventory | `core::inventory`, `store::inventory` | Records tool use, versions and descriptions; an `inventory_change` rule condition flags changes (`docs/inventory.md`). |
+| Causal chain | `core::chain`, `store::read::event_chain` | Computed on demand from parent links, turns, injection findings and secret sources. |
+| Security overview | `store::read::overview`, `/api/v1/overview`, `/api/v1/verify` | The home screen: one read-only query set plus on-demand ledger verification. |
+
+The stateful rule conditions (`secret_flow`, `inventory_change`) read their state from stored tables, so re-tagging after a rules change produces the same findings.

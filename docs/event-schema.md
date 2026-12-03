@@ -12,7 +12,7 @@ without claiming conformance.
 | Field | Type | Notes |
 |---|---|---|
 | `id` | string | Agent's session id (Claude Code `sessionId`). |
-| `agent` | `claude-code` \| `codex` \| `cursor` | |
+| `agent` | `claude-code` \| `codex` \| `cursor` \| `gemini-cli` \| `otel-sdk` | `otel-sdk`: an SDK-based agent recorded through OpenTelemetry. |
 | `project_path` | string? | From the records' `cwd`. Never decoded from the encoded directory name. |
 | `git_repo`, `git_branch` | string? | Branch from `gitBranch`. |
 | `title` | string? | Claude Code `ai-title` record. |
