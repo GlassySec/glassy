@@ -323,15 +323,31 @@ fn hook_spools_silently_and_always_exits_zero() -> R {
 
     // The spooled prompt is imported.
     let import = glassbox(&data)
+        .env("GLASSBOX_LOG", "warn")
         .arg("import")
         .arg("--path")
         .arg(tmp.path().join("none"))
         .output()?;
-    assert!(import.status.success());
+    let import_log = format!(
+        "import stdout: {}\nimport stderr: {}",
+        String::from_utf8_lossy(&import.stdout),
+        String::from_utf8_lossy(&import.stderr)
+    );
+    assert!(import.status.success(), "{import_log}");
     let hit = glassbox(&data)
         .args(["search", "\"hello hook\""])
         .output()?;
-    assert!(String::from_utf8(hit.stdout)?.contains("session s-1"));
+    let found = String::from_utf8_lossy(&hit.stdout).into_owned();
+    assert!(
+        found.contains("session s-1"),
+        "search exit {:?}\nsearch stdout: {found}\nsearch stderr: {}\n{import_log}\nspool: {:?}",
+        hit.status.code(),
+        String::from_utf8_lossy(&hit.stderr),
+        std::fs::read_dir(data.join("spool"))?
+            .flatten()
+            .map(|e| (e.file_name(), e.metadata().map(|m| m.len()).unwrap_or(0)))
+            .collect::<Vec<_>>()
+    );
     Ok(())
 }
 
