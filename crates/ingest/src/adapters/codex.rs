@@ -466,7 +466,9 @@ mod tests {
         // A UUID-shaped id, assembled so no UUID literal is in the source.
         let id = ["aaaaaaaa", "bbbb", "cccc", "dddd", "eeeeeeeeeeee"].join("-");
         assert_eq!(
-            session_id_of(Path::new(&format!("rollout-2026-01-01T00-00-00-{id}.jsonl"))),
+            session_id_of(Path::new(&format!(
+                "rollout-2026-01-01T00-00-00-{id}.jsonl"
+            ))),
             id
         );
         assert_eq!(
