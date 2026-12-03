@@ -10,6 +10,7 @@ glassbox records everything your coding agents do (prompts, tool calls, shell co
 
 ## What it does
 
+- **Causal chain:** from any risky event, trace back to the prompt, the outside content the agent read (possible injection highlighted, with the web page or file it came from) and the reasoning before it.
 - **Security overview** (the home screen): risky actions, secret reads, possible prompt injection, first contact with new domains and MCP servers, and a live check of the log's integrity. One click to the session and the moment.
 - **Highlights risky actions** (never blocks them): secret reads, `rm -rf` outside the project, `curl | sh`, force pushes, package installs and publishes, CI and shell-startup edits, large database reads, and prompt injection in tool output. Each finding says what matched and which **SOC 2 and OWASP Agentic Top 10 controls** it is evidence for ([docs/controls.md](docs/controls.md)).
 - **Makes tampering evident:** a hash chain with signed checkpoints, checked by `glassbox verify` and on the overview.

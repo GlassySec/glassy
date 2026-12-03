@@ -349,3 +349,26 @@ export function fetchOverview(days: number): Promise<Overview> {
 export function fetchVerify(): Promise<VerifyResult> {
   return getJson<VerifyResult>("/api/v1/verify");
 }
+
+export type ChainRelation = "prompt" | "context" | "injection" | "source" | "reasoning" | "parent" | "target";
+
+export interface ChainStep {
+  relation: ChainRelation;
+  why: string;
+  event: AgentEvent;
+}
+
+export interface Chain {
+  session_id: string;
+  event_id: string;
+  steps: ChainStep[];
+  note: string;
+}
+
+export function fetchChain(eventId: string): Promise<Chain> {
+  return getJson<Chain>(`/api/v1/events/${encodeURIComponent(eventId)}/chain`);
+}
+
+export function chainHref(eventId: string): string {
+  return `/chain/${encodeURIComponent(eventId)}`;
+}

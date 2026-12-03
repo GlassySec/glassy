@@ -12,6 +12,7 @@ import {
   Globe,
   Info,
   Plug,
+  Route,
   Terminal,
   TriangleExclamationPoint,
   User,
@@ -21,10 +22,11 @@ import {
 import { Chip, ControlTags, RiskBadge } from "@/components/Chips";
 import { DiffView } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
-import type { AgentEvent, RiskTag } from "@/lib/api";
+import { chainHref, type AgentEvent, type RiskTag } from "@/lib/api";
+import { Link } from "@/components/Link";
 import { formatBytes, formatDuration, formatTime, shortModel } from "@/lib/format";
 import { riskRing } from "@/lib/risk";
-import { callSummary, itemRisks, itemSeverity, mcpParts, type Item } from "@/lib/timeline";
+import { callSummary, itemRisks, itemRiskyEvent, itemSeverity, mcpParts, type Item } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
 
 function Rail({ icon, tone = "muted" }: { icon: ReactNode; tone?: "muted" | "primary" | "error" }) {
@@ -385,6 +387,7 @@ export function TimelineItemView({ item, active = false }: { item: Item; active?
     >
       {body}
       <RiskNotes risks={itemRisks(item)} />
+      <TraceBackLink event={itemRiskyEvent(item)} />
     </div>
   );
 }
@@ -433,5 +436,19 @@ function TraceDetails({ call, result }: { call: AgentEvent; result: AgentEvent |
         </span>
       ) : null}
     </p>
+  );
+}
+
+/** From a risky event to the chain of events that led to it. */
+function TraceBackLink({ event }: { event: AgentEvent | null }) {
+  if (!event) return null;
+  return (
+    <Link
+      to={chainHref(event.id)}
+      className="mt-1.5 ml-10 inline-flex items-center gap-1 text-xs text-primary underline-offset-2 hover:underline"
+    >
+      <Route className="size-3.5" />
+      Why did this happen? Trace it back
+    </Link>
   );
 }

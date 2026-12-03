@@ -164,6 +164,14 @@ pub fn get_session(conn: &Connection, id: &str) -> Result<Option<SessionSummary>
         .optional()?)
 }
 
+/// Columns read by [`event_row`], in order.
+const EVENT_COLS: &str =
+    "id, parent_id, agent_id, seq, ts, kind, tool_name, tool_use_id, prompt_id,
+    text_preview, input_preview, input_blob, output_preview, output_blob,
+    output_bytes, output_truncated, exit_code, exit_code_origin, is_error,
+    duration_ms, model, file_path, file_change, sources, raw_origin, raw_line,
+    risk_max, trace_id, span_id, parent_span_id, surface, context";
+
 fn event_row(r: &Row<'_>) -> rusqlite::Result<EventView> {
     let input_preview: Option<String> = r.get(10)?;
     let input_truncated = r.get::<_, Option<String>>(11)?.is_some();
@@ -242,16 +250,11 @@ pub fn session_events(
     let Some(total) = total else {
         return Ok(None);
     };
-    let mut stmt = conn.prepare_cached(
-        "SELECT id, parent_id, agent_id, seq, ts, kind, tool_name, tool_use_id, prompt_id,
-                text_preview, input_preview, input_blob, output_preview, output_blob,
-                output_bytes, output_truncated, exit_code, exit_code_origin, is_error,
-                duration_ms, model, file_path, file_change, sources, raw_origin, raw_line,
-                risk_max, trace_id, span_id, parent_span_id, surface, context
-         FROM events WHERE session_id = ?1
+    let mut stmt = conn.prepare_cached(&format!(
+        "SELECT {EVENT_COLS} FROM events WHERE session_id = ?1
          ORDER BY ts, seq
-         LIMIT ?2 OFFSET ?3",
-    )?;
+         LIMIT ?2 OFFSET ?3"
+    ))?;
     let mut events: Vec<EventView> = stmt
         .query_map(params![session_id, limit, offset], event_row)?
         .collect::<Result<_, _>>()?;
@@ -700,4 +703,85 @@ pub fn overview(conn: &Connection, since: i64) -> Result<Overview, Error> {
         new_mcp_servers: first_seen(conn, "mcp_server", since)?,
         ledger: ledger_stats(conn)?,
     })
+}
+
+// ---- Causal chain (V1 A4) --------------------------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ChainStep {
+    pub relation: glassbox_core::chain::Relation,
+    pub why: String,
+    pub event: EventView,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Chain {
+    pub session_id: String,
+    pub event_id: String,
+    /// Oldest first; the last step is the event itself.
+    pub steps: Vec<ChainStep>,
+    /// Always shown with the chain: it is what the agent could have acted
+    /// on, not proof of what caused the decision.
+    pub note: &'static str,
+}
+
+/// The causal chain of one event, or `None` if the event doesn't exist.
+pub fn event_chain(conn: &Connection, event_id: &str) -> Result<Option<Chain>, Error> {
+    use glassbox_core::chain::{Node, build};
+    let Some(session_id): Option<String> = conn
+        .prepare_cached("SELECT session_id FROM events WHERE id = ?1")?
+        .query_row([event_id], |r| r.get(0))
+        .optional()?
+    else {
+        return Ok(None);
+    };
+    let nodes: Vec<Node> = conn
+        .prepare_cached(
+            "SELECT e.id, e.kind, e.parent_id, e.agent_id,
+                    (SELECT json_group_array(t.rule_id) FROM risk_tags t WHERE t.event_id = e.id)
+             FROM events e WHERE e.session_id = ?1 ORDER BY e.ts, e.seq",
+        )?
+        .query_map([&session_id], |r| {
+            let kind: String = r.get(1)?;
+            Ok(Node {
+                id: r.get(0)?,
+                kind: glassbox_core::EventKind::parse(&kind)
+                    .unwrap_or(glassbox_core::EventKind::System),
+                parent_id: r.get(2)?,
+                agent_id: r.get(3)?,
+                rules: json_list(r, 4)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    let Some(target) = nodes.iter().position(|n| n.id == event_id) else {
+        return Ok(None);
+    };
+    let steps = build(&nodes, target);
+    let ids: Vec<&str> = steps.iter().map(|s| s.event_id.as_str()).collect();
+    let placeholders = vec!["?"; ids.len()].join(",");
+    let mut events: Vec<EventView> = conn
+        .prepare(&format!(
+            "SELECT {EVENT_COLS} FROM events WHERE id IN ({placeholders})"
+        ))?
+        .query_map(rusqlite::params_from_iter(ids.iter()), event_row)?
+        .collect::<Result<_, _>>()?;
+    attach_risks(conn, &session_id, &mut events)?;
+    let mut by_id: std::collections::HashMap<String, EventView> =
+        events.into_iter().map(|e| (e.id.clone(), e)).collect();
+    let steps = steps
+        .into_iter()
+        .filter_map(|s| {
+            by_id.remove(&s.event_id).map(|event| ChainStep {
+                relation: s.relation,
+                why: s.why,
+                event,
+            })
+        })
+        .collect();
+    Ok(Some(Chain {
+        session_id,
+        event_id: event_id.to_owned(),
+        steps,
+        note: "The chain shows what the agent had read or reasoned before this event, from the recorded links and order. It shows what the agent could have acted on; it can't prove which input caused the decision.",
+    }))
 }

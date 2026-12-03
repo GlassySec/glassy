@@ -92,6 +92,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/sessions/{id}", get(session))
         .route("/api/v1/sessions/{id}/events", get(events))
         .route("/api/v1/sessions/{id}/export", get(export_session))
+        .route("/api/v1/events/{id}/chain", get(event_chain))
         .route("/api/v1/search", get(search))
         .route("/api/v1/risks", get(risks))
         .route("/api/v1/risks/summary", get(risk_summary))
@@ -518,6 +519,11 @@ async fn verify(State(state): State<AppState>) -> Response {
         })))
     })
     .await
+}
+
+/// The causal chain of one event: what led to it.
+async fn event_chain(State(state): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
+    with_db(&state, move |s| read::event_chain(s.conn(), &id)).await
 }
 
 async fn risk_summary(State(state): State<AppState>) -> Response {

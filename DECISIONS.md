@@ -268,3 +268,14 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - **Log integrity** is verified on demand by `GET /api/v1/verify` (the same checks as `glassbox verify`, read-only, so GET is fine under the existing GET-only guard), cached for 5 minutes in the UI. It isn't precomputed: the local server opens the database read-only.
     - **"Secret exposures"** (seen → sent) arrive with A6; until then the secrets tile counts secret reads.
     - **README** leads with security: a new opening, and a "How is this different?" section comparing session viewers and observability/eval tools.
+
+## V1, milestone A4: causal chain
+
+96. **Causal chains are computed on demand, not stored** (instead of the `chain_links` table sketched in the plan).
+    - `glassbox_core::chain::build` derives the chain from one session's events in display order: parent ids, the turn (since the last main-agent prompt; for subagent work, the launch's turn), tool results read in that turn, injection-flagged results from earlier turns, the request each flagged result came from, and the last reasoning step.
+    - Deriving it is cheap and can never go stale or disagree with the data, and it needs no migration. A6 adds secret sources to the same builder.
+    - **Inputs are tool results only:** that's where outside content lives. A web fetch call shows up as the `source` of a flagged result instead of as a duplicate input.
+    - **Caps:** at most 8 plain inputs (the most recent) and 5 earlier injection findings; injection-flagged inputs of the turn are always included.
+    - **Honest wording:** the chain shows what the agent could have acted on; it can't prove causation. The API and UI say so on every chain.
+    - **UI:** "Why did this happen? Trace it back" on every risky replay card opens `/chain/<event>`. Steps are labeled (Prompt, Source, Possible injection, Input read, Reasoning, Call/launch, This event), content is plain text, and each step links into the replay.
+    - **Tested** end to end with a synthetic web fetch → injected text → `curl | sh` session.

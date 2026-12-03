@@ -129,6 +129,7 @@ describe("Risk findings", () => {
     expect(within(feed).getByText("CI configuration changed")).toBeInTheDocument();
     expect(within(feed).getByText("OWASP ASI04")).toBeInTheDocument();
     expect(within(feed).getByText("SOC 2 CC6.8")).toBeInTheDocument();
+    expect(within(feed).getAllByRole("link", { name: /Trace it back/ })[0]).toHaveAttribute("href", expect.stringMatching(/^\/chain\//));
     expect(within(feed).getByText("heuristic")).toBeInTheDocument();
     // Evidence is shown as text, never as markup.
     expect(feed.querySelector("img")).toBeNull();

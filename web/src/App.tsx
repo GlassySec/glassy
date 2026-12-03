@@ -17,6 +17,7 @@ import { SearchPage } from "@/pages/SearchPage";
 import { SessionPage } from "@/pages/SessionPage";
 import { SessionsPage } from "@/pages/SessionsPage";
 import { OverviewPage } from "@/pages/OverviewPage";
+import { ChainPage } from "@/pages/ChainPage";
 
 function Routes() {
   const path = usePathname();
@@ -26,6 +27,8 @@ function Routes() {
   if (path === "/search") return <SearchPage />;
   if (path === "/risks") return <RisksPage />;
   if (path === "/files") return <FilesPage />;
+  const ch = matchPath("/chain/:id", path);
+  if (ch?.id) return <ChainPage key={ch.id} id={ch.id} />;
   const s = matchPath("/sessions/:id", path);
   if (s?.id) return <SessionPage key={s.id} id={s.id} focusEvent={focus} />;
   return (

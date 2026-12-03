@@ -184,3 +184,16 @@ export function filterBySurface(items: Item[], surface: Surface | null): Item[] 
   if (!surface) return items;
   return items.filter((it) => itemEvents(it).some((e) => e.surface === surface));
 }
+
+/** The most severe risky event shown directly by an item (for "trace back"). */
+export function itemRiskyEvent(item: Item): AgentEvent | null {
+  const events =
+    item.type === "message" || item.type === "result"
+      ? [item.event]
+      : [item.call, ...(item.result ? [item.result] : [])];
+  let best: AgentEvent | null = null;
+  for (const e of events) {
+    if (e.risk_max !== "none" && (!best || RANK[e.risk_max] > RANK[best.risk_max])) best = e;
+  }
+  return best;
+}
