@@ -4,6 +4,7 @@
 
 mod enrich;
 pub mod ingest;
+mod inventory;
 pub mod ledger;
 pub mod migrate;
 pub mod paths;

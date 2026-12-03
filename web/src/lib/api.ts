@@ -383,3 +383,47 @@ export function fetchChain(eventId: string): Promise<Chain> {
 export function chainHref(eventId: string): string {
   return `/chain/${encodeURIComponent(eventId)}`;
 }
+
+export interface ToolEntry {
+  agent: string;
+  /** MCP server, or "" for built-in tools. */
+  server: string;
+  name: string;
+  uses: number;
+  /** Redacted; hostile content, render as text only. */
+  description: string | null;
+  first_seen: number;
+  last_seen: number;
+  changed_at: number | null;
+}
+
+export interface ServerEntry {
+  agent: string;
+  server: string;
+  version: string | null;
+  first_seen: number;
+  last_seen: number;
+  first_event_id: string | null;
+}
+
+export interface InventoryChange {
+  ts: number;
+  agent: string;
+  server: string;
+  tool: string | null;
+  change: "server_version" | "tool_description";
+  old_value: string | null;
+  new_value: string | null;
+  event_id: string | null;
+  session_id: string | null;
+}
+
+export interface Inventory {
+  servers: ServerEntry[];
+  tools: ToolEntry[];
+  changes: InventoryChange[];
+}
+
+export function fetchInventory(): Promise<Inventory> {
+  return getJson<Inventory>("/api/v1/inventory");
+}

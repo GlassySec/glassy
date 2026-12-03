@@ -99,6 +99,7 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/controls", get(controls))
         .route("/api/v1/overview", get(overview))
         .route("/api/v1/verify", get(verify))
+        .route("/api/v1/inventory", get(inventory))
         .route("/api/v1/files", get(files))
         .route("/api/v1/files/touches", get(file_touches))
         .route("/api/v1/stream", get(stream))
@@ -524,6 +525,11 @@ async fn verify(State(state): State<AppState>) -> Response {
 /// The causal chain of one event: what led to it.
 async fn event_chain(State(state): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
     with_db(&state, move |s| read::event_chain(s.conn(), &id)).await
+}
+
+/// MCP servers and tools the agents used, and changes to them.
+async fn inventory(State(state): State<AppState>) -> Response {
+    with_db(&state, |s| Ok(Some(read::inventory(s.conn())?))).await
 }
 
 async fn risk_summary(State(state): State<AppState>) -> Response {

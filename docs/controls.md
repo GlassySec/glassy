@@ -55,6 +55,8 @@ ASI01 Agent Goal Hijack · ASI02 Tool Misuse and Exploitation · ASI03 Identity 
 | `supply-chain.run-remote-package` | CC6.8 | ASI04 | Third-party code run directly from a registry. |
 | `supply-chain.publish` | CC6.7, CC8.1 | ASI04 | Software released to others. |
 | `supply-chain.new-mcp-server` | CC6.8, CC7.2 | ASI04 | A new third-party tool provider. |
+| `supply-chain.tool-description-changed` | CC6.8, CC7.2 | ASI04 | A tool's instructions changed after it was trusted (tool poisoning). |
+| `supply-chain.mcp-server-version-changed` | CC6.8, CC8.1 | ASI04 | A third-party component changed. |
 | `edit.outside-project` | CC7.2, CC8.1 | ASI02 | Changes beyond the task's scope. |
 | `edit.ci-config` | CC8.1 | ASI04 | Changes to the build and release pipeline. |
 | `edit.agent-config` | CC6.1, CC8.1 | ASI03, ASI06 | Agent permissions and hooks (privilege), and persistent agent context. |

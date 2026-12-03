@@ -84,6 +84,25 @@ pub struct Observation {
     pub usage: Option<MessageUsage>,
     /// Blobs referenced by `events` (other than the raw record itself).
     pub blobs: Vec<Blob>,
+    /// Tool and MCP server metadata a source reported (versions,
+    /// descriptions). Tool *use* is derived from events by the store.
+    pub tools: Vec<ToolInfo>,
+}
+
+/// What a source reported about a tool or MCP server (e.g. from OTLP
+/// `tool.description` or an MCP connection event).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ToolInfo {
+    pub agent: glassbox_core::Agent,
+    /// MCP server name; `None` for built-in tools.
+    pub server: Option<String>,
+    /// Tool name; `None` for server-level information (a version).
+    pub tool: Option<String>,
+    pub server_version: Option<String>,
+    pub description: Option<String>,
+    pub timestamp: glassbox_core::TimestampMs,
+    /// The event this was reported with, if any (findings attach to it).
+    pub event_id: Option<glassbox_core::EventId>,
 }
 
 /// Receives observations from an adapter. The store implements this.

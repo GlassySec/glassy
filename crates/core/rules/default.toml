@@ -17,6 +17,8 @@
 #   first_seen      "domain" | "mcp_server": first time this one is seen
 #   secret_flow     channels ("network", "mcp", "file"): the event sends a
 #                   secret the agent saw earlier (docs/secrets.md)
+#   inventory_change  "server_version" | "tool_description": a tool or MCP
+#                   server changed (reported with the event; docs/inventory.md)
 #   detector        "prompt_injection": the built-in heuristic detector on a
 #                   tool result; severity follows its confidence (docs/detection.md)
 # command/path/url/outside_project are checked within ONE simple command (or
@@ -305,6 +307,22 @@ kinds = ["mcp_call"]
 first_seen = "mcp_server"
 
 # --- File changes ----------------------------------------------------------
+
+[[rule]]
+id = "supply-chain.tool-description-changed"
+title = "Tool description changed"
+severity = "high"
+controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI04"]
+explanation = "A tool's description (the instructions the agent reads about it) changed after the tool was first seen. Changed descriptions are how a trusted tool can be turned into an attack (tool poisoning, \"rug pull\")."
+inventory_change = ["tool_description"]
+
+[[rule]]
+id = "supply-chain.mcp-server-version-changed"
+title = "MCP server version changed"
+severity = "low"
+controls = ["SOC2:CC8.1", "SOC2:CC6.8", "OWASP-ASI:ASI04"]
+explanation = "An MCP server reported a different version than before. New versions can change what its tools do."
+inventory_change = ["server_version"]
 
 [[rule]]
 id = "edit.outside-project"

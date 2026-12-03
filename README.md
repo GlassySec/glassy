@@ -17,6 +17,7 @@ glassbox records everything your coding agents do (prompts, tool calls, shell co
 - **Makes tampering evident:** a hash chain with signed checkpoints, checked by `glassbox verify` and on the overview.
 - **Replays sessions:** tool calls with their results, shell output and exit codes, inline diffs, nested subagents, and a filter for actions, reasoning and inputs. Keyboard: `j`/`k`, `g`/`G`, `n`/`N`, Ctrl/Cmd+K.
 - **Imports Claude Code sessions** from `~/.claude/projects` (macOS, Linux, Windows), past and live, and keeps history after Claude Code deletes old transcripts.
+- **Tool and MCP inventory:** every server and tool the agents used; a tool whose description changes after first use is flagged ([docs/inventory.md](docs/inventory.md)).
 - **Search, risk feed by rule or control, files view, live updates.** Events carry OpenTelemetry-compatible trace and span ids.
 - **Export:** a self-contained offline HTML file, Markdown or JSON, all redacted.
 - **Redacts secrets** in everything it shows.

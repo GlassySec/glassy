@@ -29,6 +29,7 @@ The first release (0.1.0) is in preparation; nothing has been published yet.
 - Causal chains: from any risky event, "Trace it back" shows the prompt, the outside content read before it (with possible prompt injection and its source highlighted) and the reasoning that led to it.
 - Prompt-injection detection with low/medium/high confidence (instruction overrides, fake role turns, hidden characters, encoded payloads, hidden HTML); measured false-positive rate in `docs/detection.md`.
 - Secret exposure tracking: a secret the agent read and later sent over the network, to an MCP server or into a file is flagged (high/medium), tracked by keyed fingerprint only; the causal chain shows where it was first seen.
+- Tools page: MCP servers and tools the agents used, with changed tool descriptions (tool poisoning) and server versions flagged.
 - First imports are about 18x faster.
 
 ### Changed

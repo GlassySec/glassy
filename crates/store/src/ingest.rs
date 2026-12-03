@@ -81,6 +81,7 @@ impl<'a> IngestWriter<'a> {
         &mut self,
         e: &Event,
         flow: Option<&glassbox_core::secrets::SecretFlow>,
+        changes: &[glassbox_core::inventory::InventoryChange],
     ) -> Result<(), Error> {
         let Some(rules) = self.rules else {
             return Ok(());
@@ -103,6 +104,7 @@ impl<'a> IngestWriter<'a> {
             output: e.output.as_ref().map(|o| o.preview.as_str()),
             project_path: project.as_deref(),
             secret_flow: flow,
+            inventory_changes: changes,
         };
         crate::risk::tag_event(self.conn, rules, &input, e.id.as_str(), e.timestamp)?;
         Ok(())
@@ -205,6 +207,21 @@ impl<'a> IngestWriter<'a> {
             upsert_session(self.conn, s)?;
             self.touched.insert(s.id.clone());
         }
+        // Tool and server metadata first: changes attach to their event's
+        // findings (a changed tool description, a new server version).
+        let mut tool_changes: std::collections::HashMap<
+            String,
+            Vec<glassbox_core::inventory::InventoryChange>,
+        > = std::collections::HashMap::new();
+        for info in &obs.tools {
+            let changes = crate::inventory::record_info(self.conn, info)?;
+            if let Some(id) = info.event_id.as_ref().filter(|_| !changes.is_empty()) {
+                tool_changes
+                    .entry(id.as_str().to_owned())
+                    .or_default()
+                    .extend(changes);
+            }
+        }
         for e in &obs.events {
             let upsert = insert_event(self.conn, e)?;
             // Secret sightings come from the unredacted event (values are
@@ -226,7 +243,9 @@ impl<'a> IngestWriter<'a> {
             };
             match upsert {
                 Upsert::Inserted => {
-                    self.tag(e, flow.as_ref())?;
+                    crate::inventory::record_use(self.conn, e)?;
+                    let changes = tool_changes.remove(e.id.as_str()).unwrap_or_default();
+                    self.tag(e, flow.as_ref(), &changes)?;
                     crate::search::index_event(self.conn, e.id.as_str())?;
                 }
                 Upsert::Merged => {
@@ -240,6 +259,12 @@ impl<'a> IngestWriter<'a> {
                 Upsert::Unchanged => {}
             }
             self.touched.insert(e.session_id.clone());
+        }
+        // Changes reported for events stored earlier: re-evaluate those.
+        if let Some(rules) = self.rules {
+            for id in tool_changes.into_keys() {
+                crate::risk::tag_stored(self.conn, rules, &id)?;
+            }
         }
         if let Some(u) = &obs.usage {
             self.conn

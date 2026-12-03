@@ -825,3 +825,111 @@ pub fn event_chain(conn: &Connection, event_id: &str) -> Result<Option<Chain>, E
         note: "The chain shows what the agent had read or reasoned before this event, from the recorded links and order. It shows what the agent could have acted on; it can't prove which input caused the decision.",
     }))
 }
+
+// ---- Tool and MCP server inventory (V1 A7) --------------------------------
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ToolEntry {
+    pub agent: String,
+    /// MCP server, or `""` for built-in tools.
+    pub server: String,
+    pub name: String,
+    pub uses: i64,
+    /// Redacted and truncated; hostile content, render as text.
+    pub description: Option<String>,
+    pub first_seen: i64,
+    pub last_seen: i64,
+    pub changed_at: Option<i64>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct ServerEntry {
+    pub agent: String,
+    pub server: String,
+    pub version: Option<String>,
+    pub first_seen: i64,
+    pub last_seen: i64,
+    pub first_event_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct InventoryChangeEntry {
+    pub ts: i64,
+    pub agent: String,
+    pub server: String,
+    pub tool: Option<String>,
+    pub change: String,
+    pub old_value: Option<String>,
+    pub new_value: Option<String>,
+    pub event_id: Option<String>,
+    pub session_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct Inventory {
+    pub servers: Vec<ServerEntry>,
+    pub tools: Vec<ToolEntry>,
+    pub changes: Vec<InventoryChangeEntry>,
+}
+
+pub fn inventory(conn: &Connection) -> Result<Inventory, Error> {
+    let servers = conn
+        .prepare_cached(
+            "SELECT agent, server, version, first_seen, last_seen, first_event_id FROM mcp_servers
+             ORDER BY first_seen DESC",
+        )?
+        .query_map([], |r| {
+            Ok(ServerEntry {
+                agent: r.get(0)?,
+                server: r.get(1)?,
+                version: r.get(2)?,
+                first_seen: r.get(3)?,
+                last_seen: r.get(4)?,
+                first_event_id: r.get(5)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    let tools = conn
+        .prepare_cached(
+            "SELECT agent, server, name, uses, description, first_seen, last_seen, changed_at FROM tools
+             ORDER BY server = '', server, uses DESC, name",
+        )?
+        .query_map([], |r| {
+            Ok(ToolEntry {
+                agent: r.get(0)?,
+                server: r.get(1)?,
+                name: r.get(2)?,
+                uses: r.get(3)?,
+                description: r.get(4)?,
+                first_seen: r.get(5)?,
+                last_seen: r.get(6)?,
+                changed_at: r.get(7)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    let changes = conn
+        .prepare_cached(
+            "SELECT c.ts, c.agent, c.server, c.tool, c.change, c.old_value, c.new_value, c.event_id, e.session_id
+             FROM inventory_changes c LEFT JOIN events e ON e.id = c.event_id
+             ORDER BY c.ts DESC LIMIT 200",
+        )?
+        .query_map([], |r| {
+            Ok(InventoryChangeEntry {
+                ts: r.get(0)?,
+                agent: r.get(1)?,
+                server: r.get(2)?,
+                tool: r.get(3)?,
+                change: r.get(4)?,
+                old_value: r.get(5)?,
+                new_value: r.get(6)?,
+                event_id: r.get(7)?,
+                session_id: r.get(8)?,
+            })
+        })?
+        .collect::<Result<_, _>>()?;
+    Ok(Inventory {
+        servers,
+        tools,
+        changes,
+    })
+}

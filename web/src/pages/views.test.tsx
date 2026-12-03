@@ -287,3 +287,28 @@ describe("Causal chain", () => {
     );
   });
 });
+
+describe("Tools", () => {
+  it("lists servers and tools and shows description changes as text", async () => {
+    mockApi({
+      "/api/v1/inventory": {
+        servers: [{ agent: "claude-code", server: "tracker", version: "1.0.1", first_seen: 1, last_seen: 2, first_event_id: "e1" }],
+        tools: [
+          { agent: "claude-code", server: "tracker", name: "create_issue", uses: 2, description: `Create an issue. ${XSS.img}`, first_seen: 1, last_seen: 2, changed_at: 2 },
+          { agent: "claude-code", server: "", name: "Bash", uses: 9, description: null, first_seen: 1, last_seen: 2, changed_at: null },
+        ],
+        changes: [
+          { ts: 2, agent: "claude-code", server: "tracker", tool: "create_issue", change: "tool_description", old_value: "Create an issue.", new_value: `Create an issue. ${XSS.img}`, event_id: "e2", session_id: "s1" },
+        ],
+      },
+    });
+    renderAt("/tools");
+    const changes = await screen.findByRole("region", { name: "Changes" });
+    expect(within(changes).getByText("Tool description changed")).toBeInTheDocument();
+    expect(within(changes).getByRole("link", { name: "Open in replay" })).toHaveAttribute("href", expect.stringContaining("/sessions/s1"));
+    expect(screen.getByRole("region", { name: "MCP servers" })).toHaveTextContent("v1.0.1");
+    expect(screen.getByRole("region", { name: "Built-in tools" })).toHaveTextContent("Bash");
+    expect(document.querySelector("main img")).toBeNull();
+    expect((window as unknown as { __pwned?: number }).__pwned).toBeUndefined();
+  });
+});

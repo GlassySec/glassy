@@ -268,6 +268,7 @@ pub fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observatio
         events,
         usage: None,
         blobs,
+        tools: Vec::new(),
     })
 }
 

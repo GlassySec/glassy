@@ -18,6 +18,7 @@ import { SessionPage } from "@/pages/SessionPage";
 import { SessionsPage } from "@/pages/SessionsPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { ChainPage } from "@/pages/ChainPage";
+import { ToolsPage } from "@/pages/ToolsPage";
 
 function Routes() {
   const path = usePathname();
@@ -27,6 +28,7 @@ function Routes() {
   if (path === "/search") return <SearchPage />;
   if (path === "/risks") return <RisksPage />;
   if (path === "/files") return <FilesPage />;
+  if (path === "/tools") return <ToolsPage />;
   const ch = matchPath("/chain/:id", path);
   if (ch?.id) return <ChainPage key={ch.id} id={ch.id} />;
   const s = matchPath("/sessions/:id", path);
@@ -46,6 +48,7 @@ const NAV = [
   { to: "/search", label: "Search", match: (p: string) => p === "/search" },
   { to: "/risks", label: "Risks", match: (p: string) => p === "/risks" },
   { to: "/files", label: "Files", match: (p: string) => p === "/files" },
+  { to: "/tools", label: "Tools", match: (p: string) => p === "/tools" },
 ];
 
 function LiveIndicator({ state }: { state: LiveState }) {

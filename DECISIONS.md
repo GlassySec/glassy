@@ -300,3 +300,12 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - **Overview:** a "Secrets sent out" tile and section.
     - **Demo:** reads `.env`, then calls an API with the key.
     - **Leak test:** previews, the search index, findings, sightings and API JSON never contain the value. The raw record blob keeps the transcript as before.
+
+## V1, milestone A7: MCP and tool inventory
+
+99. **Inventory from tool use plus source-reported metadata; changes become findings** (`docs/inventory.md`, migration 0009).
+    - **Tool use** comes from every stored call, backfilled from existing events by the migration.
+    - **Versions and descriptions** arrive as `Observation.tools` (`ToolInfo`) from sources that report them. Claude Code transcripts don't, so the OTLP receiver (A9) is the first such source.
+    - **Change detection:** a description change (on normalized text) or a version change is logged in `inventory_changes` with before and after (redacted, truncated) and attached to the reporting event.
+    - **Rules:** an `inventory_change` condition drives `supply-chain.tool-description-changed` (high) and `supply-chain.mcp-server-version-changed` (low). They re-tag from the stored changes, like secret flows. Findings reported for an earlier event re-evaluate that event.
+    - **UI:** a Tools page (`/tools`) with servers, tools and before/after changes, as text only.
