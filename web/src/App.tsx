@@ -16,11 +16,13 @@ import { RisksPage } from "@/pages/RisksPage";
 import { SearchPage } from "@/pages/SearchPage";
 import { SessionPage } from "@/pages/SessionPage";
 import { SessionsPage } from "@/pages/SessionsPage";
+import { OverviewPage } from "@/pages/OverviewPage";
 
 function Routes() {
   const path = usePathname();
   const focus = useSearchParams().get("event");
-  if (path === "/") return <SessionsPage />;
+  if (path === "/") return <OverviewPage />;
+  if (path === "/sessions") return <SessionsPage />;
   if (path === "/search") return <SearchPage />;
   if (path === "/risks") return <RisksPage />;
   if (path === "/files") return <FilesPage />;
@@ -29,14 +31,15 @@ function Routes() {
   return (
     <EmptyState title="Page not found">
       <Link to="/" className="text-primary underline">
-        Back to sessions
+        Back to the overview
       </Link>
     </EmptyState>
   );
 }
 
 const NAV = [
-  { to: "/", label: "Sessions", match: (p: string) => p === "/" || p.startsWith("/sessions/") },
+  { to: "/", label: "Overview", match: (p: string) => p === "/" },
+  { to: "/sessions", label: "Sessions", match: (p: string) => p === "/sessions" || p.startsWith("/sessions/") },
   { to: "/search", label: "Search", match: (p: string) => p === "/search" },
   { to: "/risks", label: "Risks", match: (p: string) => p === "/risks" },
   { to: "/files", label: "Files", match: (p: string) => p === "/files" },

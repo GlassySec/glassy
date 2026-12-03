@@ -158,7 +158,7 @@ describe("Command palette", () => {
       "/api/v1/sessions/b": session({ id: "b", title: "Refactor parser" }),
       "/api/v1/sessions": { sessions: [session({ id: "b", title: "Refactor parser" })] },
     });
-    renderAt("/");
+    renderAt("/sessions");
     await screen.findByRole("list", { name: "Sessions" });
     await userEvent.keyboard("{Control>}k{/Control}");
     const dialog = screen.getByRole("dialog", { name: "Command palette" });
@@ -203,7 +203,7 @@ describe("Deep links and live updates", () => {
     }
     vi.stubGlobal("EventSource", FakeEventSource);
     const fetchMock = mockApi({ "/api/v1/sessions": { sessions: [session()] } });
-    renderAt("/");
+    renderAt("/sessions");
     await screen.findByRole("list", { name: "Sessions" });
     const before = fetchMock.mock.calls.length;
     act(() => FakeEventSource.last?.emit("ready"));

@@ -543,3 +543,161 @@ pub fn change_token(conn: &Connection) -> Result<String, Error> {
         |r| r.get(0),
     )?)
 }
+
+// ---- Security overview (V1 A3) ---------------------------------------------
+
+/// Something seen for the first time (a network domain or an MCP server).
+#[derive(Debug, Clone, Serialize)]
+pub struct FirstSeen {
+    pub kind: String,
+    pub value: String,
+    pub first_seen: i64,
+    pub event_id: Option<String>,
+    pub session_id: Option<String>,
+    pub session_title: Option<String>,
+}
+
+/// Cheap ledger statistics (no hashing; `glassbox verify` does that).
+#[derive(Debug, Clone, Serialize)]
+pub struct LedgerStats {
+    pub records: i64,
+    pub checkpoints: i64,
+    pub last_checkpoint_at: Option<i64>,
+    /// Records after the last checkpoint (not yet covered by a signature).
+    pub uncovered: i64,
+}
+
+/// Findings of one kind for the overview: how many, and the latest few.
+#[derive(Debug, Clone, Serialize)]
+pub struct FindingGroup {
+    pub count: i64,
+    pub sessions: i64,
+    pub latest: Vec<RiskItem>,
+}
+
+/// The security overview: what was risky, exposed or new since `since`.
+#[derive(Debug, Clone, Serialize)]
+pub struct Overview {
+    pub since: i64,
+    pub sessions: i64,
+    pub sessions_with_findings: i64,
+    pub events: i64,
+    /// Findings per severity (`{"critical": 2, …}`).
+    pub by_severity: Value,
+    /// High and critical findings.
+    pub risky: FindingGroup,
+    /// Secret reads (`secret-read.*`) and, later, secret exposures.
+    pub secrets: FindingGroup,
+    /// Prompt-injection findings (`injection.*`, heuristic).
+    pub injection: FindingGroup,
+    pub new_domains: Vec<FirstSeen>,
+    pub new_mcp_servers: Vec<FirstSeen>,
+    pub ledger: LedgerStats,
+}
+
+const LATEST: i64 = 6;
+
+fn finding_group(
+    conn: &Connection,
+    since: i64,
+    rule_prefix: Option<&str>,
+    min: Severity,
+) -> Result<FindingGroup, Error> {
+    let (count, sessions): (i64, i64) = conn
+        .prepare_cached(
+            "SELECT count(*), count(DISTINCT e.session_id)
+             FROM risk_tags t JOIN events e ON e.id = t.event_id
+             WHERE e.ts >= ?1 AND t.severity >= ?2 AND (?3 IS NULL OR t.rule_id LIKE ?3 || '%')",
+        )?
+        .query_row(params![since, min.rank(), rule_prefix], |r| {
+            Ok((r.get(0)?, r.get(1)?))
+        })?;
+    let latest: Vec<RiskItem> = risk_feed(conn, rule_prefix, Some(min), None, LATEST * 4, 0)?
+        .into_iter()
+        .filter(|i| i.ts >= since)
+        .take(usize::try_from(LATEST).unwrap_or(6))
+        .collect();
+    Ok(FindingGroup {
+        count,
+        sessions,
+        latest,
+    })
+}
+
+fn first_seen(conn: &Connection, kind: &str, since: i64) -> Result<Vec<FirstSeen>, Error> {
+    let mut stmt = conn.prepare_cached(
+        "SELECT x.kind, x.value, x.first_seen, x.first_event_id, e.session_id, s.title
+         FROM seen_entities x
+         LEFT JOIN events e ON e.id = x.first_event_id
+         LEFT JOIN sessions s ON s.id = e.session_id
+         WHERE x.kind = ?1 AND x.first_seen >= ?2
+         ORDER BY x.first_seen DESC
+         LIMIT 20",
+    )?;
+    let rows = stmt.query_map(params![kind, since], |r| {
+        Ok(FirstSeen {
+            kind: r.get(0)?,
+            value: r.get(1)?,
+            first_seen: r.get(2)?,
+            event_id: r.get(3)?,
+            session_id: r.get(4)?,
+            session_title: r.get(5)?,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
+pub fn ledger_stats(conn: &Connection) -> Result<LedgerStats, Error> {
+    let (records, head): (i64, i64) = conn.query_row(
+        "SELECT count(*), COALESCE(MAX(seq), 0) FROM ledger",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let (checkpoints, last_seq, last_at): (i64, i64, Option<i64>) = conn.query_row(
+        "SELECT count(*), COALESCE(MAX(seq), 0), MAX(created_at) FROM checkpoints",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+    )?;
+    Ok(LedgerStats {
+        records,
+        checkpoints,
+        last_checkpoint_at: last_at,
+        uncovered: (head - last_seq).max(0),
+    })
+}
+
+/// Everything the security overview shows, since `since` (Unix ms).
+pub fn overview(conn: &Connection, since: i64) -> Result<Overview, Error> {
+    let (sessions, events): (i64, i64) = conn.query_row(
+        "SELECT (SELECT count(*) FROM sessions), (SELECT count(*) FROM events)",
+        [],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )?;
+    let sessions_with_findings: i64 = conn.query_row(
+        "SELECT count(DISTINCT e.session_id) FROM risk_tags t JOIN events e ON e.id = t.event_id WHERE e.ts >= ?1",
+        [since],
+        |r| r.get(0),
+    )?;
+    let mut by_severity = serde_json::Map::new();
+    let mut stmt = conn.prepare_cached(
+        "SELECT t.severity, count(*) FROM risk_tags t JOIN events e ON e.id = t.event_id
+         WHERE e.ts >= ?1 GROUP BY t.severity",
+    )?;
+    for row in stmt.query_map([since], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?)))? {
+        let (sev, n) = row?;
+        by_severity.insert(Severity::from_rank(sev).as_str().to_owned(), n.into());
+    }
+    Ok(Overview {
+        since,
+        sessions,
+        sessions_with_findings,
+        events,
+        by_severity: Value::Object(by_severity),
+        risky: finding_group(conn, since, None, Severity::High)?,
+        secrets: finding_group(conn, since, Some("secret-"), Severity::Info)?,
+        injection: finding_group(conn, since, Some("injection."), Severity::Info)?,
+        new_domains: first_seen(conn, "domain", since)?,
+        new_mcp_servers: first_seen(conn, "mcp_server", since)?,
+        ledger: ledger_stats(conn)?,
+    })
+}

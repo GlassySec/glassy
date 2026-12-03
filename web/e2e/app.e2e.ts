@@ -19,6 +19,12 @@ function watchForProblems(page: Page): string[] {
 test.beforeEach(async ({ page }) => {
   await page.goto(login());
   await expect(page).toHaveURL(`${base()}/`);
+  // The home screen is the security overview; the tests below start from
+  // the sessions list, one click away.
+  await expect(page.getByRole("heading", { name: "Security overview" })).toBeVisible();
+  await expect(page.getByLabel(/^Log integrity: (Intact|…)$/)).toBeVisible();
+  await page.getByRole("link", { name: "Sessions", exact: true }).click();
+  await expect(page).toHaveURL(`${base()}/sessions`);
 });
 
 test("sign-in, sessions list and replay", async ({ page }) => {

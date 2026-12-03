@@ -22,13 +22,14 @@ export function RisksPage() {
   const params = useSearchParams();
   const rule = params.get("rule");
   const control = params.get("control");
+  const min = params.get("min");
   const view: View = params.get("by") === "controls" || control ? "controls" : "rules";
   const pathname = usePathname();
   const summary = useQuery({ queryKey: ["risk-summary"], queryFn: fetchRiskSummary });
   const controls = useQuery({ queryKey: ["controls"], queryFn: fetchControls, enabled: view === "controls" });
   const feed = useQuery({
-    queryKey: ["risk-feed", rule, control],
-    queryFn: () => fetchRiskFeed(rule, control),
+    queryKey: ["risk-feed", rule, control, min],
+    queryFn: () => fetchRiskFeed(rule, control, min),
   });
 
   const go = (q: Record<string, string | null>) => {

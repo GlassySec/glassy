@@ -1,27 +1,36 @@
 # glassbox
 
-**A local-first flight recorder and session replay for AI coding agents.**
+**Security and audit for AI coding agents: prove what they did, flag what matters, explain why it happened.**
 
-glassbox imports everything your coding agent did (prompts, replies, tool calls, shell commands, file edits, subagents) into a local database, and lets you replay, search and verify it in a web UI on your own machine. Nothing leaves your computer.
+glassbox records everything your coding agents do (prompts, tool calls, shell commands, file edits, web fetches, MCP calls, subagents) in a tamper-evident local log. Its home screen is a security overview: risky actions, secrets the agents read, outside content that tried to steer them, new hosts and tools, and whether the log itself is intact. Every finding links to the exact moment in a replay. Nothing leaves your computer.
 
-> **Status: v0.1 is feature-complete but not published yet.** Everything below works from source. Once released, install with `npx glassbox-agent`, `brew install momo774/tap/glassbox`, or the shell/PowerShell installers on the GitHub release; the command is `glassbox`.
+> **Status: v0.1 is feature-complete but not published yet; V1 is in progress** ([docs/plan-v1.md](docs/plan-v1.md)). Everything below works from source. Once released, install with `npx glassbox-agent`, `brew install momo774/tap/glassbox`, or the shell/PowerShell installers on the GitHub release; the command is `glassbox`.
 
-<!-- GIF placeholder: a replay of a risky session from `glassbox demo` -->
+<!-- GIF placeholder: the security overview, then a replay of a risky session from `glassbox demo` -->
 
 ## What it does
 
-- **Imports Claude Code sessions** from `~/.claude/projects` (macOS, Linux, Windows), past and live. It keeps history even after Claude Code deletes old transcripts.
-- **Replays sessions:** tool calls with their results, shell output and exit codes, inline diffs, and nested subagents. Keyboard: `j`/`k`, `g`/`G`, `n`/`N`, Ctrl/Cmd+K.
-- **Highlights risky actions** (never blocks them): secret reads, `rm -rf` outside the project, `curl | sh`, force pushes, package installs and publishes, CI and shell-startup edits, and prompt injection in tool output.
-- **Search, risk feed, files view, live updates.**
+- **Security overview** (the home screen): risky actions, secret reads, possible prompt injection, first contact with new domains and MCP servers, and a live check of the log's integrity. One click to the session and the moment.
+- **Highlights risky actions** (never blocks them): secret reads, `rm -rf` outside the project, `curl | sh`, force pushes, package installs and publishes, CI and shell-startup edits, large database reads, and prompt injection in tool output. Each finding says what matched and which **SOC 2 and OWASP Agentic Top 10 controls** it is evidence for ([docs/controls.md](docs/controls.md)).
+- **Makes tampering evident:** a hash chain with signed checkpoints, checked by `glassbox verify` and on the overview.
+- **Replays sessions:** tool calls with their results, shell output and exit codes, inline diffs, nested subagents, and a filter for actions, reasoning and inputs. Keyboard: `j`/`k`, `g`/`G`, `n`/`N`, Ctrl/Cmd+K.
+- **Imports Claude Code sessions** from `~/.claude/projects` (macOS, Linux, Windows), past and live, and keeps history after Claude Code deletes old transcripts.
+- **Search, risk feed by rule or control, files view, live updates.** Events carry OpenTelemetry-compatible trace and span ids.
 - **Export:** a self-contained offline HTML file, Markdown or JSON, all redacted.
 - **Redacts secrets** in everything it shows.
-- **Makes tampering evident:** a hash chain with signed checkpoints, checked by `glassbox verify`.
+
+## How is this different?
+
+| If you want… | Use… | glassbox instead… |
+|---|---|---|
+| To browse sessions, usage and cost | Local session viewers (claude-view, Agentlytics, AgentsView, ccsight, …) | Leads with security: findings, secrets, injection, new tools, and a log you can verify. Usage numbers are a side note. |
+| To improve agents: traces, evals, prompt iteration | Observability and eval platforms (Phoenix, Langfuse, LangSmith, …) | Doesn't evaluate quality. It proves what an agent *did* on your machine, flags what matters for security, and explains why, with evidence mapped to SOC 2 and OWASP controls. |
 
 ## What it is and isn't
 
 - **It is** a security and audit record of what your coding agents did: what ran, what was read and changed, what looks risky and why, kept locally and verifiable.
 - **It isn't** a usage or cost dashboard, an observability or eval tool for improving agents, or a firewall: it records and flags, it never blocks the agent.
+- **It isn't** a compliance verdict: findings are evidence that may be relevant to SOC 2 or OWASP controls; an auditor decides compliance.
 - **It isn't** a cloud service: there is no account, no telemetry, and nothing leaves your machine.
 
 ## Supported agents

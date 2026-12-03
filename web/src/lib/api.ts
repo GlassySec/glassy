@@ -227,9 +227,15 @@ export async function fetchRiskSummary(): Promise<RuleSummary[]> {
   return (await getJson<{ rules: RuleSummary[] }>("/api/v1/risks/summary")).rules;
 }
 
-export async function fetchRiskFeed(rule: string | null, control: string | null = null): Promise<RiskItem[]> {
+export async function fetchRiskFeed(
+  rule: string | null,
+  control: string | null = null,
+  min: string | null = null,
+): Promise<RiskItem[]> {
   const q =
-    (rule ? `&rule=${encodeURIComponent(rule)}` : "") + (control ? `&control=${encodeURIComponent(control)}` : "");
+    (rule ? `&rule=${encodeURIComponent(rule)}` : "") +
+    (control ? `&control=${encodeURIComponent(control)}` : "") +
+    (min ? `&min=${encodeURIComponent(min)}` : "");
   return (await getJson<{ items: RiskItem[] }>(`/api/v1/risks?limit=1000${q}`)).items;
 }
 
@@ -295,4 +301,51 @@ export interface ControlCatalog {
 
 export function fetchControls(): Promise<ControlCatalog> {
   return getJson<ControlCatalog>("/api/v1/controls");
+}
+
+export interface FirstSeen {
+  kind: string;
+  value: string;
+  first_seen: number;
+  event_id: string | null;
+  session_id: string | null;
+  session_title: string | null;
+}
+
+export interface FindingGroup {
+  count: number;
+  sessions: number;
+  latest: RiskItem[];
+}
+
+export interface Overview {
+  since: number;
+  sessions: number;
+  sessions_with_findings: number;
+  events: number;
+  by_severity: Partial<Record<Severity, number>>;
+  risky: FindingGroup;
+  secrets: FindingGroup;
+  injection: FindingGroup;
+  new_domains: FirstSeen[];
+  new_mcp_servers: FirstSeen[];
+  ledger: { records: number; checkpoints: number; last_checkpoint_at: number | null; uncovered: number };
+}
+
+export interface VerifyResult {
+  ok: boolean;
+  records: number;
+  blobs_checked: number;
+  checkpoints: number;
+  uncovered: number;
+  last_checkpoint_at: number | null;
+  problem: string | null;
+}
+
+export function fetchOverview(days: number): Promise<Overview> {
+  return getJson<Overview>(`/api/v1/overview?days=${days}`);
+}
+
+export function fetchVerify(): Promise<VerifyResult> {
+  return getJson<VerifyResult>("/api/v1/verify");
 }

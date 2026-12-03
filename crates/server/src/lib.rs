@@ -96,6 +96,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/risks", get(risks))
         .route("/api/v1/risks/summary", get(risk_summary))
         .route("/api/v1/controls", get(controls))
+        .route("/api/v1/overview", get(overview))
+        .route("/api/v1/verify", get(verify))
         .route("/api/v1/files", get(files))
         .route("/api/v1/files/touches", get(file_touches))
         .route("/api/v1/stream", get(stream))
@@ -474,6 +476,45 @@ async fn risks(State(state): State<AppState>, Query(p): Query<RiskParams>) -> Re
                 limit,
                 offset,
             )?
+        })))
+    })
+    .await
+}
+
+#[derive(Deserialize)]
+struct OverviewParams {
+    /// Window in days (default 30; 0 = everything).
+    days: Option<i64>,
+}
+
+/// The security overview (home screen).
+async fn overview(State(state): State<AppState>, Query(p): Query<OverviewParams>) -> Response {
+    let days = p.days.unwrap_or(30).clamp(0, 3650);
+    let since = if days == 0 {
+        0
+    } else {
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+            .unwrap_or(0);
+        now - days * 86_400_000
+    };
+    with_db(&state, move |s| Ok(Some(read::overview(s.conn(), since)?))).await
+}
+
+/// Verify the tamper-evident ledger now (read-only; may take a while on
+/// large histories). Same checks as `glassbox verify`.
+async fn verify(State(state): State<AppState>) -> Response {
+    with_db(&state, |s| {
+        let r = s.verify()?;
+        Ok(Some(json!({
+            "ok": r.problem.is_none(),
+            "records": r.records,
+            "blobs_checked": r.blobs_checked,
+            "checkpoints": r.checkpoints,
+            "uncovered": r.uncovered,
+            "last_checkpoint_at": r.last_checkpoint.as_ref().map(|c| c.time),
+            "problem": r.problem.as_ref().map(|p| p.to_string()),
         })))
     })
     .await

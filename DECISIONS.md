@@ -258,3 +258,13 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - **Storage:** a `controls` JSON column on `risk_tags` (migration 0006). The built-in rules changed, so every event is re-tagged on first open.
     - **Compatibility:** `owasp = "ASIxx"` in user rules still works and becomes `OWASP-ASI:ASIxx`. `owasp_id` stays in the API for compatibility.
     - **Wording:** "evidence relevant to", never "compliant" or "violation". A test scans the catalog and disclaimer for banned words, and the UI shows the disclaimer in the By-control view.
+
+## V1, milestone A3: security overview home screen
+
+95. **The home screen (`/`) is the security overview; the sessions list moved to `/sessions`.**
+    - **Six tiles:** risky actions (high and critical), secret reads, prompt injection (labeled heuristic), new domains, new MCP servers, and log integrity. Each tile and finding links to the risk feed or the exact replay moment.
+    - **Time window:** 7 days, 30 days (default) or all time.
+    - **Data:** `GET /api/v1/overview` makes one read-only query set. New domains and MCP servers come from the existing first-seen table.
+    - **Log integrity** is verified on demand by `GET /api/v1/verify` (the same checks as `glassbox verify`, read-only, so GET is fine under the existing GET-only guard), cached for 5 minutes in the UI. It isn't precomputed: the local server opens the database read-only.
+    - **"Secret exposures"** (seen → sent) arrive with A6; until then the secrets tile counts secret reads.
+    - **README** leads with security: a new opening, and a "How is this different?" section comparing session viewers and observability/eval tools.

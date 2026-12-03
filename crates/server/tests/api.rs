@@ -555,6 +555,31 @@ fn search_risks_and_files_endpoints() -> R {
             "fixtures have nothing critical"
         );
 
+        // Security overview (everything, since fixtures are old) and verify.
+        let (st, v) = get_json("/api/v1/overview?days=0".into()).await?;
+        assert_eq!(st, StatusCode::OK);
+        assert!(v["sessions"].as_i64().is_some_and(|n| n > 0), "{v}");
+        assert!(
+            v["ledger"]["records"].as_i64().is_some_and(|n| n > 0),
+            "{v}"
+        );
+        assert!(
+            v["new_mcp_servers"]
+                .as_array()
+                .is_some_and(|a| !a.is_empty()),
+            "{v}"
+        );
+        assert!(v["new_domains"].as_array().is_some(), "{v}");
+        assert!(v["injection"]["count"].as_i64().is_some(), "{v}");
+        let (_, v) = get_json("/api/v1/overview?days=1".into()).await?;
+        assert_eq!(
+            v["risky"]["count"], 0,
+            "old fixtures are outside the window: {v}"
+        );
+        let (st, v) = get_json("/api/v1/verify".into()).await?;
+        assert_eq!(st, StatusCode::OK);
+        assert_eq!(v["ok"], true, "{v}");
+
         // Control tags: catalog with counts, the disclaimer, and filtering.
         let (st, v) = get_json("/api/v1/controls".into()).await?;
         assert_eq!(st, StatusCode::OK);

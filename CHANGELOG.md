@@ -25,6 +25,7 @@ The first release (0.1.0) is in preparation; nothing has been published yet.
 ### Added (V1, in progress)
 - Event model v2: OpenTelemetry-compatible trace and span ids, AgentTrace surfaces (operational, cognitive, contextual) and derived context (domains, SQL) on every event; a published JSON Schema, with invalid events quarantined. A surface filter in the replay and `surface:` in search. Rule `data.large-sql-read`.
 - Verified SOC 2 and OWASP Agentic Top 10 control tags on every risk rule; filter findings by control (Risks page, API, `control:` search); `docs/controls.md`.
+- The home screen is now a security overview (risky actions, secret reads, prompt injection, new domains and MCP servers, log integrity); sessions moved to `/sessions`.
 - First imports are about 18x faster.
 
 ### Changed

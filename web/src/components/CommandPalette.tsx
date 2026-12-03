@@ -28,7 +28,8 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
     };
     const t = text.trim().toLowerCase();
     const base: Action[] = [
-      { id: "nav:sessions", label: "Go to sessions", icon: <ListVideo />, run: go("/") },
+      { id: "nav:overview", label: "Go to the security overview", icon: <ListVideo />, run: go("/") },
+      { id: "nav:sessions", label: "Go to sessions", icon: <ListVideo />, run: go("/sessions") },
       { id: "nav:search", label: "Go to search", icon: <Search />, run: go("/search") },
       { id: "nav:risks", label: "Go to risk feed", icon: <ShieldExclamationPoint />, run: go("/risks") },
       { id: "nav:files", label: "Go to files", icon: <FileText />, run: go("/files") },

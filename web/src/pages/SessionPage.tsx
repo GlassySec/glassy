@@ -37,7 +37,7 @@ function SessionHeader({ s }: { s: Session }) {
     <div className="border-b px-4 py-3">
       <div className="flex items-center gap-3">
         <Link
-          to="/"
+          to="/sessions"
           aria-label="Back to sessions"
           className="rounded-md p-1 text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50"
         >
