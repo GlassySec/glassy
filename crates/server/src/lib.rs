@@ -14,6 +14,7 @@
 
 mod assets;
 pub mod export;
+pub mod otlp;
 
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};

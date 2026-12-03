@@ -41,6 +41,12 @@ enum Command {
         /// Don't open a browser.
         #[arg(long)]
         no_open: bool,
+        /// Port for the local OpenTelemetry (OTLP/HTTP) receiver, 127.0.0.1 only.
+        #[arg(long, default_value_t = 4318)]
+        otlp_port: u16,
+        /// Don't start the OTLP receiver.
+        #[arg(long)]
+        no_otlp: bool,
     },
     /// Import transcripts without starting the server.
     Import {
@@ -89,6 +95,13 @@ enum Command {
         /// Settings file to edit (default: $CLAUDE_CONFIG_DIR/settings.json or ~/.claude/settings.json).
         #[arg(long)]
         settings: Option<PathBuf>,
+        /// Instead of the hook: send Claude Code's OpenTelemetry events to
+        /// glassbox's local receiver. Refuses if OpenTelemetry is already configured.
+        #[arg(long)]
+        otel: bool,
+        /// Receiver port for --otel (as `glassbox up --otlp-port`).
+        #[arg(long, default_value_t = 4318)]
+        otlp_port: u16,
     },
     /// Diagnose the hook config, data directory permissions and ingest health.
     Doctor {
@@ -128,6 +141,8 @@ fn main() -> ExitCode {
     let command = cli.command.unwrap_or(Command::Up {
         port: 0,
         no_open: false,
+        otlp_port: 4318,
+        no_otlp: false,
     });
 
     // The hook must never fail or slow the agent, so it bypasses everything
@@ -156,7 +171,12 @@ fn main() -> ExitCode {
 
 fn run(command: Command) -> anyhow::Result<ExitCode> {
     match command {
-        Command::Up { port, no_open } => up(port, no_open),
+        Command::Up {
+            port,
+            no_open,
+            otlp_port,
+            no_otlp,
+        } => up(port, no_open, (!no_otlp).then_some(otlp_port)),
         Command::Import { path } => import_cmd(path),
         Command::Verify => verify_cmd(),
         Command::Search { query, limit } => search_cmd(&query, limit),
@@ -171,7 +191,15 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             dry_run,
             remove,
             settings,
-        } => setup_cmd(dry_run, remove, settings),
+            otel,
+            otlp_port,
+        } => {
+            if otel {
+                setup_otel_cmd(dry_run, remove, settings, otlp_port)
+            } else {
+                setup_cmd(dry_run, remove, settings)
+            }
+        }
         Command::Doctor { settings } => doctor_cmd(settings),
         Command::Purge { yes } => purge_cmd(yes),
         Command::Demo { port, no_open } => demo_cmd(port, no_open),
@@ -212,13 +240,14 @@ fn legacy_data_hint(dir: &DataDir) {
 }
 
 fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
+    let spool_dir = DataDir::resolve()?.spool_dir();
     let mut others = if path.is_some() {
         agents::OtherAgents::none()
     } else {
         agents::OtherAgents::detect()
-    };
+    }
+    .with_otlp(&spool_dir);
     let mut adapter = adapter_for(path)?;
-    let spool_dir = DataDir::resolve()?.spool_dir();
     let has_spool = !HookSpoolAdapter::new(&spool_dir).spool_files().is_empty();
     if !adapter.root().exists() {
         println!(
@@ -652,6 +681,78 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
     Ok(ExitCode::SUCCESS)
 }
 
+fn setup_otel_cmd(
+    dry_run: bool,
+    remove: bool,
+    settings: Option<PathBuf>,
+    port: u16,
+) -> anyhow::Result<ExitCode> {
+    let path = settings
+        .or_else(setup::default_settings_path)
+        .context("can't find Claude Code's settings; pass --settings PATH")?;
+    let mut value = match setup::read_settings(&path) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("{}: {e}", product::NAME);
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+    let env_var = |k: &str| std::env::var(k).ok().filter(|v| !v.is_empty());
+    let plan = match setup::apply_otel(&mut value, !remove, port, &env_var) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("{}: {e}. Nothing was changed.", product::NAME);
+            return Ok(ExitCode::FAILURE);
+        }
+    };
+    if plan.added.is_empty() && plan.removed.is_empty() {
+        println!(
+            "{}: nothing to do. {}",
+            path.display(),
+            if remove {
+                "glassbox's OpenTelemetry settings aren't there."
+            } else {
+                "Claude Code already reports to glassbox's receiver."
+            }
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    if !plan.added.is_empty() {
+        println!("Set in \"env\": {}", plan.added.join(", "));
+    }
+    if !plan.removed.is_empty() {
+        println!("Remove from \"env\": {}", plan.removed.join(", "));
+    }
+    if dry_run {
+        println!(
+            "\nDry run: {} was not changed. The resulting \"env\" section:\n{}",
+            path.display(),
+            serde_json::to_string_pretty(value.get("env").unwrap_or(&serde_json::Value::Null))?
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    let stamp = glassbox_core::time::format_rfc3339_utc(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+            .unwrap_or(0),
+    )
+    .replace(['-', ':'], "");
+    let backup = setup::write_settings(&path, &value, &stamp)
+        .with_context(|| format!("writing {}", path.display()))?;
+    match backup {
+        Some(b) => println!("Updated {} (backup: {}).", path.display(), b.display()),
+        None => println!("Created {}.", path.display()),
+    }
+    if !remove {
+        println!(
+            "New Claude Code sessions will send OpenTelemetry events to http://127.0.0.1:{port} while `{}` runs.",
+            product::NAME
+        );
+    }
+    Ok(ExitCode::SUCCESS)
+}
+
 fn doctor_cmd(settings: Option<PathBuf>) -> anyhow::Result<ExitCode> {
     let dir = DataDir::resolve()?;
     legacy_data_hint(&dir);
@@ -816,10 +917,10 @@ fn start_server(data: &DataDir, port: u16) -> anyhow::Result<glassbox_server::Ru
         .with_context(|| format!("starting the local server on 127.0.0.1:{port}"))
 }
 
-fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
+fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCode> {
     let mut adapter = adapter_for(None)?;
-    let mut others = agents::OtherAgents::detect();
     let dir = DataDir::resolve()?;
+    let mut others = agents::OtherAgents::detect().with_otlp(&dir.spool_dir());
     legacy_data_hint(&dir);
     let mut store = Store::open_data_dir(&dir)
         .with_context(|| format!("opening the database in {}", dir.root().display()))?;
@@ -838,7 +939,30 @@ fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
 
     let server = glassbox_server::start(&dir.db_path(), port)
         .with_context(|| format!("starting the local server on 127.0.0.1:{port}"))?;
+    // The OTLP receiver is optional: another collector may own the port.
+    let otlp_dir = glassbox_ingest::otlp::spool_dir(&dir.spool_dir());
+    let receiver = otlp_port.and_then(|p| {
+        if let Err(e) = std::fs::create_dir_all(&otlp_dir) {
+            eprintln!("Not receiving OpenTelemetry: can't create {}: {e}", otlp_dir.display());
+            return None;
+        }
+        match glassbox_server::otlp::start(otlp_dir.clone(), p) {
+            Ok(r) => Some(r),
+            Err(e) => {
+                eprintln!(
+                    "Not receiving OpenTelemetry: 127.0.0.1:{p} is unavailable ({e}). Use --otlp-port to pick another port."
+                );
+                None
+            }
+        }
+    });
     let url = server.login_url();
+    if let Some(r) = &receiver {
+        println!(
+            "Receiving OpenTelemetry (OTLP/HTTP, protobuf or JSON) at http://127.0.0.1:{}",
+            r.addr.port()
+        );
+    }
     println!(
         "\n{} is running at http://127.0.0.1:{}",
         product::NAME,
@@ -874,6 +998,9 @@ fn up(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
         }
         true
     });
+    if let Some(r) = receiver {
+        r.stop();
+    }
     server.stop();
     Ok(ExitCode::SUCCESS)
 }

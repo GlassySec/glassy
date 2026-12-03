@@ -322,3 +322,14 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **CLI:** `glassbox`/`import` read every agent found; `import --path` stays Claude Code only. CLI tests point every agent location at empty folders: a new test showed that, without that, `import` would read the machine's real Claude Code data. The data only went into a deleted temporary directory, never into the repository.
      - **Fuzz targets** for each parser, plus a local hostile-input test.
      - **Deferred:** `setup` for the Codex, Gemini CLI and Cursor hooks (transcripts already give full replay), and Codex token usage.
+
+## V1, milestone A9: OTLP receiver
+
+101. **A local OTLP/HTTP receiver with a hand-written protobuf decoder, writing to a spool** (`docs/otel.md`).
+     - **Receiver:** `glassbox up` listens on 127.0.0.1:4318 (`--otlp-port`, `--no-otlp`; a busy port is a warning, not an error) for traces and logs, as protobuf or JSON.
+     - **Protobuf:** decoded by about 300 lines covering only the OTLP trace and log messages, into the OTLP/JSON shape, so everything after decoding handles one format. That's instead of `prost` and `opentelemetry-proto`: no new dependencies or build-time code generation, and the decoder is depth-limited and fuzzed (`otlp_request`).
+     - **Spool:** the receiver only appends flattened records to `spool/otlp/`, and the normal import maps them to events. This reuses the durability, cursor and dedupe path, and keeps the HTTP handler trivial.
+     - **Mapping:** GenAI and OpenInference spans become calls, results, replies, agent runs and prompts, with real trace and span ids. Claude Code logs merge with transcripts through prompt and tool-use ids. Tool descriptions and MCP versions feed the inventory. A new agent, `otel-sdk`, covers everything that isn't recognized by `service.name`.
+     - **Browser protection:** requests with an `Origin` header are refused, as are non-OTLP content types, bodies over 8 MiB and compressed bodies.
+     - **`setup claude-code --otel`** adds five `env` entries and refuses if any OpenTelemetry setting exists with another value, in the file or the environment. Removal deletes only glassbox's exact values.
+     - **Deferred:** gRPC (port 4317) and gzip-compressed requests.

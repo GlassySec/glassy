@@ -3,6 +3,7 @@
 
 use std::path::PathBuf;
 
+use glassbox_ingest::otlp::OtlpSpoolAdapter;
 use glassbox_ingest::{
     CodexAdapter, CursorAdapter, GeminiAdapter, IngestError, ObservationSink, PollStats,
 };
@@ -11,6 +12,8 @@ pub struct OtherAgents {
     codex: Option<CodexAdapter>,
     gemini: Option<GeminiAdapter>,
     cursor: Option<CursorAdapter>,
+    /// OpenTelemetry data received by `glassbox up`.
+    otlp: Option<OtlpSpoolAdapter>,
 }
 
 impl OtherAgents {
@@ -20,6 +23,7 @@ impl OtherAgents {
             codex: CodexAdapter::from_env().filter(|a| a.root().is_dir()),
             gemini: GeminiAdapter::from_env().filter(|a| a.root().is_dir()),
             cursor: CursorAdapter::from_env().filter(|a| a.roots().iter().any(|r| r.exists())),
+            otlp: None,
         }
     }
 
@@ -29,7 +33,16 @@ impl OtherAgents {
             codex: None,
             gemini: None,
             cursor: None,
+            otlp: None,
         }
+    }
+
+    /// Also read the OTLP spool under the data dir's `spool` directory.
+    pub fn with_otlp(mut self, spool: &std::path::Path) -> Self {
+        self.otlp = Some(OtlpSpoolAdapter::new(glassbox_ingest::otlp::spool_dir(
+            spool,
+        )));
+        self
     }
 
     /// Names of the agents found, for messages.
@@ -59,6 +72,9 @@ impl OtherAgents {
         if let Some(a) = &self.cursor {
             v.extend(a.roots().into_iter().filter(|r| r.exists()));
         }
+        if let Some(a) = &self.otlp {
+            v.push(a.dir().to_path_buf());
+        }
         v
     }
 
@@ -71,6 +87,9 @@ impl OtherAgents {
             stats.add(a.poll(sink)?);
         }
         if let Some(a) = &mut self.cursor {
+            stats.add(a.poll(sink)?);
+        }
+        if let Some(a) = &mut self.otlp {
             stats.add(a.poll(sink)?);
         }
         Ok(stats)

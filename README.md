@@ -42,6 +42,7 @@ glassbox records everything your coding agents do (prompts, tool calls, shell co
 |---|---|
 | Claude Code | Supported: transcripts, plus an optional hook for sub-second live updates |
 | OpenAI Codex CLI | Supported: rollout transcripts (`~/.codex/sessions`) |
+| Agents built with SDKs | Supported through OpenTelemetry (OTel GenAI and OpenInference spans) |
 | Gemini CLI | Supported: recorded chats (`~/.gemini/tmp/*/chats`), including the legacy JSON format |
 | Cursor | Supported: CLI agent transcripts and the IDE's chat history (read-only) |
 
@@ -88,12 +89,13 @@ If `glassbox` isn't found afterwards, open a new terminal (it's installed to `~/
 
 | Command | What it does |
 |---|---|
-| `glassbox` / `up [--port N] [--no-open]` | Import, serve the UI on 127.0.0.1, and keep recording. |
+| `glassbox` / `up [--port N] [--no-open] [--otlp-port N] [--no-otlp]` | Import every agent found, serve the UI on 127.0.0.1, keep recording, and receive OpenTelemetry on 127.0.0.1:4318 ([docs/otel.md](docs/otel.md)). |
 | `import [--path DIR]` | Import only. |
 | `search "<query>"` | Search from the terminal, e.g. `'.env risk:high'` ([syntax](docs/api.md)). |
 | `export <session> [--format html\|md\|json]` | Export a session (redacted). |
 | `verify` | Check the tamper-evident ledger. |
 | `setup claude-code [--remove]` | Optional hook for sub-second live updates. It only touches its own entries and keeps a backup. |
+| `setup claude-code --otel [--remove]` | Send Claude Code's OpenTelemetry events to glassbox's receiver. Refuses if OpenTelemetry is already configured. |
 | `doctor` | Diagnose setup problems. |
 | `demo` | Five synthetic sessions in a throwaway temp folder. Your data is never touched. |
 | `purge [--yes]` | Delete glassbox's own data after a typed confirmation. |

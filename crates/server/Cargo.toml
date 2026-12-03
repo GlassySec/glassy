@@ -12,6 +12,7 @@ build = "build.rs"
 [dependencies]
 glassbox-core.workspace = true
 glassbox-store.workspace = true
+glassbox-ingest.workspace = true
 axum.workspace = true
 tokio.workspace = true
 futures-util.workspace = true
@@ -24,7 +25,6 @@ thiserror.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-glassbox-ingest.workspace = true
 tempfile.workspace = true
 tower.workspace = true
 

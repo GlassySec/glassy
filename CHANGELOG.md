@@ -31,6 +31,7 @@ The first release (0.1.0) is in preparation; nothing has been published yet.
 - Secret exposure tracking: a secret the agent read and later sent over the network, to an MCP server or into a file is flagged (high/medium), tracked by keyed fingerprint only; the causal chain shows where it was first seen.
 - Tools page: MCP servers and tools the agents used, with changed tool descriptions (tool poisoning) and server versions flagged.
 - OpenAI Codex CLI, Gemini CLI and Cursor (CLI and IDE) sessions import and replay alongside Claude Code's (`docs/agents.md`).
+- OpenTelemetry input: `glassbox up` receives OTLP/HTTP (protobuf or JSON) on 127.0.0.1:4318, so SDK-based agents (OTel GenAI, OpenInference) show up in the same UI; `setup claude-code --otel` sends Claude Code's telemetry there without ever overwriting existing OTEL settings.
 - First imports are about 18x faster.
 
 ### Changed

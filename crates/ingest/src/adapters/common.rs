@@ -156,6 +156,22 @@ pub(crate) fn tool_kind(name: &str) -> EventKind {
     }
 }
 
+/// Unknown tools that take a command line are shells (SDK tools have
+/// arbitrary names like `run_command`).
+pub(crate) fn refine_kind(kind: EventKind, input: Option<&Value>) -> EventKind {
+    if kind == EventKind::ToolCall
+        && input.is_some_and(|i| {
+            i.get("command")
+                .is_some_and(|c| c.is_string() || c.is_array())
+                || i.get("cmd").is_some_and(Value::is_string)
+        })
+    {
+        EventKind::ShellCommand
+    } else {
+        kind
+    }
+}
+
 /// The file a tool input refers to, if any.
 pub(crate) fn input_path(input: &Value) -> Option<String> {
     [

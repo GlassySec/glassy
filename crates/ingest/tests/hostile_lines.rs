@@ -48,3 +48,20 @@ fn parsers_survive_hostile_and_truncated_lines() {
         }
     }
 }
+
+#[test]
+fn otlp_decoder_survives_hostile_input() {
+    use glassbox_ingest::otlp::{Signal, decode_protobuf, parse_line, spool_lines};
+    for line in lines() {
+        for cut in (0..=line.len()).step_by(line.len() / 8 + 1) {
+            for signal in [Signal::Traces, Signal::Logs] {
+                if let Some(req) = decode_protobuf(signal, &line[..cut]) {
+                    for l in spool_lines(signal, &req, 0) {
+                        let _ = parse_line("o", 1, &l);
+                    }
+                }
+            }
+            let _ = parse_line("o", 1, &line[..cut]);
+        }
+    }
+}

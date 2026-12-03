@@ -20,6 +20,8 @@ pub enum Agent {
     Codex,
     Cursor,
     GeminiCli,
+    /// An agent built with an SDK, recorded through OpenTelemetry.
+    OtelSdk,
 }
 
 impl Agent {
@@ -29,6 +31,7 @@ impl Agent {
             Agent::Codex => "codex",
             Agent::Cursor => "cursor",
             Agent::GeminiCli => "gemini-cli",
+            Agent::OtelSdk => "otel-sdk",
         }
     }
 }

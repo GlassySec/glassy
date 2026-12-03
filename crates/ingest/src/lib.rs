@@ -9,6 +9,7 @@
 pub mod adapters;
 pub mod hook;
 pub mod jsonl;
+pub mod otlp;
 pub mod watch;
 
 use std::path::PathBuf;

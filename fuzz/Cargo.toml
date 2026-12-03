@@ -14,6 +14,7 @@ libfuzzer-sys = "0.4"
 glassbox-core = { path = "../crates/core" }
 glassbox-ingest = { path = "../crates/ingest" }
 glassbox-store = { path = "../crates/store" }
+serde_json = "1"
 
 [[bin]]
 name = "transcript_line"
@@ -62,6 +63,13 @@ bench = false
 [[bin]]
 name = "cursor_line"
 path = "fuzz_targets/cursor_line.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "otlp_request"
+path = "fuzz_targets/otlp_request.rs"
 test = false
 doc = false
 bench = false

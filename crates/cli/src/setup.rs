@@ -210,6 +210,113 @@ pub fn write_settings(
     Ok(backup)
 }
 
+// ---- Claude Code OpenTelemetry → the local receiver (V1 A9) ---------------
+
+/// What `setup claude-code --otel` writes into settings.json `env`. Tool
+/// details (commands, MCP server names) go to the local receiver only;
+/// prompt text isn't requested (transcripts already have it).
+pub fn otel_env(port: u16) -> Vec<(&'static str, String)> {
+    vec![
+        ("CLAUDE_CODE_ENABLE_TELEMETRY", "1".into()),
+        ("OTEL_LOGS_EXPORTER", "otlp".into()),
+        ("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf".into()),
+        (
+            "OTEL_EXPORTER_OTLP_ENDPOINT",
+            format!("http://127.0.0.1:{port}"),
+        ),
+        ("OTEL_LOG_TOOL_DETAILS", "1".into()),
+    ]
+}
+
+fn is_otel_key(k: &str) -> bool {
+    k.starts_with("OTEL_") || k == "CLAUDE_CODE_ENABLE_TELEMETRY"
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct OtelPlan {
+    pub added: Vec<String>,
+    pub removed: Vec<String>,
+}
+
+/// Add (or remove) glassbox's OpenTelemetry settings. Refuses to install if
+/// any OpenTelemetry setting already exists with another value, in the
+/// settings file or in the environment (`env_var`): someone else's telemetry
+/// is never overwritten or redirected. Removal only deletes entries that
+/// still have glassbox's values.
+pub fn apply_otel(
+    settings: &mut Value,
+    install: bool,
+    port: u16,
+    env_var: &dyn Fn(&str) -> Option<String>,
+) -> Result<OtelPlan, String> {
+    let ours = otel_env(port);
+    let mut plan = OtelPlan::default();
+    let obj = settings
+        .as_object_mut()
+        .ok_or("the settings file isn't a JSON object")?;
+    let env = obj
+        .entry("env")
+        .or_insert_with(|| Value::Object(serde_json::Map::new()));
+    let env = env
+        .as_object_mut()
+        .ok_or("\"env\" in the settings file isn't an object")?;
+    if !install {
+        for (k, v) in &ours {
+            if env.get(*k).and_then(Value::as_str) == Some(v.as_str()) {
+                env.remove(*k);
+                plan.removed.push((*k).to_owned());
+            }
+        }
+        if env.is_empty() {
+            obj.remove("env");
+        }
+        return Ok(plan);
+    }
+    let foreign: Vec<String> = env
+        .iter()
+        .filter(|(k, _)| is_otel_key(k))
+        .filter(|(k, v)| {
+            ours.iter()
+                .find(|(o, _)| o == k)
+                .is_none_or(|(_, ov)| v.as_str() != Some(ov.as_str()))
+        })
+        .map(|(k, _)| format!("{k} in the settings file"))
+        .chain(
+            [
+                "OTEL_EXPORTER_OTLP_ENDPOINT",
+                "OTEL_EXPORTER_OTLP_LOGS_ENDPOINT",
+                "OTEL_LOGS_EXPORTER",
+                "OTEL_EXPORTER_OTLP_PROTOCOL",
+                "OTEL_METRICS_EXPORTER",
+                "CLAUDE_CODE_ENABLE_TELEMETRY",
+            ]
+            .iter()
+            .filter(|k| {
+                env_var(k).is_some_and(|v| {
+                    ours.iter()
+                        .find(|(o, _)| o == *k)
+                        .is_none_or(|(_, ov)| *ov != v)
+                })
+            })
+            .map(|k| format!("{k} in your environment")),
+        )
+        .collect();
+    if !foreign.is_empty() {
+        return Err(format!(
+            "OpenTelemetry is already configured ({}). glassbox never overwrites or redirects existing telemetry. \
+             To use glassbox's receiver, add a second exporter yourself or remove those settings first",
+            foreign.join(", ")
+        ));
+    }
+    for (k, v) in ours {
+        if env.get(k).and_then(Value::as_str) != Some(v.as_str()) {
+            env.insert(k.to_owned(), Value::String(v));
+            plan.added.push(k.to_owned());
+        }
+    }
+    Ok(plan)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -369,5 +476,59 @@ mod tests {
             "key order kept: {written}"
         );
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod otel_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn no_env(_: &str) -> Option<String> {
+        None
+    }
+
+    #[test]
+    fn installs_removes_and_never_overwrites() {
+        let mut s = json!({"model": "x", "env": {"FOO": "1"}});
+        let plan = apply_otel(&mut s, true, 4318, &no_env).expect("installs");
+        assert_eq!(plan.added.len(), 5);
+        assert_eq!(
+            s["env"]["OTEL_EXPORTER_OTLP_ENDPOINT"],
+            "http://127.0.0.1:4318"
+        );
+        assert_eq!(s["env"]["FOO"], "1");
+        // Idempotent.
+        assert_eq!(
+            apply_otel(&mut s, true, 4318, &no_env)
+                .expect("again")
+                .added
+                .len(),
+            0
+        );
+        // Removal deletes only ours.
+        let plan = apply_otel(&mut s, false, 4318, &no_env).expect("removes");
+        assert_eq!(plan.removed.len(), 5);
+        assert_eq!(s["env"], json!({"FOO": "1"}));
+
+        // Someone else's telemetry: refused, nothing changed.
+        let mut theirs =
+            json!({"env": {"OTEL_EXPORTER_OTLP_ENDPOINT": "https://collector.example.test"}});
+        let before = theirs.clone();
+        let err = apply_otel(&mut theirs, true, 4318, &no_env).expect_err("refused");
+        assert!(err.contains("OTEL_EXPORTER_OTLP_ENDPOINT"), "{err}");
+        assert_eq!(theirs, before);
+        let env = |k: &str| (k == "OTEL_LOGS_EXPORTER").then(|| "console".to_owned());
+        let err = apply_otel(&mut json!({}), true, 4318, &env).expect_err("env refused");
+        assert!(err.contains("your environment"), "{err}");
+        // Removal leaves values that aren't ours.
+        let mut changed = json!({"env": {"OTEL_LOGS_EXPORTER": "console"}});
+        assert!(
+            apply_otel(&mut changed, false, 4318, &no_env)
+                .expect("ok")
+                .removed
+                .is_empty()
+        );
+        assert_eq!(changed["env"]["OTEL_LOGS_EXPORTER"], "console");
     }
 }
