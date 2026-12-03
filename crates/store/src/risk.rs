@@ -232,6 +232,7 @@ fn retag_all(conn: &Connection, rules: &RuleSet) -> Result<u64, Error> {
             }
             None => input_preview,
         };
+        let flow = crate::secrets::flow(conn, &id)?;
         let input: Option<Value> =
             input_text.map(|t| serde_json::from_str(&t).unwrap_or(Value::String(t)));
         let ri = RiskInput {
@@ -241,6 +242,7 @@ fn retag_all(conn: &Connection, rules: &RuleSet) -> Result<u64, Error> {
             file_path: file_path.as_deref(),
             output: output.as_deref(),
             project_path: project.as_deref(),
+            secret_flow: flow.as_ref(),
         };
         if tag_event(conn, rules, &ri, &id, ts)? != Severity::None {
             tagged += 1;
@@ -295,6 +297,7 @@ pub(crate) fn tag_stored(
         }
         None => input_preview,
     };
+    let flow = crate::secrets::flow(conn, event_id)?;
     let input: Option<Value> =
         input_text.map(|t| serde_json::from_str(&t).unwrap_or(Value::String(t)));
     let ri = RiskInput {
@@ -304,6 +307,7 @@ pub(crate) fn tag_stored(
         file_path: file_path.as_deref(),
         output: output.as_deref(),
         project_path: project.as_deref(),
+        secret_flow: flow.as_ref(),
     };
     tag_event(conn, rules, &ri, event_id, ts)
 }

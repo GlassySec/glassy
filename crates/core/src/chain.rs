@@ -49,6 +49,8 @@ pub enum Relation {
     Reasoning,
     /// The call a result belongs to, or the subagent launch.
     Parent,
+    /// Where a secret this event sent was first seen.
+    SecretSource,
     /// The event the chain was built for.
     Target,
 }

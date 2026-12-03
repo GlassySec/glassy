@@ -289,3 +289,14 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
     - **Rules:** they gain `detector = "prompt_injection"`, and the built-in `injection.instructions-in-output` uses it. The finding's severity follows the confidence, capped by the rule's severity. Findings carry `confidence` (migration 0007).
     - **No new dependencies:** the base64 and hex decoding are a few lines.
     - **Measured:** 16/16 malicious samples at the expected confidence and 0/30 benign false positives. The test enforces every expected confidence, at most 5% false positives, and none at high confidence. The corpus is small and written by us, and the docs say so.
+
+## V1, milestone A6: secret exposure tracking
+
+98. **Secrets are tracked by keyed fingerprint, seen → sent, through the rule engine** (`docs/secrets.md`).
+    - **Ingest:** before redaction, the redaction patterns (`redact::find`) scan what the agent saw (prompts, and the full tool output or the raw record, since previews are already redacted) and what it sent (network-capable shell commands, web fetches, MCP calls, file writes).
+    - **Sightings:** `secret_sightings` (migration 0008) stores `HMAC-SHA256(per-install key, value)[..16]`, the kind, the event, the direction and the channel. The HMAC is hand-rolled over `sha2` and checked against RFC 4231; the key comes from `getrandom` and lives in `meta`. No new dependencies.
+    - **Rules:** `secret-exposure.sent` (high; network, mcp) and `secret-exposure.written` (medium; file) use a new `secret_flow` condition. They live in TOML (users can disable them, they carry controls) and survive re-tagging, which rebuilds the flow from stored sightings. Any earlier sighting counts, across sessions.
+    - **Chain:** the event where a sent secret was first seen becomes a `secret_source` step, even from another session.
+    - **Overview:** a "Secrets sent out" tile and section.
+    - **Demo:** reads `.env`, then calls an API with the key.
+    - **Leak test:** previews, the search index, findings, sightings and API JSON never contain the value. The raw record blob keeps the transcript as before.

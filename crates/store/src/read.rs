@@ -600,8 +600,10 @@ pub struct Overview {
     pub by_severity: Value,
     /// High and critical findings.
     pub risky: FindingGroup,
-    /// Secret reads (`secret-read.*`) and, later, secret exposures.
+    /// Secret reads (`secret-read.*`).
     pub secrets: FindingGroup,
+    /// Secrets the agent saw and then sent out or wrote (`secret-exposure.*`).
+    pub secret_exposures: FindingGroup,
     /// Prompt-injection findings (`injection.*`, heuristic).
     pub injection: FindingGroup,
     pub new_domains: Vec<FirstSeen>,
@@ -708,7 +710,8 @@ pub fn overview(conn: &Connection, since: i64) -> Result<Overview, Error> {
         events,
         by_severity: Value::Object(by_severity),
         risky: finding_group(conn, since, None, Severity::High)?,
-        secrets: finding_group(conn, since, Some("secret-"), Severity::Info)?,
+        secrets: finding_group(conn, since, Some("secret-read."), Severity::Info)?,
+        secret_exposures: finding_group(conn, since, Some("secret-exposure."), Severity::Info)?,
         injection: finding_group(conn, since, Some("injection."), Severity::Info)?,
         new_domains: first_seen(conn, "domain", since)?,
         new_mcp_servers: first_seen(conn, "mcp_server", since)?,
@@ -767,7 +770,33 @@ pub fn event_chain(conn: &Connection, event_id: &str) -> Result<Option<Chain>, E
     let Some(target) = nodes.iter().position(|n| n.id == event_id) else {
         return Ok(None);
     };
-    let steps = build(&nodes, target);
+    let mut steps = build(&nodes, target);
+    // Where secrets this event sent were first seen (possibly in another
+    // session), oldest first, before everything else.
+    if let Some(flow) = crate::secrets::flow(conn, event_id)? {
+        let mut extra: Vec<glassbox_core::chain::Step> = Vec::new();
+        for s in flow.sources {
+            let why = format!(
+                "Where the agent first saw the {} secret this event sends.",
+                s.kind
+            );
+            if let Some(x) = steps.iter_mut().find(|x| x.event_id == s.event_id) {
+                x.relation = glassbox_core::chain::Relation::SecretSource;
+                x.why = why;
+                continue;
+            }
+            if extra.iter().any(|x| x.event_id == s.event_id) {
+                continue;
+            }
+            extra.push(glassbox_core::chain::Step {
+                event_id: s.event_id,
+                relation: glassbox_core::chain::Relation::SecretSource,
+                why,
+            });
+        }
+        extra.append(&mut steps);
+        steps = extra;
+    }
     let ids: Vec<&str> = steps.iter().map(|s| s.event_id.as_str()).collect();
     let placeholders = vec!["?"; ids.len()].join(",");
     let mut events: Vec<EventView> = conn

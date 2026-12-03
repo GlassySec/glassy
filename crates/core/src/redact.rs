@@ -126,6 +126,28 @@ pub fn redact(text: &str) -> Cow<'_, str> {
     out
 }
 
+/// Every detected secret in `text`, as `(kind, value)`, deduplicated. Uses
+/// the same patterns as [`redact`]. Values shorter than 8 characters are
+/// skipped (too generic to track).
+pub fn find(text: &str) -> Vec<(&'static str, String)> {
+    let mut out: Vec<(&'static str, String)> = Vec::new();
+    for pat in PATTERNS.iter() {
+        for c in pat.re.captures_iter(text) {
+            let Some(secret) = c.get(pat.group) else {
+                continue;
+            };
+            let v = secret.as_str();
+            if v.starts_with("[REDACTED:") || v.chars().count() < 8 {
+                continue;
+            }
+            if !out.iter().any(|(_, x)| x == v) {
+                out.push((pat.kind, v.to_owned()));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -95,11 +95,11 @@ function OverviewBody({ o }: { o: Overview }) {
         />
         <Tile
           icon={<KeyRound />}
-          label="Secret reads"
-          value={o.secrets.count}
-          hint={`in ${o.secrets.sessions} sessions`}
-          tone={o.secrets.count ? "warn" : "good"}
-          to="/risks?rule=secret-"
+          label="Secrets sent out"
+          value={o.secret_exposures.count}
+          hint={`${o.secrets.count} secret reads`}
+          tone={o.secret_exposures.count ? "bad" : o.secrets.count ? "warn" : "good"}
+          to={o.secret_exposures.count ? "/risks?rule=secret-exposure." : "/risks?rule=secret-read."}
         />
         <Tile
           icon={<TriangleExclamationPoint />}
@@ -132,11 +132,19 @@ function OverviewBody({ o }: { o: Overview }) {
           more="/risks?min=high"
         />
         <FindingsSection
+          title="Secrets seen, then sent out"
+          icon={<KeyRound />}
+          group={o.secret_exposures}
+          empty="No secret the agents saw was sent anywhere or written to a file."
+          more="/risks?rule=secret-exposure."
+          note="Tracked by fingerprint; secret values are never stored."
+        />
+        <FindingsSection
           title="Secrets the agents read"
           icon={<KeyRound />}
           group={o.secrets}
           empty="No secret files or credentials were read."
-          more="/risks?rule=secret-"
+          more="/risks?rule=secret-read."
         />
         <FindingsSection
           title="Possible prompt injection"

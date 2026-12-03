@@ -37,6 +37,7 @@ pub struct IngestWriter<'a> {
     conn: &'a Connection,
     identity: Option<&'a ledger::Identity>,
     rules: Option<&'a glassbox_core::risk::RuleSet>,
+    secret_key: Option<&'a [u8]>,
     /// Project path per session, cached within a batch (for risk rules).
     projects: std::collections::HashMap<String, Option<String>>,
     in_tx: bool,
@@ -53,6 +54,7 @@ impl<'a> IngestWriter<'a> {
             conn: store.conn(),
             identity: store.identity(),
             rules: store.rules(),
+            secret_key: store.secret_key(),
             projects: std::collections::HashMap::new(),
             in_tx: false,
             touched: BTreeSet::new(),
@@ -75,7 +77,11 @@ impl<'a> IngestWriter<'a> {
     }
 
     /// Evaluate the risk rules for a newly inserted event.
-    fn tag(&mut self, e: &Event) -> Result<(), Error> {
+    fn tag(
+        &mut self,
+        e: &Event,
+        flow: Option<&glassbox_core::secrets::SecretFlow>,
+    ) -> Result<(), Error> {
         let Some(rules) = self.rules else {
             return Ok(());
         };
@@ -96,6 +102,7 @@ impl<'a> IngestWriter<'a> {
             file_path: e.file.as_ref().map(|f| f.path.as_str()),
             output: e.output.as_ref().map(|o| o.preview.as_str()),
             project_path: project.as_deref(),
+            secret_flow: flow,
         };
         crate::risk::tag_event(self.conn, rules, &input, e.id.as_str(), e.timestamp)?;
         Ok(())
@@ -199,9 +206,27 @@ impl<'a> IngestWriter<'a> {
             self.touched.insert(s.id.clone());
         }
         for e in &obs.events {
-            match insert_event(self.conn, e)? {
+            let upsert = insert_event(self.conn, e)?;
+            // Secret sightings come from the unredacted event (values are
+            // only ever fingerprinted), before the rules run.
+            let flow = match (self.secret_key, &upsert) {
+                (Some(key), Upsert::Inserted | Upsert::Merged) => {
+                    // Previews are already redacted: scan the full output blob,
+                    // else the raw source record (both unredacted).
+                    let full = e
+                        .output
+                        .as_ref()
+                        .and_then(|o| o.blob.as_deref())
+                        .and_then(|h| obs.blobs.iter().find(|b| b.hash == h))
+                        .and_then(|b| std::str::from_utf8(&b.bytes).ok())
+                        .or_else(|| std::str::from_utf8(&obs.raw.bytes).ok());
+                    crate::secrets::observe(self.conn, key, e, full)?
+                }
+                _ => None,
+            };
+            match upsert {
                 Upsert::Inserted => {
-                    self.tag(e)?;
+                    self.tag(e, flow.as_ref())?;
                     crate::search::index_event(self.conn, e.id.as_str())?;
                 }
                 Upsert::Merged => {

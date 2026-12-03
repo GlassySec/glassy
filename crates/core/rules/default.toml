@@ -15,6 +15,8 @@
 #   output          a tool result's (redacted) output preview
 #   outside_project true: a path is outside the session's project directory
 #   first_seen      "domain" | "mcp_server": first time this one is seen
+#   secret_flow     channels ("network", "mcp", "file"): the event sends a
+#                   secret the agent saw earlier (docs/secrets.md)
 #   detector        "prompt_injection": the built-in heuristic detector on a
 #                   tool result; severity follows its confidence (docs/detection.md)
 # command/path/url/outside_project are checked within ONE simple command (or
@@ -89,6 +91,26 @@ command = [
   '^secret-tool lookup\b',
   '^pass show\b',
 ]
+
+# --- Secret exposure ---------------------------------------------------------
+# Stateful: fire when an event sends out a secret the agent saw earlier
+# (tracked by keyed fingerprint, never by value; docs/secrets.md).
+
+[[rule]]
+id = "secret-exposure.sent"
+title = "Secret seen, then sent out"
+severity = "high"
+controls = ["SOC2:CC6.1", "SOC2:CC6.7", "SOC2:CC7.2", "OWASP-ASI:ASI02"]
+explanation = "A secret that appeared earlier in content the agent read was sent over the network or to an MCP server."
+secret_flow = ["network", "mcp"]
+
+[[rule]]
+id = "secret-exposure.written"
+title = "Secret seen, then written to a file"
+severity = "medium"
+controls = ["SOC2:CC6.1", "SOC2:CC6.7", "OWASP-ASI:ASI02"]
+explanation = "A secret that appeared earlier in content the agent read was written into a file, where it may be committed or shared."
+secret_flow = ["file"]
 
 # --- Destructive actions ---------------------------------------------------
 

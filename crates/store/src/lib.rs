@@ -10,6 +10,7 @@ pub mod paths;
 pub mod read;
 pub mod risk;
 pub mod search;
+mod secrets;
 
 use std::path::Path;
 
@@ -55,6 +56,8 @@ pub struct Store {
     identity: Option<ledger::Identity>,
     /// Risk rules; `None` for read-only stores.
     rules: Option<glassbox_core::risk::RuleSet>,
+    /// Secret fingerprint key; `None` for read-only stores.
+    secret_key: Option<Vec<u8>>,
 }
 
 impl Store {
@@ -96,6 +99,7 @@ impl Store {
             conn,
             identity: None,
             rules: None,
+            secret_key: None,
         })
     }
 
@@ -123,11 +127,13 @@ impl Store {
         let rules = glassbox_core::risk::RuleSet::load(user_rules.as_deref())
             .map_err(|e| Error::Rules(e.to_string()))?;
         enrich::backfill(&conn)?;
+        let secret_key = secrets::load_or_create_key(&conn, true)?;
         risk::refresh(&conn, &rules)?;
         Ok(Self {
             conn,
             identity,
             rules: Some(rules),
+            secret_key,
         })
     }
 
@@ -174,6 +180,10 @@ impl Store {
 
     pub(crate) fn rules(&self) -> Option<&glassbox_core::risk::RuleSet> {
         self.rules.as_ref()
+    }
+
+    pub(crate) fn secret_key(&self) -> Option<&[u8]> {
+        self.secret_key.as_deref()
     }
 
     pub fn session_count(&self) -> Result<i64, Error> {

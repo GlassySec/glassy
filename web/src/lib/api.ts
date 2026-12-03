@@ -328,6 +328,7 @@ export interface Overview {
   by_severity: Partial<Record<Severity, number>>;
   risky: FindingGroup;
   secrets: FindingGroup;
+  secret_exposures: FindingGroup;
   injection: FindingGroup;
   new_domains: FirstSeen[];
   new_mcp_servers: FirstSeen[];
@@ -352,7 +353,15 @@ export function fetchVerify(): Promise<VerifyResult> {
   return getJson<VerifyResult>("/api/v1/verify");
 }
 
-export type ChainRelation = "prompt" | "context" | "injection" | "source" | "reasoning" | "parent" | "target";
+export type ChainRelation =
+  | "prompt"
+  | "context"
+  | "injection"
+  | "source"
+  | "secret_source"
+  | "reasoning"
+  | "parent"
+  | "target";
 
 export interface ChainStep {
   relation: ChainRelation;

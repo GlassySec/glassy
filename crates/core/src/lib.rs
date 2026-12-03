@@ -16,6 +16,7 @@ pub mod product;
 pub mod redact;
 pub mod risk;
 pub mod schema;
+pub mod secrets;
 pub mod shell;
 pub mod time;
 pub mod trace;
