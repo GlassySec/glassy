@@ -494,3 +494,15 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **Team-only additions:** an org switcher, the signed-in email and sign-out in the header; *Computers* (list and revoke devices); *Access log* for owners and admins (also enforced by the server).
      - **Shared code:** the sign-in form is shared with `/device`.
      - **Next (part 2):** filtering by developer and project. Session summaries don't carry their owner yet, and user names live in the control plane, not the org schema.
+
+## V1, milestone B6: alerts and exports
+
+120. **Per-org destinations (Slack, signed webhook, OTLP logs) fed by the findings a sync stores for the first time.**
+     - **What's new:** `sync::ingest` reports which findings it inserted (Postgres `RETURNING (xmax = 0)`), so resends never re-alert.
+     - **Delivery:** in a background thread after the sync transaction commits, with three attempts. Sync never waits on a destination.
+     - **Alert rule:** severity ≥ the destination's minimum (default high), plus every secret exposure and every high-confidence injection (the plan's two must-alert cases). OTLP exports send every finding.
+     - **Payloads:** no tool output or secret values. Slack text escapes `& < >` (Slack's own rule), so untrusted text can't mention `@channel`, ping users or forge links. Lengths are capped. Webhooks are HMAC-SHA256 signed over `timestamp.body` (Stripe-style), with the secret shown once.
+     - **OTLP:** JSON logs with `traceId`/`spanId` from the event model, which joins findings to the agent's own traces; the plan's "trace/span ids and control tags".
+     - **SSRF:** https only; hosts resolving to loopback, private, link-local, CGNAT or other special addresses are refused; no redirects. An explicit server flag allows private targets. The check runs when a destination is added and before each delivery; DNS can still change between the check and the request, a stated limit.
+     - **Secrets at rest:** URLs and webhook secrets are encrypted with the org key (`control_0005.sql`) and never logged.
+     - **Dependency:** `ureq` in the server crate (already in the workspace).

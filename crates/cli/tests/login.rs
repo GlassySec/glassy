@@ -51,6 +51,7 @@ fn login_approve_and_logout() -> R {
             database_url: pg.url.clone(),
             public_origin: origin.clone(),
             blobs: None,
+            allow_private_destinations: false,
         },
         ctl.clone(),
     );

@@ -163,7 +163,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] The team UI: sign-in, org switcher, every page scoped to what you may see, your computers, the access log for admins.
 - [ ] Filtering by developer and project in the team UI.
 - [x] A Docker image (distroless, non-root) and `compose.yaml`; CI runs two laptops syncing through it and scans the image.
-- [ ] Slack and webhook alerts; OTLP and webhook exports.
+- [x] Slack and signed-webhook alerts; OTLP exports with trace and span ids and control tags.
 
 **Later**
 - [ ] External witnesses for the ledger (timestamping or transparency logs).

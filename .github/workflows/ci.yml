@@ -166,6 +166,8 @@ jobs:
         run: cargo test -p glassbox-server --locked --test team -- --test-threads=1
       - name: glassbox login and logout against a team server
         run: cargo test -p glassbox-agent --locked --test login -- --test-threads=1
+      - name: Alerts and exports from a team server
+        run: cargo test -p glassbox-server --locked --test alerts -- --test-threads=1
 
   docker:
     name: Docker image (build, compose end to end, scan)

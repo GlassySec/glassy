@@ -424,6 +424,9 @@ pub struct IngestStats {
     pub ledger: u64,
     /// Gaps, breaks or rewrites found in this device's chain.
     pub chain_problems: u64,
+    /// Findings stored for the first time (for alerts and exports).
+    #[serde(skip)]
+    pub new_findings: Vec<NewFinding>,
 }
 
 /// Conflict handling per table: key columns and whether a resend updates
@@ -620,7 +623,10 @@ pub fn ingest(
                     let id = i64::from_str_radix(&h[..15], 16).unwrap_or(0);
                     r.insert("id".into(), Json::from(id));
                 }
-                upsert(db, t, &r, None)?;
+                let inserted = upsert(db, t, &r, None)?;
+                if t == "risk_tags" && inserted {
+                    stats.new_findings.push(new_finding(db, &r)?);
+                }
                 stats.rows += 1;
             }
         }
@@ -647,7 +653,7 @@ fn upsert(
     table: &str,
     row: &Map<String, Json>,
     guard: Option<&str>,
-) -> Result<(), Error> {
+) -> Result<bool, Error> {
     let names: Vec<&String> = row.keys().collect();
     let values = row.values().map(from_json).collect::<Result<Vec<_>, _>>()?;
     let (key, update) = conflict(table);
@@ -666,9 +672,9 @@ fn upsert(
     } else {
         "ON CONFLICT DO NOTHING".to_owned()
     };
-    db.query(
+    let rows = db.query(
         &format!(
-            "INSERT INTO {table} ({}) VALUES ({}) {on_conflict} RETURNING 1",
+            "INSERT INTO {table} ({}) VALUES ({}) {on_conflict} RETURNING (xmax = 0)",
             names
                 .iter()
                 .map(|n| n.as_str())
@@ -678,7 +684,11 @@ fn upsert(
         ),
         &values,
     )?;
-    Ok(())
+    // True only when the row was inserted (not updated or skipped).
+    Ok(match rows.first() {
+        Some(r) => r.flag(0)?,
+        None => false,
+    })
 }
 
 /// Check and store a device's ledger records. Each record must hash to its
@@ -780,4 +790,57 @@ fn ingest_ledger(
         )?;
     }
     Ok(problems)
+}
+
+/// A finding stored for the first time, with what alerts and exports need.
+/// Text fields are the redacted previews' text, still untrusted.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct NewFinding {
+    pub event_id: String,
+    pub session_id: String,
+    pub rule_id: String,
+    pub severity: i64,
+    pub title: String,
+    pub explanation: String,
+    pub controls: Vec<String>,
+    pub confidence: Option<String>,
+    pub tool_name: Option<String>,
+    pub trace_id: Option<String>,
+    pub span_id: Option<String>,
+    pub ts: i64,
+}
+
+fn new_finding(db: &PgDb, tag: &Map<String, Json>) -> Result<NewFinding, Error> {
+    let s = |k: &str| {
+        tag.get(k)
+            .and_then(Json::as_str)
+            .unwrap_or_default()
+            .to_owned()
+    };
+    let event_id = s("event_id");
+    let controls = serde_json::from_str::<Vec<String>>(&s("controls")).unwrap_or_default();
+    let mut f = NewFinding {
+        rule_id: s("rule_id"),
+        severity: tag.get("severity").and_then(Json::as_i64).unwrap_or(0),
+        title: s("title"),
+        explanation: s("explanation"),
+        controls,
+        confidence: tag
+            .get("confidence")
+            .and_then(Json::as_str)
+            .map(str::to_owned),
+        ..Default::default()
+    };
+    if let Some(r) = db.query_one(
+        "SELECT session_id, tool_name, trace_id, span_id, ts FROM events WHERE id = ?1",
+        &[event_id.clone().into()],
+    )? {
+        f.session_id = r.text(0)?;
+        f.tool_name = r.opt_text(1)?;
+        f.trace_id = r.opt_text(2)?;
+        f.span_id = r.opt_text(3)?;
+        f.ts = r.int(4)?;
+    }
+    f.event_id = event_id;
+    Ok(f)
 }

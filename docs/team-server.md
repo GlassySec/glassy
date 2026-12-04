@@ -6,7 +6,6 @@
 - **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, an append-only access log, encryption at rest of full content, and retention, `glassbox login` (laptops connect with a browser approval), and sync of redacted activity.
 - **Not yet:**
   - filtering by developer in the UI, and team views beyond the shared pages (B5, next);
-  - alerts and exports (B6);
 
 Open the server in a browser to sign in. Every page (overview, sessions, risks, search, files, tools) shows the selected organization, scoped to what you may see.
 
@@ -134,4 +133,23 @@ Open the server's URL in a browser. It's the same app as the local UI, in team m
 - **Access log** (owners and admins) shows who viewed or exported what.
 - **`/device`** approves a new computer (`glassbox login` prints the link).
 
-Not yet: filtering by developer or project, and alerts (B6).
+Not yet: filtering by developer or project.
+
+## Alerts and exports
+
+```bash
+glassbox server add-destination --org acme --kind slack            # paste the Slack incoming-webhook URL when asked
+glassbox server add-destination --org acme --kind webhook --min-severity critical
+glassbox server add-destination --org acme --kind otlp --url https://collector.example.com/v1/logs
+glassbox server list-destinations --org acme
+glassbox server remove-destination --org acme --id dst_…
+```
+
+- **When:** new findings are sent as laptops sync. A resent batch alerts no one twice.
+- **Alerts (`slack`, `webhook`):** findings at or above `--min-severity` (default high), plus every secret exposure and every high-confidence prompt injection.
+  - **Slack:** messages are escaped, so text from agent activity can't ping `@channel` or disguise a link.
+  - **Webhooks:** each one is JSON signed with `X-Glassbox-Signature: sha256=HMAC(secret, "<X-Glassbox-Timestamp>.<body>")`. The secret is printed once when you add it.
+- **Exports (`otlp`):** every new finding as an OTLP/HTTP JSON log record, with the agent's `traceId`/`spanId`, the rule, severity and control tags, so findings line up with your existing traces.
+- **Never sent:** tool output, secret values or raw records; only rule, severity, title, the redacted explanation, ids and a link.
+- **Safety:** destination URLs (which often contain tokens) are stored encrypted with the organization's key. They must be public `https://` hosts, and redirects are never followed. `server run --allow-private-destinations` permits private or loopback addresses and plain http, for an internal collector.
+- **Delivery:** in the background, three attempts each; failures are logged without the URL.

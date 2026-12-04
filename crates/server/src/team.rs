@@ -58,6 +58,10 @@ pub struct TeamConfig {
     /// Where blobs live when not in the database (S3-compatible). Each
     /// organization gets its own prefix and key.
     pub blobs: Option<Arc<S3Blobs>>,
+    /// Let alert and export destinations be private or loopback addresses
+    /// (and plain http). Off by default: it would let an admin make the
+    /// server call internal services.
+    pub allow_private_destinations: bool,
 }
 
 impl std::fmt::Debug for TeamConfig {
@@ -665,7 +669,20 @@ async fn sync_upload(
         let db = glassbox_store::pg::PgDb::connect(&t.0.cfg.database_url, &dev.org_id)?
             .with_cipher(cipher);
         match glassbox_store::sync::ingest(&db, &batch, &dev.user_id, &dev.device_id) {
-            Ok(stats) => Ok(Some(Ok((dev.org_id, stats)))),
+            Ok(mut stats) => {
+                // Alerts and exports, in the background.
+                let findings = std::mem::take(&mut stats.new_findings);
+                if !findings.is_empty() {
+                    crate::alerts::deliver(
+                        ctl.destinations(&dev.org_id)?,
+                        findings,
+                        dev.org_id.clone(),
+                        t.0.cfg.public_origin.clone(),
+                        t.0.cfg.allow_private_destinations,
+                    );
+                }
+                Ok(Some(Ok((dev.org_id, stats))))
+            }
             // Validation problems are the client's; report them.
             Err(glassbox_store::Error::Db(m)) if m.starts_with("sync:") => Ok(Some(Err(m))),
             Err(e) => Err(e),

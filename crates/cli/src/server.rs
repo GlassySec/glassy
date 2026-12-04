@@ -14,7 +14,7 @@ use anyhow::{Context, bail};
 use clap::{Subcommand, ValueEnum};
 use glassbox_server::team::{self, TeamConfig, TeamState};
 use glassbox_store::crypto::MasterKey;
-use glassbox_store::team::{Control, Role};
+use glassbox_store::team::{Control, DestinationKind, Role};
 
 #[derive(Debug, Subcommand)]
 pub enum ServerCmd {
@@ -33,6 +33,10 @@ pub enum ServerCmd {
         /// marks cookies Secure; requests from any other origin are refused).
         #[arg(long, env = "GLASSBOX_PUBLIC_URL")]
         public_url: String,
+        /// Let alert and export destinations be private or loopback addresses
+        /// (and plain http), e.g. an internal collector. Off by default.
+        #[arg(long, env = "GLASSBOX_ALLOW_PRIVATE_DESTINATIONS")]
+        allow_private_destinations: bool,
     },
     /// Create a user. Reads the password (12+ characters) from standard input.
     AddUser {
@@ -87,6 +91,38 @@ pub enum ServerCmd {
     },
     /// Apply every organization's retention policy now.
     ApplyRetention,
+    /// Send an organization's findings somewhere: `slack` (an incoming-webhook
+    /// URL; alerts), `webhook` (HMAC-signed JSON; alerts) or `otlp` (an
+    /// OTLP/HTTP logs endpoint, e.g. https://collector.example.com/v1/logs;
+    /// every finding).
+    AddDestination {
+        #[arg(long)]
+        org: String,
+        #[arg(long, value_enum)]
+        kind: KindArg,
+        /// The URL (read from standard input if omitted, to keep tokens out of
+        /// shell history).
+        #[arg(long)]
+        url: Option<String>,
+        /// Alerts at or above this severity (secret exposures and high-confidence
+        /// injections always alert).
+        #[arg(long, value_enum, default_value_t = SeverityArg::High)]
+        min_severity: SeverityArg,
+        /// Allow a private or loopback address (must match the server setting).
+        #[arg(long)]
+        allow_private: bool,
+    },
+    /// List an organization's destinations (URLs are not shown).
+    ListDestinations {
+        #[arg(long)]
+        org: String,
+    },
+    RemoveDestination {
+        #[arg(long)]
+        org: String,
+        #[arg(long)]
+        id: String,
+    },
     /// Print an organization's access log (newest first).
     AccessLog {
         #[arg(long)]
@@ -94,6 +130,21 @@ pub enum ServerCmd {
         #[arg(long, default_value_t = 100)]
         limit: i64,
     },
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum KindArg {
+    Slack,
+    Webhook,
+    Otlp,
+}
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+pub enum SeverityArg {
+    Low,
+    Medium,
+    High,
+    Critical,
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -179,7 +230,11 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
         .with_master_key(master_key()?);
     match cmd {
         ServerCmd::InitKey { .. } => {}
-        ServerCmd::Run { listen, public_url } => {
+        ServerCmd::Run {
+            listen,
+            public_url,
+            allow_private_destinations,
+        } => {
             let origin = public_url.trim_end_matches('/').to_owned();
             if !(origin.starts_with("https://") || origin.starts_with("http://")) {
                 bail!("--public-url must start with https:// (or http:// for local testing)");
@@ -219,6 +274,7 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
                     database_url: url,
                     public_origin: origin.clone(),
                     blobs: None,
+                    allow_private_destinations,
                 },
                 ctl,
             );
@@ -279,6 +335,56 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
                     r.sessions, r.blobs
                 );
             }
+        }
+        ServerCmd::AddDestination {
+            org,
+            kind,
+            url,
+            min_severity,
+            allow_private,
+        } => {
+            let url = match url {
+                Some(u) => u,
+                None => {
+                    eprintln!("Destination URL (one line):");
+                    let mut u = String::new();
+                    std::io::stdin().lock().read_line(&mut u)?;
+                    u.trim().to_owned()
+                }
+            };
+            glassbox_server::alerts::check_url(&url, allow_private).map_err(anyhow::Error::msg)?;
+            let kind = match kind {
+                KindArg::Slack => DestinationKind::Slack,
+                KindArg::Webhook => DestinationKind::Webhook,
+                KindArg::Otlp => DestinationKind::Otlp,
+            };
+            let min = match min_severity {
+                SeverityArg::Low => 2,
+                SeverityArg::Medium => 3,
+                SeverityArg::High => 4,
+                SeverityArg::Critical => 5,
+            };
+            let (id, secret) = ctl.add_destination(&org, kind, &url, min)?;
+            println!("added {} destination {id} to {org}", kind.as_str());
+            if let Some(s) = secret {
+                println!("signing secret (shown once; verify X-Glassbox-Signature with it): {s}");
+            }
+        }
+        ServerCmd::ListDestinations { org } => {
+            for d in ctl.destinations(&org)? {
+                println!(
+                    "{}\t{}\tmin severity {}",
+                    d.id,
+                    d.kind.as_str(),
+                    d.min_severity
+                );
+            }
+        }
+        ServerCmd::RemoveDestination { org, id } => {
+            if !ctl.remove_destination(&org, &id)? {
+                bail!("no destination {id} in {org}");
+            }
+            println!("removed {id}");
         }
         ServerCmd::AccessLog { org, limit } => {
             for e in ctl.access_log(&org, limit)? {

@@ -12,6 +12,7 @@
 //!   hostile; the UI never renders raw HTML.
 #![forbid(unsafe_code)]
 
+pub mod alerts;
 mod assets;
 pub mod export;
 pub mod otlp;

@@ -22,7 +22,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
 - **STOP HERE.** The maintainer asked to stop after A10. **Phase B (team server) must not start** until the maintainer:
   1. ~~decides the server license~~ done: Apache-2.0 (DECISIONS #104);
   2. ~~answers the open decisions~~ done (DECISIONS #104);
-  3. ~~approves the threat model~~ done 2026-12-04. **Phase B in progress:** B1a storage interfaces done (#105), B1b Postgres backend done (#107); B1c S3-compatible blobs done (#108); B2a team server accounts, roles, visibility and access log done (#109, `docs/team-server.md`); B2b encryption at rest done (#112); B2c retention done (#113); B3 `glassbox login` done (#114, #115); B4 sync done (#116, #117: redacted upload, per-device chain verification); B7 Docker image and compose done (#118); B5 part 1 team UI done (#119); next B5 part 2 (filters by developer/project), B6 (alerts and exports), B8.
+  3. ~~approves the threat model~~ done 2026-12-04. **Phase B in progress:** B1a storage interfaces done (#105), B1b Postgres backend done (#107); B1c S3-compatible blobs done (#108); B2a team server accounts, roles, visibility and access log done (#109, `docs/team-server.md`); B2b encryption at rest done (#112); B2c retention done (#113); B3 `glassbox login` done (#114, #115); B4 sync done (#116, #117: redacted upload, per-device chain verification); B7 Docker image and compose done (#118); B5 part 1 team UI done (#119); B6 alerts and exports done (#120); next B5 part 2 (filters by developer/project) (alerts and exports), B8.
 - **Deferred from Phase A** (small, can happen before or after the release):
   - `setup` for the Codex, Gemini CLI and Cursor hooks;
   - Codex token usage;

@@ -25,6 +25,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations-pg/control_0002.sql"),
     include_str!("../migrations-pg/control_0003.sql"),
     include_str!("../migrations-pg/control_0004.sql"),
+    include_str!("../migrations-pg/control_0005.sql"),
 ];
 /// Version of the control schema (`meta.control_schema_version`).
 pub const CONTROL_SCHEMA_VERSION: usize = MIGRATIONS.len();
@@ -93,6 +94,55 @@ pub struct AccessEntry {
     pub user_id: String,
     pub action: String,
     pub target: String,
+}
+
+/// Where findings go (V1 B6).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DestinationKind {
+    /// A Slack incoming webhook: alerts.
+    Slack,
+    /// Any HTTPS endpoint, HMAC-signed JSON: alerts.
+    Webhook,
+    /// An OpenTelemetry collector (OTLP/HTTP JSON logs): every finding.
+    Otlp,
+}
+
+impl DestinationKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            DestinationKind::Slack => "slack",
+            DestinationKind::Webhook => "webhook",
+            DestinationKind::Otlp => "otlp",
+        }
+    }
+    pub fn parse(s: &str) -> Option<Self> {
+        match s {
+            "slack" => Some(DestinationKind::Slack),
+            "webhook" => Some(DestinationKind::Webhook),
+            "otlp" => Some(DestinationKind::Otlp),
+            _ => None,
+        }
+    }
+}
+
+/// A destination, decrypted. Never logged: the URL may hold a token.
+#[derive(Clone)]
+pub struct Destination {
+    pub id: String,
+    pub kind: DestinationKind,
+    pub url: String,
+    pub secret: Option<String>,
+    pub min_severity: i64,
+}
+
+impl std::fmt::Debug for Destination {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Destination")
+            .field("id", &self.id)
+            .field("kind", &self.kind)
+            .finish_non_exhaustive()
+    }
 }
 
 /// How long a device code can be approved (RFC 8628 `expires_in`).
@@ -832,6 +882,97 @@ impl Control {
             c.execute(
                 "UPDATE devices SET revoked_at = $2 WHERE token_hash = $1 AND revoked_at IS NULL",
                 &[&hash, &now_ms()],
+            )
+        })?;
+        Ok(n == 1)
+    }
+
+    // ---- alert and export destinations (V1 B6) ------------------------------
+
+    /// Add where an organization's findings go. Returns the destination id
+    /// and, for `webhook`, the signing secret (shown once). The URL and
+    /// secret are stored encrypted with the organization's key.
+    pub fn add_destination(
+        &self,
+        org: &str,
+        kind: DestinationKind,
+        url: &str,
+        min_severity: i64,
+    ) -> Result<(String, Option<String>), Error> {
+        let cipher = self
+            .org_cipher(org)?
+            .ok_or_else(|| Error::Db(format!("no organization {org:?}")))?;
+        let id = format!("dst_{}", random_hex(8)?);
+        let secret = match kind {
+            DestinationKind::Webhook => Some(random_hex(32)?),
+            _ => None,
+        };
+        let sealed_url = cipher.seal("destination-url", &id, url.as_bytes())?;
+        let sealed_secret = secret
+            .as_ref()
+            .map(|s| cipher.seal("destination-secret", &id, s.as_bytes()))
+            .transpose()?;
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO org_destinations (id, org_id, kind, sealed_url, sealed_secret, min_severity, created_at)
+                 VALUES ($1, $2, $3, $4, $5, $6, $7)",
+                &[
+                    &id,
+                    &org,
+                    &kind.as_str(),
+                    &sealed_url,
+                    &sealed_secret,
+                    &(min_severity.clamp(0, 5) as i32),
+                    &now_ms(),
+                ],
+            )
+        })?;
+        Ok((id, secret))
+    }
+
+    /// An organization's destinations, decrypted (server use only).
+    pub fn destinations(&self, org: &str) -> Result<Vec<Destination>, Error> {
+        let rows = self.with(|c| {
+            c.query(
+                "SELECT id, kind, sealed_url, sealed_secret, min_severity FROM org_destinations
+                 WHERE org_id = $1 ORDER BY created_at, id",
+                &[&org],
+            )
+        })?;
+        if rows.is_empty() {
+            return Ok(Vec::new());
+        }
+        let cipher = self
+            .org_cipher(org)?
+            .ok_or_else(|| Error::Db(format!("organization {org} has no data key")))?;
+        rows.into_iter()
+            .map(|r| {
+                let id: String = r.get(0);
+                let kind: String = r.get(1);
+                let url: Vec<u8> = r.get(2);
+                let secret: Option<Vec<u8>> = r.get(3);
+                let min: i32 = r.get(4);
+                Ok(Destination {
+                    url: String::from_utf8(cipher.open("destination-url", &id, &url)?)
+                        .map_err(|_| Error::Db("bad destination url".into()))?,
+                    secret: secret
+                        .map(|s| cipher.open("destination-secret", &id, &s))
+                        .transpose()?
+                        .map(|s| String::from_utf8_lossy(&s).into_owned()),
+                    kind: DestinationKind::parse(&kind)
+                        .ok_or_else(|| Error::Db(format!("bad destination kind {kind:?}")))?,
+                    min_severity: i64::from(min),
+                    id,
+                })
+            })
+            .collect()
+    }
+
+    pub fn remove_destination(&self, org: &str, id: &str) -> Result<bool, Error> {
+        let n = self.with(|c| {
+            c.execute(
+                "DELETE FROM org_destinations WHERE org_id = $1 AND id = $2",
+                &[&org, &id],
             )
         })?;
         Ok(n == 1)

@@ -141,6 +141,7 @@ fn team_mode_signs_in_scopes_and_logs() -> R {
             database_url: pg.url.clone(),
             public_origin: ORIGIN.into(),
             blobs: None,
+            allow_private_destinations: false,
         },
         ctl.clone(),
     ))?;
