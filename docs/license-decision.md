@@ -1,6 +1,6 @@
 # License decision for the team server: Apache-2.0 vs AGPL-3.0
 
-_Status: **open**, a maintainer decision needed before any server code (V1 milestone B0). This is a trade-off summary, not legal advice._
+_Status: **decided 2026-12-04: Apache-2.0 for everything** (DECISIONS #104). This is a trade-off summary, not legal advice._
 
 ## Context
 
@@ -38,8 +38,8 @@ If protection against closed hosted forks matters more to you than friction-free
 
 ## Decision
 
-- [ ] Apache-2.0 for everything (with DCO)
+- [x] Apache-2.0 for everything (with DCO)
 - [ ] AGPL-3.0 for the server (separate binary, CLA)
 - [ ] Other:
 
-_Decided by:_ ___ _Date:_ ___
+_Decided by:_ the maintainer _Date:_ 2026-12-04

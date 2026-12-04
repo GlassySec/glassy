@@ -351,3 +351,12 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
 103. **Windows: re-restricting the data directory no longer locks out its own files.** `restrict_dir` ran `icacls /inheritance:r /grant:r <user>:(OI)(CI)F /T`. On files the inheritance-flagged grant doesn't apply, but `/inheritance:r` still strips their inherited entry. So every spool file the hook wrote (they rely on inheritance) became unreadable on the next open, and hook data never imported on Windows. Found through CI logs (`hook_spools_silently_and_always_exits_zero`, failing since before V1).
      - **Fix:** restrict the directory itself, then `icacls <dir>\* /reset /T` so existing contents inherit the private entry, and strip broad groups from the directory only.
      - **Regression test:** a Windows-only test re-restricts a directory with files created before and after.
+
+## V1, milestone B0: decisions before the team server
+
+104. **The maintainer's Phase B decisions (2026-12-04), all as recommended in `docs/threat-model.md` and `docs/plan-v1.md`:**
+     1. **License: Apache-2.0 for everything**, including the server, so there's one license and one binary (`docs/license-decision.md`). A DCO sign-off for outside contributions keeps future options open.
+     2. **Raw records never sync.** The server receives redacted events and per-org re-keyed secret fingerprints only.
+     3. **Visibility:** members see their own sessions and their projects' sessions; admins and owners see the whole org. Every view and export goes to the access log.
+     4. **Storage:** Postgres for teams and SQLite for small single-node servers, both tested. The master key comes from an environment variable or key file (KMS later).
+     5. **The threat model is accepted.** Phase B (B1 onward) may start.

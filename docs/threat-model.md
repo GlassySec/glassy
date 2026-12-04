@@ -1,6 +1,6 @@
 # Threat model: glassbox team server (V1 Phase B)
 
-_Status: **draft for maintainer approval** (milestone B0). No server code is written until this document and the decisions at the end are approved. The local-only product (v0.2) is unchanged and keeps its own model (README "Privacy and security", `SECURITY.md`)._
+_Status: **accepted 2026-12-04** (milestone B0); the decisions at the end were made with the recommended options (DECISIONS #104). The local-only product (v0.2) is unchanged and keeps its own model (README "Privacy and security", `SECURITY.md`)._
 
 ## What the team server is
 

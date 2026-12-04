@@ -20,9 +20,9 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
   - A9: OTLP receiver;
   - A10: hardening and release prep.
 - **STOP HERE.** The maintainer asked to stop after A10. **Phase B (team server) must not start** until the maintainer:
-  1. decides the server license (`docs/license-decision.md`);
-  2. answers the "Open decisions" in `docs/plan-v1.md`;
-  3. approves `docs/threat-model.md` (B0 draft written 2026-12-04).
+  1. ~~decides the server license~~ done: Apache-2.0 (DECISIONS #104);
+  2. ~~answers the open decisions~~ done (DECISIONS #104);
+  3. ~~approves the threat model~~ done 2026-12-04. **Phase B may start (B1: storage traits and Postgres).**
 - **Deferred from Phase A** (small, can happen before or after the release):
   - `setup` for the Codex, Gemini CLI and Cursor hooks;
   - Codex token usage;

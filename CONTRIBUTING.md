@@ -60,3 +60,5 @@ AI coding agents working in this repository follow [CLAUDE.md](CLAUDE.md), which
 ## License
 
 By contributing, you agree that your contributions are licensed under the [Apache License 2.0](LICENSE), the project's license.
+
+**Sign your commits off (DCO).** Add `Signed-off-by: Your Name <your-noreply-address>` to each commit (`git commit -s` does it) to certify the [Developer Certificate of Origin](https://developercertificate.org/): you wrote the change or have the right to submit it under the project's license. Use the same private identity as for your commits (see above).

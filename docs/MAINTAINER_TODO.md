@@ -26,7 +26,7 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 ## 2. Decisions only you can make
 
 - [x] **V1 plan approved;** Phase A is done.
-- [ ] **Before Phase B (team server):** decide the **server license** (`docs/license-decision.md`) and the plan's other open decisions (`docs/plan-v1.md`, "Open decisions"). The agent stops there until you do.
+- [x] **Phase B decisions** made 2026-12-04: Apache-2.0, raw records never sync, own+project visibility, Postgres + SQLite (DECISIONS #104).
 - [ ] **Confirm the name.** The package is `glassbox-agent` and the command is `glassbox` (DECISIONS #82). If it changes again, tell the agent; `docs/RENAMING.md` describes how.
 - [x] **Copyright holder:** "The glassbox authors" (`LICENSE` and `NOTICE` are in place). Change it only if you want a company name there later.
 - [x] **Security reports:** `SECURITY.md` points reporters to GitHub's private vulnerability reporting. **You still have to switch that on** (section 3).
