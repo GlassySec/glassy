@@ -9,6 +9,7 @@ use std::time::Instant;
 mod agents;
 mod demo;
 mod doctor;
+mod login;
 mod server;
 mod setup;
 
@@ -123,6 +124,16 @@ enum Command {
         #[arg(long)]
         no_open: bool,
     },
+    /// Connect this computer to a team server (opens a browser approval).
+    Login {
+        /// The team server, e.g. https://glassbox.example.com
+        server: String,
+        /// The name the approver sees (default: "glassbox on <os>").
+        #[arg(long)]
+        name: Option<String>,
+    },
+    /// Disconnect from the team server and revoke this computer's access.
+    Logout,
     /// Run or administer a team server (Postgres; set GLASSBOX_DATABASE_URL). See docs/team-server.md.
     Server {
         #[command(subcommand)]
@@ -210,6 +221,8 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Purge { yes } => purge_cmd(yes),
         Command::Demo { port, no_open } => demo_cmd(port, no_open),
         Command::Server { cmd } => server::run(cmd),
+        Command::Login { server, name } => login::login(&server, name),
+        Command::Logout => login::logout(),
         Command::Hook => Ok(ExitCode::SUCCESS),
     }
 }

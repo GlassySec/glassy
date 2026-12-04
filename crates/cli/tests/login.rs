@@ -1,0 +1,138 @@
+//! `glassbox login` / `logout` end to end (V1 B3): the real binary against a
+//! real team server on a throwaway Postgres. The approval a person would
+//! give in the browser is made through the same control-plane call the
+//! approval endpoint uses.
+
+use std::io::{BufRead, BufReader};
+use std::path::Path;
+use std::process::{Command, Stdio};
+use std::sync::Arc;
+
+use glassbox_server::team::{self, TeamConfig, TeamState};
+use glassbox_store::crypto::MasterKey;
+use glassbox_store::team::{Control, Role};
+
+#[path = "../../store/tests/support/pg.rs"]
+mod support;
+use support::{R, start_pg};
+
+fn glassbox(data: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_glassbox"));
+    c.env("GLASSBOX_DATA_DIR", data)
+        .env("GLASSBOX_LOG", "error");
+    c
+}
+
+#[test]
+fn login_approve_and_logout() -> R {
+    let Some(pg) = start_pg()? else {
+        return Ok(());
+    };
+    let tag = std::process::id();
+    let org = format!("cli_{tag}");
+    let ctl = Arc::new(
+        Control::open(&pg.url)?.with_master_key(MasterKey::from_hex(&MasterKey::generate_hex()?)?),
+    );
+    ctl.create_org(&org, "Cli")?;
+    let user = ctl.create_user(
+        &format!("cli{tag}@example.test"),
+        "Cli",
+        "a long enough password",
+    )?;
+    ctl.add_member(&org, &user.id, Role::Member)?;
+
+    // A real server on a free loopback port.
+    let port = std::net::TcpListener::bind("127.0.0.1:0")?
+        .local_addr()?
+        .port();
+    let origin = format!("http://127.0.0.1:{port}");
+    let state = TeamState::new(
+        TeamConfig {
+            database_url: pg.url.clone(),
+            public_origin: origin.clone(),
+            blobs: None,
+        },
+        ctl.clone(),
+    );
+    let addr = std::net::SocketAddr::from(([127, 0, 0, 1], port));
+    std::thread::spawn(move || team::serve(state, addr));
+    for _ in 0..50 {
+        if std::net::TcpStream::connect(addr).is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    assert!(
+        !glassbox(&data)
+            .args(["login", "http://example.test"])
+            .output()?
+            .status
+            .success(),
+        "plain http is refused off loopback"
+    );
+
+    let mut child = glassbox(&data)
+        .args(["login", &origin, "--name", "test laptop"])
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()?;
+    let stdout = child.stdout.take().ok_or("stdout")?;
+    let mut lines = BufReader::new(stdout).lines();
+    let mut code = None;
+    for line in lines.by_ref() {
+        let line = line?;
+        if let Some(rest) = line.split("confirm the code ").nth(1) {
+            code = rest.split('.').next().map(str::to_owned);
+            break;
+        }
+    }
+    // Keep reading, so the CLI can still print after approval.
+    let rest =
+        std::thread::spawn(move || lines.map_while(Result::ok).collect::<Vec<_>>().join("\n"));
+    let code = code.ok_or("the CLI printed a code")?;
+    assert_eq!(ctl.pending_device(&code)?.as_deref(), Some("test laptop"));
+    assert!(ctl.decide_device(&code, &user.id, &org, true)?);
+    let out = child.wait_with_output()?;
+    let printed = rest.join().unwrap_or_default();
+    assert!(
+        out.status.success(),
+        "login exits 0 after approval: {printed} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(printed.contains("Logged in"), "{printed}");
+
+    // The token is saved privately and works.
+    let saved = data.join("team.json");
+    let v: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&saved)?)?;
+    let token = v["token"].as_str().ok_or("token")?.to_owned();
+    assert_eq!(v["org"], org.as_str());
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        assert_eq!(std::fs::metadata(&saved)?.permissions().mode() & 0o077, 0);
+    }
+    assert!(ctl.device_login(&token)?.is_some());
+    // Logging in twice is refused.
+    assert!(
+        !glassbox(&data)
+            .args(["login", &origin])
+            .output()?
+            .status
+            .success()
+    );
+
+    // Logout revokes the token and removes the file.
+    let out = glassbox(&data).arg("logout").output()?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(ctl.device_login(&token)?.is_none());
+    assert!(!saved.exists());
+    ctl.delete_org(&org)?;
+    Ok(())
+}

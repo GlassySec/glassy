@@ -8,6 +8,7 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 - Storage interfaces, so the same API and UI read from SQLite or Postgres; a Postgres backend (one schema per organization) tested for identical results against SQLite; S3-compatible blob storage (AWS S3, R2, MinIO) with integrity checks on every read.
 - `glassbox server`: local accounts (argon2id), organizations, owner/admin/member roles and projects; members see their own and their projects' sessions, owners and admins see everything, enforced by Postgres row-level security; an append-only access log of every view and export.
 - Encryption at rest of full content with per-organization keys (crypto-shredding on deletion), and per-organization retention.
+- `glassbox login` / `logout`: connect a computer with a browser approval (RFC 8628 device flow); revocable per-device tokens, stored hashed.
 - Not yet: laptops syncing to the server, the team UI, alerts and a Docker image.
 
 ## [0.2.0] - not released yet (draft)

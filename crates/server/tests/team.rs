@@ -269,6 +269,100 @@ fn team_mode_signs_in_scopes_and_logs() -> R {
         assert_eq!(me["org"], org2.as_str());
         assert_eq!(me["orgs"].as_array().map(Vec::len), Some(2));
 
+        // Device login over HTTP: the laptop calls without a cookie or
+        // Origin; the member approves in the browser; the device can be
+        // listed and revoked; foreign origins are still refused.
+        let laptop = |path: &str, body: &Value| -> R<Request<Body>> {
+            Ok(Request::post(path)
+                .header(header::CONTENT_TYPE, "application/json")
+                .body(Body::from(body.to_string()))?)
+        };
+        let r = send(
+            &app,
+            laptop("/api/v1/device/code", &json!({"name": "ci laptop"}))?,
+        )
+        .await?;
+        assert_eq!(r.status(), StatusCode::OK);
+        let start = body_json(r).await?;
+        let (dc, uc) = (
+            start["device_code"]
+                .as_str()
+                .ok_or("device_code")?
+                .to_owned(),
+            start["user_code"].as_str().ok_or("user_code")?.to_owned(),
+        );
+        assert!(
+            start["verification_uri_complete"]
+                .as_str()
+                .is_some_and(|u| u.starts_with(ORIGIN))
+        );
+        let poll = |dc: &str| laptop("/api/v1/device/token", &json!({"device_code": dc}));
+        let r = send(&app, poll(&dc)?).await?;
+        assert_eq!(r.status(), StatusCode::BAD_REQUEST);
+        assert_eq!(body_json(r).await?["error"], "authorization_pending");
+        let evil = Request::post("/api/v1/device/code")
+            .header(header::ORIGIN, "https://evil.example.test")
+            .header(header::CONTENT_TYPE, "application/json")
+            .body(Body::from("{}"))?;
+        assert_eq!(send(&app, evil).await?.status(), StatusCode::FORBIDDEN);
+        let r = send(&app, get(&format!("/api/v1/device/pending?code={uc}"), "")?).await?;
+        assert_eq!(
+            r.status(),
+            StatusCode::UNAUTHORIZED,
+            "approval needs a sign-in"
+        );
+        let r = send(
+            &app,
+            get(&format!("/api/v1/device/pending?code={uc}"), &mu)?,
+        )
+        .await?;
+        assert_eq!(body_json(r).await?["device_name"], "ci laptop");
+        let approve = json!({"user_code": uc, "approve": true});
+        let no_origin = Request::post("/api/v1/device/approve")
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::COOKIE, &mu)
+            .body(Body::from(approve.to_string()))?;
+        assert_eq!(
+            send(&app, no_origin).await?.status(),
+            StatusCode::FORBIDDEN,
+            "browser endpoints need Origin"
+        );
+        let r = send(&app, post("/api/v1/device/approve", &mu, &approve)?).await?;
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        let r = send(&app, poll(&dc)?).await?;
+        assert_eq!(r.status(), StatusCode::OK);
+        let tok = body_json(r).await?;
+        assert_eq!(tok["org"], org2.as_str());
+        let token = tok["access_token"].as_str().ok_or("token")?.to_owned();
+        let r = send(&app, poll(&dc)?).await?;
+        assert_eq!(body_json(r).await?["error"], "expired_token", "issued once");
+        let list = body_json(send(&app, get("/api/v1/devices", &mu)?).await?).await?;
+        let id = list["devices"][0]["id"]
+            .as_str()
+            .ok_or("device id")?
+            .to_owned();
+        let r = send(
+            &app,
+            post(&format!("/api/v1/devices/{id}/revoke"), &m, &json!({}))?,
+        )
+        .await?;
+        assert_eq!(r.status(), StatusCode::NOT_FOUND, "only the owner revokes");
+        let r = send(
+            &app,
+            post(&format!("/api/v1/devices/{id}/revoke"), &mu, &json!({}))?,
+        )
+        .await?;
+        assert_eq!(r.status(), StatusCode::NO_CONTENT);
+        let r = send(
+            &app,
+            Request::post("/api/v1/device/logout")
+                .header(header::CONTENT_TYPE, "application/json")
+                .header(header::AUTHORIZATION, format!("Bearer {token}"))
+                .body(Body::from("{}"))?,
+        )
+        .await?;
+        assert_eq!(r.status(), StatusCode::UNAUTHORIZED, "already revoked");
+
         // Logout ends the login.
         let r = send(&app, post("/api/v1/logout", &m, &json!({}))?).await?;
         assert_eq!(r.status(), StatusCode::NO_CONTENT);

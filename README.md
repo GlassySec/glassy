@@ -100,6 +100,7 @@ If `glassbox` isn't found afterwards, open a new terminal (it's installed to `~/
 | `demo` | Five synthetic sessions in a throwaway temp folder. Your data is never touched. |
 | `purge [--yes]` | Delete glassbox's own data after a typed confirmation. |
 | `server run\|add-user\|add-org\|add-member\|…` | Preview: run and administer a team server on Postgres, with encryption at rest and retention ([docs/team-server.md](docs/team-server.md)). |
+| `login <server>` / `logout` | Preview: connect this computer to a team server (browser approval), or disconnect and revoke it ([docs/team-server.md](docs/team-server.md)). |
 
 Environment: `GLASSBOX_CLAUDE_DIR` (default `~/.claude`), `GLASSBOX_DATA_DIR`, `GLASSBOX_LOG`.
 
@@ -155,7 +156,8 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] `glassbox server`: accounts, organizations, roles, projects, per-user visibility enforced by Postgres, an append-only access log.
 - [x] Encryption at rest with per-organization keys.
 - [x] Retention policies per organization.
-- [ ] `glassbox login` and client-side-redacted sync; a team security overview in the UI.
+- [x] `glassbox login` / `logout` (browser device approval, revocable per-device tokens).
+- [ ] Client-side-redacted sync; a team security overview in the UI.
 - [ ] Slack and webhook alerts; OTLP and webhook exports; a Docker image and compose file.
 
 **Later**

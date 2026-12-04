@@ -427,3 +427,67 @@ export interface Inventory {
 export function fetchInventory(): Promise<Inventory> {
   return getJson<Inventory>("/api/v1/inventory");
 }
+
+// ---- Team server (V1 B3): sign-in and device approval ----------------------
+
+export interface TeamOrg {
+  org_id: string;
+  org_name: string;
+  role: "owner" | "admin" | "member";
+}
+
+export interface TeamMe {
+  user: { id: string; email: string; display_name: string };
+  orgs: TeamOrg[];
+  org: string | null;
+}
+
+/** A same-origin JSON POST (the team server refuses anything else). */
+async function postJson(path: string, body: unknown): Promise<Response> {
+  return fetch(path, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", Accept: "application/json" },
+    body: JSON.stringify(body),
+  });
+}
+
+/** The signed-in team user, or null when not signed in. */
+export async function fetchTeamMe(): Promise<TeamMe | null> {
+  try {
+    return await getJson<TeamMe>("/api/v1/me");
+  } catch (e) {
+    if (e instanceof SignInRequired) return null;
+    throw e;
+  }
+}
+
+/** Returns an error message, or null on success. */
+export async function teamSignIn(email: string, password: string): Promise<string | null> {
+  const resp = await postJson("/api/v1/login", { email, password });
+  if (resp.ok) return null;
+  if (resp.status === 429) return "Too many failed sign-ins. Try again later.";
+  if (resp.status === 401) return "Wrong email or password.";
+  return `Sign-in failed (HTTP ${resp.status}).`;
+}
+
+export async function selectTeamOrg(org: string): Promise<boolean> {
+  return (await postJson(`/api/v1/orgs/${encodeURIComponent(org)}/select`, {})).ok;
+}
+
+/** The device name waiting under a user code, or null if unknown/expired. */
+export async function fetchPendingDevice(code: string): Promise<string | null> {
+  try {
+    const d = await getJson<{ device_name: string }>(
+      `/api/v1/device/pending?code=${encodeURIComponent(code)}`,
+    );
+    return d.device_name;
+  } catch (e) {
+    if (e instanceof NotFound) return null;
+    throw e;
+  }
+}
+
+export async function decideDevice(code: string, approve: boolean): Promise<boolean> {
+  return (await postJson("/api/v1/device/approve", { user_code: code, approve })).ok;
+}

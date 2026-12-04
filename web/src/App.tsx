@@ -19,6 +19,7 @@ import { SessionsPage } from "@/pages/SessionsPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { ChainPage } from "@/pages/ChainPage";
 import { ToolsPage } from "@/pages/ToolsPage";
+import { DevicePage } from "@/pages/DevicePage";
 
 function Routes() {
   const path = usePathname();
@@ -145,7 +146,8 @@ export function App({ client }: { client?: QueryClient }) {
   const [queryClient] = useState(() => client ?? makeQueryClient());
   return (
     <QueryClientProvider client={queryClient}>
-      <Shell client={queryClient} />
+      {/* The team server's device approval page stands alone (no shell). */}
+      {window.location.pathname === "/device" ? <DevicePage /> : <Shell client={queryClient} />}
     </QueryClientProvider>
   );
 }

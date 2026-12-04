@@ -10,20 +10,7 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 
 ## 1. Now: housekeeping (about 15 minutes)
 
-- [ ] **Close Dependabot PR #1** (`@types/node` 24 → 26). **You.** Don't merge it: the project targets Node 24 (DECISIONS #59). On the PR page, comment `@dependabot ignore this major version`, or just close it.
-- [ ] **Restore GitHub Actions minutes.** **You.** Since 2026-12-04 02:51 UTC, every CI job fails in about a second with no runner and no logs. That's how GitHub behaves when a private repo's Actions minutes or spending limit run out (macOS bills at 10x, Windows at 2x).
-  1. Check *github.com → Settings → Billing and licensing* (Actions usage and budgets). The agent's read-only token can't see billing.
-  2. Fix it one of three ways: wait for the monthly reset, raise the Actions budget, or make the repo public (Actions are free for public repos).
-  3. Re-run the latest run on `main`.
-- [ ] **Check that CI is green.** **You** (or the agent, once step 3 is done). GitHub → *Actions* → the latest run on `main`. Every job should be green: Web, Rust (Linux, macOS, Windows), End-to-end (Playwright), Supply chain, Guard. If something is red, give the agent the job name, or set up step 3 so it can read the logs itself.
-- [ ] **Give the agent read access to CI** (recommended). **You**, in order:
-  1. Copy `.devcontainer/local.env.example` to `.devcontainer/local.env` and set `GLASSBOX_HOST_CLAUDE_PROJECTS` to your Claude Code `projects` folder as WSL sees it (for example `/mnt/c/Users/<you>/.claude/projects`). Otherwise the rebuilt container won't see your transcripts.
-  2. VS Code → **Dev Containers: Rebuild Container**. This installs the GitHub CLI and switches the container to the new `GLASSBOX_*` variable names.
-  3. On GitHub → *Settings → Developer settings → Fine-grained tokens* → *Generate new token*:
-     - Repository access: **only this repository**.
-     - Permissions: **Actions: Read**, **Contents: Read**, and **Pull requests: Read and write** (only if you want the agent to handle Dependabot PRs).
-     - Expiration: 30–90 days.
-  4. In a terminal **inside the container**, run `gh auth login` → GitHub.com → *Paste an authentication token*. Never paste the token into the chat. The token disappears when the container is rebuilt, and `gh auth logout` removes it at any time.
+- [x] Done: closed Dependabot PR #1, made the repo public (CI runs again, free), gave the agent read access to CI. CI is green on all three OSes.
 - [ ] **Optional:** let the agent compile-check Windows-only code. **You.** Add `static.rust-lang.org` to `.devcontainer/allowlist.txt` and rebuild.
 - [ ] **Remove the `lucide-react@1.84.0` release-age exemption** once that version is more than 3 days old (DECISIONS #31). **Agent.** Just ask.
 
@@ -40,7 +27,7 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 ## 3. GitHub repository settings (You)
 
 - [x] **Rename the repository**: done, it's `momo774/glassbox-agent`. In any **other** clone you have (for example in WSL outside the container), run `git remote set-url origin https://github.com/momo774/glassbox-agent.git`. Old URLs keep working via GitHub's redirect.
-- [ ] **Make the repository public** (when you're ready). First ask the **agent** to run `scripts/check-public-safety.sh --history` one more time and review the result. Everything already in history becomes public.
+- [x] **The repository is public.** Keep running `scripts/check-public-safety.sh --history` before pushes (the pre-push hook does).
 - [ ] *Settings → Code security*:
   - [ ] Private vulnerability reporting: **Enable**. Required: `SECURITY.md` and the issue form send reporters there.
   - [ ] Dependabot alerts and security updates: **Enable**.

@@ -164,6 +164,8 @@ jobs:
         run: cargo test -p glassbox-store --locked --test pg_parity -- --nocapture --test-threads=1
       - name: Team server API against Postgres
         run: cargo test -p glassbox-server --locked --test team -- --test-threads=1
+      - name: glassbox login and logout against a team server
+        run: cargo test -p glassbox-agent --locked --test login -- --test-threads=1
 
   e2e:
     name: End-to-end (Playwright, Chromium)

@@ -438,3 +438,13 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **Storage:** only SHA-256 hashes of device codes and tokens (`control_0004.sql`). Tokens are prefixed `gbxd_` so secret scanners can recognize them.
      - **Validity:** a token is valid only while it isn't revoked, its user isn't disabled, and the user is still a member of the org. Users list and revoke their own devices, and `revoke_device_token` serves `glassbox logout`.
      - **Next (part 2):** the HTTP endpoints, `glassbox login`/`logout` with the token in a private file, and the approval page in the UI.
+
+## V1, milestone B3 (part 2): `glassbox login`
+
+115. **`glassbox login <server>` / `logout`, the device endpoints and a standalone `/device` approval page.**
+     - **Endpoints:** the laptop's (`device/code`, `device/token`, `device/logout`) need no `Origin`, because they carry no cookie for a cross-site request to ride on. A foreign `Origin` is still refused, and starting logins is rate-limited server-wide. Browser endpoints keep the same-origin JSON rule.
+     - **Token storage:** `<data dir>/team.json`, created with mode 600 and restricted like the rest of the data dir (Windows: ACLs). An OS keychain was considered and deferred: it adds a dependency per platform, and the data dir already holds more sensitive data (full transcripts and the signing key) under the same protection.
+     - **Device names** default to `glassbox on <os>`, not the hostname, so nothing about the machine leaks unless the user chooses `--name`.
+     - **The server URL** must be HTTPS; HTTP only on localhost.
+     - **The approval page** stands alone (no app shell or live updates), uses react-query, shows untrusted text as text, and tells users to approve only a code from their own terminal (the device-flow phishing caveat).
+     - **Tests:** the real binary against a real server (login, approval, private file, refusing a second login, logout revocation), the HTTP flow in the team API test, and UI tests for the page.

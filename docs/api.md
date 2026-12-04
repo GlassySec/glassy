@@ -99,3 +99,22 @@ The team server (`docs/team-server.md`) serves the same read endpoints. Each req
   - Any request with a different `Origin`, or with `Sec-Fetch-Site: cross-site`, gets `403`.
   - The security headers are the same as in local mode.
 - **Logging:** every read and export is recorded in the organization's access log.
+
+### Device login (`glassbox login`, RFC 8628)
+
+Called by the laptop without a cookie (so no `Origin` is required, but a foreign `Origin` is still refused):
+
+| Endpoint | Does |
+|---|---|
+| `POST /api/v1/device/code` `{name}` | Starts a login: `{device_code, user_code, verification_uri, verification_uri_complete, expires_in, interval}`. Rate-limited server-wide (`429 slow_down`). |
+| `POST /api/v1/device/token` `{device_code}` | `400 {"error": "authorization_pending" \| "access_denied" \| "expired_token"}` until approved, then once `{access_token, token_type: "Bearer", device_id, org}`. |
+| `POST /api/v1/device/logout` (`Authorization: Bearer …`) | Revokes the calling device (`204`). |
+
+Called by a signed-in browser (same-origin rules as above):
+
+| Endpoint | Does |
+|---|---|
+| `GET /api/v1/device/pending?code=…` | `{device_name}` waiting under a code, or `404`. |
+| `POST /api/v1/device/approve` `{user_code, approve}` | Approves or denies it for the selected organization (`204`, or `404` if unknown, expired or used). Logged in the access log. |
+| `GET /api/v1/devices` | The user's devices: `{devices: [{id, org_id, name, created_at, last_seen_at, revoked_at}]}`. |
+| `POST /api/v1/devices/{id}/revoke` | Revokes one of the user's own devices (`204`, otherwise `404`). |

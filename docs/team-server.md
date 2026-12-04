@@ -3,9 +3,9 @@
 `glassbox server` runs glassbox for a team: one place where an organization's owners and admins can review every developer's agent activity, and members can review their own and their projects'. It's the same binary and the same read API as the local app. The local app is unchanged and never needs an account.
 
 **Status: in progress (V1 Phase B).**
-- **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, an append-only access log, encryption at rest of full content, and retention.
+- **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, an append-only access log, encryption at rest of full content, and retention, and `glassbox login` (laptops connect with a browser approval).
 - **Not yet:**
-  - developers' laptops syncing to it (`glassbox login` and sync, B3–B4);
+  - developers' laptops syncing to it (B4; `glassbox login` already connects them);
   - a sign-in page and team views in the UI (B5);
   - alerts and exports (B6);
   - a Docker image (B7).
@@ -69,3 +69,22 @@ See `docs/threat-model.md` for the full analysis and `docs/storage.md` for the s
   - The ledger, which holds only hashes and ids, so `verify` still checks the whole chain. It reports deleted blobs as removed by policy (`blobs_pruned`), not as tampering.
   - The access log.
 - **Not yet:** deleting objects from S3-compatible storage (they stay encrypted with the organization's key, and deleting the organization makes them unreadable).
+
+## Connecting a laptop: `glassbox login`
+
+```bash
+glassbox login https://glassbox.example.com     # prints a link and a code like BCDF-GHJK
+glassbox logout                                  # revokes this computer and forgets the token
+```
+
+This is the OAuth 2.0 device authorization flow (RFC 8628), the one the GitHub CLI uses:
+
+1. **Approve in the browser:** `login` prints a link to `<server>/device` and a short code. Open it, sign in, check that the code and computer name match your terminal, and approve the computer for an organization. Codes expire after 10 minutes and work once.
+2. **The token:** the laptop then receives a device token (`gbxd_…`) and keeps it in `team.json` in its data directory, readable only by you.
+   - The server stores only a hash of it.
+   - The token stops working when it's revoked, when the user is disabled, or when they leave the organization.
+   - Users list and revoke their devices with `GET /api/v1/devices` and `POST /api/v1/devices/{id}/revoke` (a UI comes with B5).
+3. **What the approver sees:** the computer's name defaults to `glassbox on <os>`, so your hostname isn't revealed (use `--name` to set one).
+4. **URLs:** the server must be `https://`; `http://` is accepted only for `localhost`.
+
+Logging in uploads nothing yet: sync arrives in B4.
