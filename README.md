@@ -4,7 +4,7 @@
 
 glassbox records everything your coding agents do (prompts, tool calls, shell commands, file edits, web fetches, MCP calls, subagents) in a tamper-evident local log. Its home screen is a security overview: risky actions, secrets the agents read, outside content that tried to steer them, new hosts and tools, and whether the log itself is intact. Every finding links to the exact moment in a replay. Nothing leaves your computer.
 
-> **Status: 0.2.0 is ready but not published yet** ([CHANGELOG](CHANGELOG.md)); the team server (v1.0) is planned in [docs/plan-v1.md](docs/plan-v1.md). Everything below works from source. Once released, install with `npx glassbox-agent`, `brew install momo774/tap/glassbox`, or the shell/PowerShell installers on the GitHub release; the command is `glassbox`.
+> **Status: 0.2.0 is ready but not published yet** ([CHANGELOG](CHANGELOG.md)); the self-hosted team server (v1.0) is in progress, with an early preview in [docs/team-server.md](docs/team-server.md). Everything below works from source. Once released, install with `npx glassbox-agent`, `brew install momo774/tap/glassbox`, or the shell/PowerShell installers on the GitHub release; the command is `glassbox`.
 
 <!-- GIF placeholder: the security overview, then a replay of a risky session from `glassbox demo` -->
 
@@ -34,7 +34,7 @@ glassbox records everything your coding agents do (prompts, tool calls, shell co
 - **It is** a security and audit record of what your coding agents did: what ran, what was read and changed, what looks risky and why, kept locally and verifiable.
 - **It isn't** a usage or cost dashboard, an observability or eval tool for improving agents, or a firewall: it records and flags, it never blocks the agent.
 - **It isn't** a compliance verdict: findings are evidence that may be relevant to SOC 2 or OWASP controls; an auditor decides compliance.
-- **It isn't** a cloud service: there is no account, no telemetry, and nothing leaves your machine.
+- **It isn't** a cloud service: the local app needs no account, sends no telemetry, and nothing leaves your machine. The optional team server (in progress) runs on your own infrastructure.
 
 ## Supported agents
 

@@ -1,6 +1,6 @@
 [package]
 name = "glassbox-agent"
-description = "A local-first flight recorder and session replay for AI coding agents."
+description = "Security and audit for AI coding agents: prove what they did, flag what matters, explain why it happened."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

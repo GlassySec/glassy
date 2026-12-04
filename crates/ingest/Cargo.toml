@@ -1,6 +1,6 @@
 [package]
 name = "glassbox-ingest"
-description = "Source adapters (Claude Code transcripts, hooks; Codex/Cursor stubs) for glassbox."
+description = "Source adapters for glassbox: Claude Code, Codex CLI, Gemini CLI, Cursor, hooks and OpenTelemetry."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

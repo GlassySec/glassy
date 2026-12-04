@@ -22,9 +22,9 @@ use glassbox_store::{DataDir, IngestWriter, Store};
 #[command(
     name = product::NAME,
     version = product::VERSION,
-    about = "A flight recorder and session replay for AI coding agents.",
-    long_about = "A flight recorder and session replay for AI coding agents.\n\n\
-                  Run with no arguments to import your Claude Code sessions and open the local UI."
+    about = "Security and audit for AI coding agents: prove what they did, flag what matters, explain why it happened.",
+    long_about = "Security and audit for AI coding agents: prove what they did, flag what matters, explain why it happened.\n\n\
+                  Run with no arguments to import your coding agents' sessions and open the local UI."
 )]
 struct Cli {
     #[command(subcommand)]

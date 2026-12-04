@@ -80,6 +80,14 @@ Transcript content is treated as **hostile** everywhere:
 - `glassbox demo` writes synthetic sessions into `<temp>/glassbox-demo/` (a folder marked by a `.glassbox-demo` file, which is the only kind of folder it will ever delete). It imports them into a database in that folder and serves them. It never reads or writes the real data directory or Claude Code folder.
 - `glassbox purge` deletes only the files glassbox creates in the data directory (the database, its WAL files, the signing key and the spool). It lists them first and asks for confirmation. Any other files are left alone.
 
+## Team server (V1, in progress)
+
+`glassbox server` serves the same read API and UI for teams (`docs/team-server.md`):
+- **Storage:** reads go through the `Backend`/`ReadStore` traits (`docs/storage.md`). The team server uses Postgres, with one schema per organization, plus optional S3-compatible blobs.
+- **Accounts and access:** a control-plane schema holds users (argon2id), organizations, roles, projects, login sessions and an append-only access log.
+- **Per-request readers:** each request gets a reader that switches to its organization's read-only database role. Postgres row-level security then limits members to their own and their projects' sessions.
+- **Not yet:** sync from laptops, the team UI, encryption at rest, retention, alerts.
+
 ## Where to extend
 
 - **A new agent:** implement `SourceAdapter` in `crates/ingest/src/adapters/`, map its ids to dedupe keys, and add synthetic fixtures and snapshot tests. See `docs/event-schema.md`.

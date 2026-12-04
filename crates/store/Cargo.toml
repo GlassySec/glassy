@@ -1,6 +1,6 @@
 [package]
 name = "glassbox-store"
-description = "SQLite storage, full-text search, blob store and hash-chained ledger for glassbox."
+description = "Storage for glassbox: SQLite and Postgres, full-text search, S3-compatible blobs and a hash-chained ledger."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

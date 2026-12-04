@@ -30,6 +30,7 @@ In scope, for example:
 - **`setup claude-code`:** damaging or leaking Claude Code settings.
 - **Tamper evidence:** ways to change the recorded history that `glassbox verify` doesn't detect, beyond the documented limits below.
 - **Supply chain:** issues in our build, release or dependency configuration.
+- **The team server (preview, `glassbox server`):** sign-in, sessions and CSRF; one user or organization seeing another's data; bypassing the access log; anything that lets a member read beyond their role (`docs/team-server.md`).
 
 Out of scope (documented limitations, not vulnerabilities):
 - **Someone with full control of your machine or user account** can read the database and rewrite the ledger together with its local signing key. Local checkpoints detect partial or accidental tampering, not a determined local attacker. See "Tamper evidence, honestly" in the README.

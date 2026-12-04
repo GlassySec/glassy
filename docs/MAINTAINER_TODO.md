@@ -47,7 +47,7 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
   - [ ] Secret scanning and **push protection**: **Enable** (free for public repos).
 - [ ] *Settings → Branches*: optionally protect `main` (require the CI checks to pass). Note: the agent currently pushes straight to `main`. If you require pull requests, tell it to open PRs instead.
 - [ ] **New maintainers:** when someone joins, point them to `MAINTAINERS.md` and `CONTRIBUTING.md`. Before their first commit they set up a private email, UTC commits, the safety hooks and their own `.git/info/safety-patterns`. Give them the smallest role that works (Write, not Admin).
-- [ ] *About* (repo home page): a description ("Local-first flight recorder and session replay for AI coding agents"), topics (`claude-code`, `ai-agents`, `observability`, `security`, `rust`), and later a social preview image.
+- [ ] *About* (repo home page): a description ("Security and audit for AI coding agents: prove what they did, flag what matters, explain why it happened"), topics (`claude-code`, `ai-agents`, `observability`, `security`, `rust`), and later a social preview image.
 
 ## 4. Registry accounts (You, once)
 
