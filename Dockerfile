@@ -5,7 +5,7 @@
 #   docker build -t glassbox-agent .
 #   docker compose up        # see compose.yaml and docs/team-server.md
 
-FROM node:24-trixie-slim AS web
+FROM node:26-trixie-slim AS web
 WORKDIR /src/web
 RUN corepack enable
 COPY web/package.json web/pnpm-lock.yaml web/pnpm-workspace.yaml ./
