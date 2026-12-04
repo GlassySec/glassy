@@ -267,11 +267,24 @@ impl std::fmt::Display for Problem {
 pub struct VerifyReport {
     pub records: u64,
     pub blobs_checked: u64,
+    /// Blobs the ledger references that were deleted by a retention policy
+    /// (team server); recorded, so not a problem.
+    pub blobs_pruned: u64,
     pub checkpoints: u64,
     pub last_checkpoint: Option<Checkpoint>,
     /// Records after the last checkpoint (not yet covered by a signature).
     pub uncovered: u64,
     pub problem: Option<Problem>,
+}
+
+/// Was `hash` deleted by a retention policy? (Team server only.)
+fn is_pruned(conn: &dyn crate::db::Db, hash: &str) -> Result<bool, Error> {
+    if conn.dialect() != crate::db::Dialect::Postgres {
+        return Ok(false);
+    }
+    Ok(conn
+        .query_one("SELECT 1 FROM pruned_blobs WHERE hash = ?1", &[hash.into()])?
+        .is_some())
 }
 
 fn check_blob(conn: &dyn crate::db::Db, seq: u64, hash: &str) -> Result<Option<Problem>, Error> {
@@ -379,9 +392,15 @@ pub fn verify(conn: &dyn crate::db::Db) -> Result<VerifyReport, Error> {
         };
         for hash in std::iter::once(&record.raw).chain(record.blobs.iter()) {
             report.blobs_checked += 1;
-            if let Some(p) = check_blob(conn, record.seq, hash)? {
-                report.problem = Some(p);
-                return Ok(report);
+            match check_blob(conn, record.seq, hash)? {
+                Some(Problem::MissingBlob { .. }) if is_pruned(conn, hash)? => {
+                    report.blobs_pruned += 1;
+                }
+                Some(p) => {
+                    report.problem = Some(p);
+                    return Ok(report);
+                }
+                None => {}
             }
         }
         while let Some(cp) = next_cp.peek() {

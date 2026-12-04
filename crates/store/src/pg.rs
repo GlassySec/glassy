@@ -413,6 +413,69 @@ pub fn copy_from(src: &dyn Db, dst: &PgDb) -> Result<u64, Error> {
     }
 }
 
+/// What a retention pass removed.
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct RetentionReport {
+    pub sessions: u64,
+    pub blobs: u64,
+}
+
+/// Delete sessions that ended before `cutoff_ms` (ms since the epoch), with
+/// their events, findings, file touches, usage, secret sightings and
+/// quarantined records, then blobs nothing references any more. Ledger
+/// records (hashes and ids only) stay, so the chain still verifies; deleted
+/// blobs are listed in `pruned_blobs`. One transaction.
+pub fn apply_retention(db: &PgDb, cutoff_ms: i64) -> Result<RetentionReport, Error> {
+    db.batch("BEGIN")?;
+    let result = (|| -> Result<RetentionReport, Error> {
+        db.batch(&format!(
+            "CREATE TEMP TABLE gone ON COMMIT DROP AS
+               SELECT id FROM sessions WHERE COALESCE(ended_at, started_at, updated_at) < {cutoff_ms};
+             DELETE FROM file_touches WHERE session_id IN (SELECT id FROM gone);
+             DELETE FROM message_usage WHERE session_id IN (SELECT id FROM gone);
+             DELETE FROM secret_sightings WHERE session_id IN (SELECT id FROM gone);
+             DELETE FROM quarantine WHERE session_id IN (SELECT id FROM gone);"
+        ))?;
+        // Events and their findings go with the session (ON DELETE CASCADE).
+        let sessions = db
+            .query(
+                "DELETE FROM sessions WHERE id IN (SELECT id FROM gone) RETURNING 1",
+                &[],
+            )?
+            .len() as u64;
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as i64)
+            .unwrap_or(0);
+        db.batch(&format!(
+            "CREATE TEMP TABLE unused ON COMMIT DROP AS
+               SELECT b.hash FROM blobs b WHERE NOT EXISTS (
+                 SELECT 1 FROM events e
+                 WHERE e.input_blob = b.hash OR e.output_blob = b.hash OR e.raw_blob = b.hash)
+               AND NOT EXISTS (SELECT 1 FROM quarantine q WHERE q.raw_blob = b.hash);
+             INSERT INTO pruned_blobs (hash, pruned_at) SELECT hash, {now} FROM unused
+               ON CONFLICT DO NOTHING;"
+        ))?;
+        let blobs = db
+            .query(
+                "DELETE FROM blobs WHERE hash IN (SELECT hash FROM unused) RETURNING 1",
+                &[],
+            )?
+            .len() as u64;
+        Ok(RetentionReport { sessions, blobs })
+    })();
+    match result {
+        Ok(r) => {
+            db.batch("COMMIT")?;
+            Ok(r)
+        }
+        Err(e) => {
+            let _ = db.batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
 /// The team server's storage: one Postgres database, one schema per org.
 #[derive(Debug, Clone)]
 pub struct PostgresBackend {

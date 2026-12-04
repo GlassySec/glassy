@@ -77,6 +77,16 @@ pub enum ServerCmd {
         #[arg(long)]
         email: String,
     },
+    /// Keep an organization's sessions for N days (`--days 0` keeps them
+    /// forever). Older sessions and their content are deleted hourly.
+    SetRetention {
+        #[arg(long)]
+        org: String,
+        #[arg(long)]
+        days: i32,
+    },
+    /// Apply every organization's retention policy now.
+    ApplyRetention,
     /// Print an organization's access log (newest first).
     AccessLog {
         #[arg(long)]
@@ -172,13 +182,38 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
                     "warning: {origin} is not HTTPS; cookies won't be marked Secure. Use HTTPS for real teams."
                 );
             }
+            let ctl = Arc::new(ctl);
+            // Retention: once at start, then hourly.
+            let retention = ctl.clone();
+            std::thread::Builder::new()
+                .name("glassbox-retention".into())
+                .spawn(move || {
+                    loop {
+                        match retention.apply_all_retention() {
+                            Ok(done) => {
+                                for (org, r) in
+                                    done.iter().filter(|(_, r)| r.sessions + r.blobs > 0)
+                                {
+                                    tracing::info!(
+                                        org,
+                                        sessions = r.sessions,
+                                        blobs = r.blobs,
+                                        "retention applied"
+                                    );
+                                }
+                            }
+                            Err(e) => tracing::warn!(error = %e, "retention failed"),
+                        }
+                        std::thread::sleep(std::time::Duration::from_secs(3600));
+                    }
+                })?;
             let state = TeamState::new(
                 TeamConfig {
                     database_url: url,
                     public_origin: origin.clone(),
                     blobs: None,
                 },
-                Arc::new(ctl),
+                ctl,
             );
             eprintln!("glassbox team server on http://{listen} (public URL {origin})");
             team::serve(state, listen)?;
@@ -221,6 +256,22 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
             }
             ctl.add_project_member(&org, &project, &uid)?;
             println!("{email} can now see project {project}");
+        }
+        ServerCmd::SetRetention { org, days } => {
+            ctl.set_retention(&org, (days > 0).then_some(days))?;
+            if days > 0 {
+                println!("{org} keeps sessions for {days} days");
+            } else {
+                println!("{org} keeps sessions forever");
+            }
+        }
+        ServerCmd::ApplyRetention => {
+            for (org, r) in ctl.apply_all_retention()? {
+                println!(
+                    "{org}: deleted {} sessions and {} blobs",
+                    r.sessions, r.blobs
+                );
+            }
         }
         ServerCmd::AccessLog { org, limit } => {
             for e in ctl.access_log(&org, limit)? {

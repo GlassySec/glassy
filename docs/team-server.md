@@ -3,11 +3,10 @@
 `glassbox server` runs glassbox for a team: one place where an organization's owners and admins can review every developer's agent activity, and members can review their own and their projects'. It's the same binary and the same read API as the local app. The local app is unchanged and never needs an account.
 
 **Status: in progress (V1 Phase B).**
-- **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, an append-only access log, and encryption at rest of full content.
+- **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, an append-only access log, encryption at rest of full content, and retention.
 - **Not yet:**
   - developers' laptops syncing to it (`glassbox login` and sync, B3–B4);
   - a sign-in page and team views in the UI (B5);
-  - retention (B2, next);
   - alerts and exports (B6);
   - a Docker image (B7).
 
@@ -60,3 +59,13 @@ See `docs/threat-model.md` for the full analysis and `docs/storage.md` for the s
 - **What isn't:** redacted previews and search text. They stay readable so the server can search them. Redaction is pattern-based: known secret formats are removed on the laptop and only keyed fingerprints are kept, but a secret in an unrecognized format could appear in a preview.
 - **Deleting an organization** destroys its key first, so leftover copies (backups, a bucket) can't be decrypted.
 - **Back up the master key.** Without it, stored content can't be read. Anyone holding both the key file and the database can read everything, so store them apart.
+
+## Retention
+
+`glassbox server set-retention --org acme --days 90` keeps an organization's sessions for 90 days (`--days 0` keeps them forever, the default). The server applies every policy at start and then hourly; `glassbox server apply-retention` runs it immediately.
+
+- **What's deleted:** sessions that ended before the cutoff, with their events, findings, file touches, usage, secret sightings and quarantined records, then any content blob nothing references any more.
+- **What's kept:**
+  - The ledger, which holds only hashes and ids, so `verify` still checks the whole chain. It reports deleted blobs as removed by policy (`blobs_pruned`), not as tampering.
+  - The access log.
+- **Not yet:** deleting objects from S3-compatible storage (they stay encrypted with the organization's key, and deleting the organization makes them unreadable).

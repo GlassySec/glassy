@@ -19,10 +19,14 @@ use crate::crypto::{MasterKey, OrgCipher};
 use crate::{Error, pg};
 
 const SCHEMA: &str = "glassbox_control";
-const DDL: &str = include_str!("../migrations-pg/control_0001.sql");
-const DDL_2: &str = include_str!("../migrations-pg/control_0002.sql");
+/// Control-schema migrations, applied in order, each once.
+const MIGRATIONS: &[&str] = &[
+    include_str!("../migrations-pg/control_0001.sql"),
+    include_str!("../migrations-pg/control_0002.sql"),
+    include_str!("../migrations-pg/control_0003.sql"),
+];
 /// Version of the control schema (`meta.control_schema_version`).
-pub const CONTROL_SCHEMA_VERSION: i64 = 2;
+pub const CONTROL_SCHEMA_VERSION: usize = MIGRATIONS.len();
 
 /// Shortest accepted password.
 pub const MIN_PASSWORD_LEN: usize = 12;
@@ -179,43 +183,29 @@ impl Control {
             master: None,
         };
         c.with(|cl| {
-            let exists = cl
+            let mut tx = cl.transaction()?;
+            // One process migrates at a time.
+            tx.batch_execute("SELECT pg_advisory_xact_lock(7316541)")?;
+            tx.batch_execute(&format!(
+                "CREATE SCHEMA IF NOT EXISTS {SCHEMA}; SET LOCAL search_path TO {SCHEMA};
+                 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);"
+            ))?;
+            let current: usize = tx
                 .query_opt(
-                    "SELECT 1 FROM information_schema.schemata WHERE schema_name = $1",
-                    &[&SCHEMA],
+                    "SELECT value FROM meta WHERE key = 'control_schema_version'",
+                    &[],
                 )?
-                .is_some();
-            if !exists {
-                let mut tx = cl.transaction()?;
-                tx.batch_execute(&format!(
-                    "CREATE SCHEMA {SCHEMA}; SET LOCAL search_path TO {SCHEMA};"
-                ))?;
-                tx.batch_execute(DDL)?;
-                tx.batch_execute(DDL_2)?;
+                .and_then(|r| r.get::<_, String>(0).parse().ok())
+                .unwrap_or(0);
+            for (i, sql) in MIGRATIONS.iter().enumerate().skip(current) {
+                tx.batch_execute(sql)?;
                 tx.execute(
-                    "INSERT INTO meta (key, value) VALUES ('control_schema_version', $1)",
-                    &[&CONTROL_SCHEMA_VERSION.to_string()],
+                    "INSERT INTO meta (key, value) VALUES ('control_schema_version', $1)
+                     ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                    &[&(i + 1).to_string()],
                 )?;
-                tx.commit()?;
-            } else {
-                let version: Option<String> = cl
-                    .query_opt(
-                        "SELECT value FROM glassbox_control.meta WHERE key = 'control_schema_version'",
-                        &[],
-                    )?
-                    .map(|r| r.get(0));
-                if version.as_deref() == Some("1") {
-                    let mut tx = cl.transaction()?;
-                    tx.batch_execute(&format!("SET LOCAL search_path TO {SCHEMA};"))?;
-                    tx.batch_execute(DDL_2)?;
-                    tx.execute(
-                        "UPDATE meta SET value = '2' WHERE key = 'control_schema_version'",
-                        &[],
-                    )?;
-                    tx.commit()?;
-                }
             }
-            Ok(())
+            tx.commit()
         })?;
         Ok(c)
     }
@@ -546,6 +536,60 @@ impl Control {
         let hash = sha256_hex(token.as_bytes());
         self.with(|c| c.execute("DELETE FROM auth_sessions WHERE token_hash = $1", &[&hash]))?;
         Ok(())
+    }
+
+    // ---- retention -------------------------------------------------------
+
+    /// Keep an organization's sessions for `days` (1–36500), or forever
+    /// (`None`).
+    pub fn set_retention(&self, org: &str, days: Option<i32>) -> Result<(), Error> {
+        if days.is_some_and(|d| !(1..=36_500).contains(&d)) {
+            return Err(Error::Db("retention must be 1 to 36500 days".into()));
+        }
+        let n = self.with(|c| {
+            c.execute(
+                "UPDATE orgs SET retention_days = $2 WHERE id = $1",
+                &[&org, &days],
+            )
+        })?;
+        if n == 0 {
+            return Err(Error::Db(format!("no organization {org:?}")));
+        }
+        Ok(())
+    }
+
+    pub fn retention(&self, org: &str) -> Result<Option<i32>, Error> {
+        self.with(|c| {
+            Ok(
+                c.query_opt("SELECT retention_days FROM orgs WHERE id = $1", &[&org])?
+                    .and_then(|r| r.get(0)),
+            )
+        })
+    }
+
+    /// Apply an organization's retention policy now (no-op without one).
+    pub fn apply_retention(&self, org: &str) -> Result<pg::RetentionReport, Error> {
+        let Some(days) = self.retention(org)? else {
+            return Ok(pg::RetentionReport::default());
+        };
+        let cutoff = now_ms().saturating_sub(i64::from(days) * 86_400_000);
+        pg::apply_retention(&pg::PgDb::connect(&self.url, org)?, cutoff)
+    }
+
+    /// Apply every organization's policy (the server runs this hourly).
+    pub fn apply_all_retention(&self) -> Result<Vec<(String, pg::RetentionReport)>, Error> {
+        let orgs: Vec<String> = self.with(|c| {
+            Ok(c.query(
+                "SELECT id FROM orgs WHERE retention_days IS NOT NULL ORDER BY id",
+                &[],
+            )?
+            .into_iter()
+            .map(|r| r.get(0))
+            .collect())
+        })?;
+        orgs.into_iter()
+            .map(|o| self.apply_retention(&o).map(|r| (o, r)))
+            .collect()
     }
 
     // ---- access log ------------------------------------------------------

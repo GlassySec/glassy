@@ -421,3 +421,12 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **Crypto-shredding:** deleting an org deletes its wrapped key before its data.
      - **Dependency:** `aes-gcm` (RustCrypto, MIT/Apache); authenticated encryption is never hand-written.
      - **Limit:** whoever holds both the master key and the database can read everything (stated in `docs/team-server.md`). KMS integration is later.
+
+## V1, milestone B2c: retention
+
+113. **Per-organization retention, applied hourly by the server.**
+     - **Policy:** `orgs.retention_days` (control migration 0003; NULL keeps everything). A pass deletes sessions that ended before the cutoff and everything keyed to them, then unreferenced blobs, in one transaction.
+     - **The ledger stays:** its records hold only hashes and ids, and the tamper-evident chain is the point. Deleted blobs go into `pruned_blobs`, and verification reports them as `blobs_pruned` instead of `MissingBlob`. Deletion by policy is recorded, never silent.
+     - **The access log stays:** it is evidence (#109).
+     - **Control-schema migrations** are now an ordered list applied under an advisory lock, so several server processes can start at once.
+     - **Not yet:** deleting S3 objects. They remain encrypted, and org deletion shreds their key.

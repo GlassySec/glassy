@@ -632,3 +632,95 @@ fn blobs_are_encrypted_at_rest_and_shredded_with_the_org() -> R {
     ctl.delete_org(&other)?;
     Ok(())
 }
+
+/// Retention (V1 B2c): old sessions and everything that belongs to them are
+/// deleted; the ledger still verifies (deleted blobs are reported as pruned);
+/// a second pass is a no-op.
+#[test]
+fn retention_deletes_old_sessions_and_keeps_the_chain_verifiable() -> R {
+    use glassbox_store::crypto::MasterKey;
+    use glassbox_store::team::Control;
+    let Some(pg) = start_pg()? else {
+        return Ok(());
+    };
+    let tmp = tempfile::tempdir()?;
+    let sqlite = sqlite_store(tmp.path())?;
+    let ctl =
+        Control::open(&pg.url)?.with_master_key(MasterKey::from_hex(&MasterKey::generate_hex()?)?);
+    let org = format!("ret_{}", std::process::id());
+    ctl.create_org(&org, "Ret")?;
+    let cipher = ctl.org_cipher(&org)?.ok_or("org key")?;
+    let db = PgDb::connect(&pg.url, &org)?.with_cipher(cipher.clone());
+    pg::copy_from(sqlite.conn(), &db)?;
+    let total = db.query("SELECT count(*) FROM sessions", &[])?[0].int(0)?;
+    assert!(total > 2);
+
+    // Everything is a year old except sess-normal.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis() as i64;
+    let year = 365 * 86_400_000_i64;
+    db.query(
+        "UPDATE sessions SET started_at = ?1, ended_at = ?1, updated_at = ?1 RETURNING 1",
+        &[(now - year).into()],
+    )?;
+    db.query(
+        "UPDATE sessions SET started_at = ?1, ended_at = ?1 WHERE id = 'sess-normal' RETURNING 1",
+        &[now.into()],
+    )?;
+
+    assert!(ctl.set_retention(&org, Some(0)).is_err());
+    assert!(ctl.set_retention("no_such_org", Some(30)).is_err());
+    assert_eq!(
+        ctl.apply_retention(&org)?,
+        pg::RetentionReport::default(),
+        "no policy, no deletion"
+    );
+    ctl.set_retention(&org, Some(30))?;
+    let r = ctl.apply_retention(&org)?;
+    assert_eq!(r.sessions as i64, total - 1);
+    assert!(r.blobs > 0);
+
+    let reader = PostgresBackend::new(&pg.url, &org)?
+        .with_cipher(cipher)
+        .reader()?;
+    let left: Vec<String> = reader
+        .list_sessions(100, 0)?
+        .into_iter()
+        .map(|s| s.id)
+        .collect();
+    assert_eq!(left, vec!["sess-normal".to_owned()]);
+    for (table, col) in [
+        ("events", "session_id"),
+        ("file_touches", "session_id"),
+        ("message_usage", "session_id"),
+        ("secret_sightings", "session_id"),
+    ] {
+        let n = db.query(
+            &format!("SELECT count(*) FROM {table} WHERE {col} <> 'sess-normal'"),
+            &[],
+        )?;
+        assert_eq!(n[0].int(0)?, 0, "{table}");
+    }
+    let orphans = db.query(
+        "SELECT count(*) FROM risk_tags t WHERE NOT EXISTS (SELECT 1 FROM events e WHERE e.id = t.event_id)",
+        &[],
+    )?;
+    assert_eq!(orphans[0].int(0)?, 0);
+    // The kept session's content is intact; the chain still verifies.
+    let page = reader
+        .session_events("sess-normal", 1000, 0)?
+        .ok_or("kept")?;
+    assert!(!page.events.is_empty());
+    let v = reader.verify()?;
+    assert_eq!(v.problem.map(|p| p.to_string()), None);
+    assert_eq!(v.blobs_pruned, r.blobs.max(v.blobs_pruned));
+    assert!(v.blobs_pruned > 0);
+
+    // Idempotent.
+    assert_eq!(ctl.apply_retention(&org)?, pg::RetentionReport::default());
+    ctl.set_retention(&org, None)?;
+    assert_eq!(ctl.retention(&org)?, None);
+    ctl.delete_org(&org)?;
+    Ok(())
+}

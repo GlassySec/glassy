@@ -86,7 +86,8 @@ Transcript content is treated as **hostile** everywhere:
 - **Storage:** reads go through the `Backend`/`ReadStore` traits (`docs/storage.md`). The team server uses Postgres, with one schema per organization, plus optional S3-compatible blobs.
 - **Accounts and access:** a control-plane schema holds users (argon2id), organizations, roles, projects, login sessions and an append-only access log.
 - **Per-request readers:** each request gets a reader that switches to its organization's read-only database role. Postgres row-level security then limits members to their own and their projects' sessions.
-- **Not yet:** sync from laptops, the team UI, encryption at rest, retention, alerts.
+- **Encryption and retention:** full content is encrypted with per-organization keys wrapped by a master key file, and an hourly pass applies each organization's retention policy while keeping the ledger verifiable.
+- **Not yet:** sync from laptops, the team UI, alerts.
 
 ## Where to extend
 

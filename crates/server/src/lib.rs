@@ -564,6 +564,7 @@ async fn verify(Src(backend): Src) -> Response {
             "ok": r.problem.is_none(),
             "records": r.records,
             "blobs_checked": r.blobs_checked,
+            "blobs_pruned": r.blobs_pruned,
             "checkpoints": r.checkpoints,
             "uncovered": r.uncovered,
             "last_checkpoint_at": r.last_checkpoint.as_ref().map(|c| c.time),

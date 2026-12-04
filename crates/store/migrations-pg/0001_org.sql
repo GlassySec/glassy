@@ -221,3 +221,11 @@ CREATE TABLE checkpoints (
     created_at BIGINT NOT NULL,
     body       TEXT COLLATE "C" NOT NULL
 );
+
+-- Blobs deleted by the organization's retention policy (V1 B2c). The ledger
+-- keeps its records (hashes and ids only), so verification still checks the
+-- chain and reports these blobs as removed by policy, not as tampering.
+CREATE TABLE pruned_blobs (
+    hash      TEXT COLLATE "C" PRIMARY KEY,
+    pruned_at BIGINT NOT NULL
+);

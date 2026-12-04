@@ -2,7 +2,7 @@
 -- projects, login sessions and the access log. Lives in its own schema
 -- (glassbox_control); each organization's data lives in org_<id>.
 
-CREATE TABLE meta (
+CREATE TABLE IF NOT EXISTS meta (
     key   TEXT PRIMARY KEY,
     value TEXT NOT NULL
 );
