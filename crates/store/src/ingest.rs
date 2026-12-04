@@ -394,11 +394,14 @@ fn put_text_blob(conn: &Connection, text: &str) -> Result<String, Error> {
     Ok(b.hash)
 }
 
-pub(crate) fn read_blob(conn: &Connection, hash: &str) -> Result<Option<Vec<u8>>, Error> {
-    let row: Option<(String, i64, Vec<u8>)> = conn
-        .prepare_cached("SELECT codec, size, data FROM blobs WHERE hash = ?1")?
-        .query_row([hash], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
-        .optional()?;
+pub(crate) fn read_blob(db: &dyn crate::db::Db, hash: &str) -> Result<Option<Vec<u8>>, Error> {
+    let row: Option<(String, i64, Vec<u8>)> = match db.query_one(
+        "SELECT codec, size, data FROM blobs WHERE hash = ?1",
+        &[hash.into()],
+    )? {
+        Some(r) => Some((r.text(0)?, r.int(1)?, r.opt_blob(2)?.unwrap_or_default())),
+        None => None,
+    };
     Ok(match row {
         None => None,
         Some((codec, _, data)) if codec == "raw" => Some(data),

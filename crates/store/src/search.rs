@@ -6,10 +6,10 @@
 //! as `high` meaning "at least", or a rule-id prefix), `project:`,
 //! `session:`, `after:` and `before:` (RFC 3339 or `YYYY-MM-DD`, UTC).
 
+use crate::db::{Db, Dialect, Value as DbValue};
 use glassbox_core::Severity;
 use glassbox_core::time::parse_rfc3339_ms;
-use rusqlite::types::Value as SqlValue;
-use rusqlite::{Connection, params_from_iter};
+use rusqlite::Connection;
 use serde::Serialize;
 
 use crate::Error;
@@ -290,10 +290,64 @@ fn like_escape(v: &str) -> String {
         .replace('_', "\\_")
 }
 
+/// The indexed text of an event for backends without FTS5 (Postgres stores
+/// it in `events.search_body`): the same columns as [`BODY_SQL`], with the
+/// highlight markers stripped.
+pub fn search_body(parts: &[Option<&str>]) -> String {
+    parts
+        .iter()
+        .flatten()
+        .copied()
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace([HIT_OPEN, HIT_CLOSE], " ")
+}
+
+/// A snippet around the first term found in `body`, with the term marked
+/// (backends without FTS5 snippets).
+fn snippet_of(body: &str, terms: &[String]) -> String {
+    let lower = body.to_lowercase();
+    // Lowercasing can change byte lengths for some scripts; fall back to the
+    // start of the text if offsets don't line up.
+    let found = terms
+        .iter()
+        .filter_map(|t| lower.find(&t.to_lowercase()).map(|i| (i, t.len())))
+        .min_by_key(|(i, _)| *i)
+        .filter(|(i, n)| {
+            lower.len() == body.len() && body.is_char_boundary(*i) && body.is_char_boundary(i + n)
+        });
+    let Some((at, n)) = found else {
+        return body.chars().take(200).collect();
+    };
+    let start = body[..at]
+        .char_indices()
+        .rev()
+        .nth(60)
+        .map_or(0, |(i, _)| i);
+    let end = body[at + n..]
+        .char_indices()
+        .nth(100)
+        .map_or(body.len(), |(i, _)| at + n + i);
+    let mut s = String::new();
+    if start > 0 {
+        s.push('…');
+    }
+    s.push_str(&body[start..at]);
+    s.push(HIT_OPEN);
+    s.push_str(&body[at..at + n]);
+    s.push(HIT_CLOSE);
+    s.push_str(&body[at + n..end]);
+    if end < body.len() {
+        s.push('…');
+    }
+    s
+}
+
 /// Run a parsed query. Newest first.
-pub fn run(conn: &Connection, q: &Query, limit: i64, offset: i64) -> Result<Results, Error> {
-    let mut args: Vec<SqlValue> = Vec::new();
-    let mut arg = |v: SqlValue| {
+pub fn run(db: &dyn Db, q: &Query, limit: i64, offset: i64) -> Result<Results, Error> {
+    let pg = db.dialect() == Dialect::Postgres;
+    let mut args: Vec<DbValue> = Vec::new();
+    let mut arg = |v: DbValue| {
         args.push(v);
         format!("?{}", args.len())
     };
@@ -303,6 +357,12 @@ pub fn run(conn: &Connection, q: &Query, limit: i64, offset: i64) -> Result<Resu
             "events e".to_owned(),
             "substr(COALESCE(e.text_preview, e.input_preview, e.output_preview, e.file_path, ''), 1, 200)".to_owned(),
         )
+    } else if pg {
+        for t in &q.terms {
+            let p = arg(DbValue::Text(like_contains(t)));
+            wheres.push(format!("e.search_body LIKE {p} ESCAPE '\\'"));
+        }
+        ("events e".to_owned(), "e.search_body".to_owned())
     } else {
         let fts = q
             .terms
@@ -310,7 +370,7 @@ pub fn run(conn: &Connection, q: &Query, limit: i64, offset: i64) -> Result<Resu
             .map(|t| format!("\"{}\"", t.replace('"', "\"\"")))
             .collect::<Vec<_>>()
             .join(" AND ");
-        let p = arg(SqlValue::Text(fts));
+        let p = arg(DbValue::Text(fts));
         wheres.push(format!("events_fts MATCH {p}"));
         (
             "events_fts JOIN events e ON e.id = events_fts.event_id".to_owned(),
@@ -318,14 +378,14 @@ pub fn run(conn: &Connection, q: &Query, limit: i64, offset: i64) -> Result<Resu
         )
     };
     for t in &q.tools {
-        let p = arg(SqlValue::Text(like_escape(t).replace('*', "%")));
+        let p = arg(DbValue::Text(like_escape(t).replace('*', "%")));
         wheres.push(format!("e.tool_name LIKE {p} ESCAPE '\\'"));
     }
     if !q.kinds.is_empty() {
         let ps: Vec<String> = q
             .kinds
             .iter()
-            .map(|k| arg(SqlValue::Text(k.clone())))
+            .map(|k| arg(DbValue::Text(k.clone())))
             .collect();
         wheres.push(format!("e.kind IN ({})", ps.join(",")));
     }
@@ -333,19 +393,19 @@ pub fn run(conn: &Connection, q: &Query, limit: i64, offset: i64) -> Result<Resu
         let ps: Vec<String> = q
             .surfaces
             .iter()
-            .map(|s| arg(SqlValue::Text(s.clone())))
+            .map(|s| arg(DbValue::Text(s.clone())))
             .collect();
         wheres.push(format!("e.surface IN ({})", ps.join(",")));
     }
     for path in &q.paths {
-        let p = arg(SqlValue::Text(like_contains(path)));
+        let p = arg(DbValue::Text(like_contains(path)));
         wheres.push(format!(
             "(e.file_path LIKE {p} ESCAPE '\\' OR (e.kind = 'shell_command' AND e.input_preview LIKE {p} ESCAPE '\\'))"
         ));
     }
     for c in &q.controls {
-        let p = arg(SqlValue::Text(c.clone()));
-        let pl = arg(SqlValue::Text(format!("{}:%", like_escape(c))));
+        let p = arg(DbValue::Text(c.clone()));
+        let pl = arg(DbValue::Text(format!("{}:%", like_escape(c))));
         wheres.push(format!(
             "EXISTS (SELECT 1 FROM risk_tags t, json_each(t.controls) j WHERE t.event_id = e.id AND (j.value = {p} OR j.value LIKE {pl} ESCAPE '\\'))"
         ));
@@ -354,36 +414,36 @@ pub fn run(conn: &Connection, q: &Query, limit: i64, offset: i64) -> Result<Resu
         None => {}
         Some(RiskFilter::Any) => wheres.push("e.risk_max > 0".into()),
         Some(RiskFilter::AtLeast(s)) => {
-            let p = arg(SqlValue::Integer(s.rank()));
+            let p = arg(DbValue::Int(s.rank()));
             wheres.push(format!("e.risk_max >= {p}"));
         }
         Some(RiskFilter::Rule(r)) => {
-            let p = arg(SqlValue::Text(format!("{}%", like_escape(r))));
+            let p = arg(DbValue::Text(format!("{}%", like_escape(r))));
             wheres.push(format!(
                 "EXISTS (SELECT 1 FROM risk_tags t WHERE t.event_id = e.id AND t.rule_id LIKE {p} ESCAPE '\\')"
             ));
         }
     }
     for proj in &q.projects {
-        let p = arg(SqlValue::Text(like_contains(proj)));
+        let p = arg(DbValue::Text(like_contains(proj)));
         wheres.push(format!("s.project_path LIKE {p} ESCAPE '\\'"));
     }
     for sid in &q.sessions {
-        let p = arg(SqlValue::Text(format!("{}%", like_escape(sid))));
+        let p = arg(DbValue::Text(format!("{}%", like_escape(sid))));
         wheres.push(format!("e.session_id LIKE {p} ESCAPE '\\'"));
     }
     if let Some(a) = q.after {
-        let p = arg(SqlValue::Integer(a));
+        let p = arg(DbValue::Int(a));
         wheres.push(format!("e.ts >= {p}"));
     }
     if let Some(b) = q.before {
-        let p = arg(SqlValue::Integer(b));
+        let p = arg(DbValue::Int(b));
         wheres.push(format!("e.ts < {p}"));
     }
-    let lim = arg(SqlValue::Integer(limit + 1));
-    let off = arg(SqlValue::Integer(offset));
+    let lim = arg(DbValue::Int(limit + 1));
+    let off = arg(DbValue::Int(offset));
     let where_sql = if wheres.is_empty() {
-        "1".to_owned()
+        "1 = 1".to_owned()
     } else {
         wheres.join(" AND ")
     };
@@ -394,23 +454,29 @@ pub fn run(conn: &Connection, q: &Query, limit: i64, offset: i64) -> Result<Resu
          ORDER BY e.ts DESC, e.seq DESC
          LIMIT {lim} OFFSET {off}"
     );
-    let mut stmt = conn.prepare(&sql)?;
-    let mut hits: Vec<Hit> = stmt
-        .query_map(params_from_iter(args.iter()), |r| {
-            let snippet: Option<String> = r.get(8)?;
+    let mut hits: Vec<Hit> = db
+        .query(&sql, &args)?
+        .iter()
+        .map(|r| {
+            let raw = r.opt_text(8)?.unwrap_or_default();
+            let snippet = if pg && !q.terms.is_empty() {
+                snippet_of(&raw, &q.terms)
+            } else {
+                raw
+            };
             Ok(Hit {
-                event_id: r.get(0)?,
-                session_id: r.get(1)?,
-                ts: r.get(2)?,
-                kind: r.get(3)?,
-                tool_name: r.get(4)?,
-                risk_max: Severity::from_rank(r.get(5)?),
-                session_title: r.get(6)?,
-                project_path: r.get(7)?,
-                snippet: segments(&snippet.unwrap_or_default()),
+                event_id: r.text(0)?,
+                session_id: r.text(1)?,
+                ts: r.int(2)?,
+                kind: r.text(3)?,
+                tool_name: r.opt_text(4)?,
+                risk_max: Severity::from_rank(r.int(5)?),
+                session_title: r.opt_text(6)?,
+                project_path: r.opt_text(7)?,
+                snippet: segments(&snippet),
             })
-        })?
-        .collect::<Result<_, _>>()?;
+        })
+        .collect::<Result<_, Error>>()?;
     let more = hits.len() as i64 > limit;
     hits.truncate(usize::try_from(limit).unwrap_or(0));
     Ok(Results { hits, more })

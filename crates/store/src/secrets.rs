@@ -13,6 +13,8 @@ use glassbox_core::Event;
 use glassbox_core::secrets::{self, Channel, SecretFlow, SecretSource};
 use rusqlite::{Connection, OptionalExtension, params};
 
+use crate::db::Db;
+
 use crate::Error;
 
 const META_KEY: &str = "secret_fingerprint_key";
@@ -119,42 +121,64 @@ pub(crate) fn observe(
 }
 
 /// The stored secret flow of an event (for re-tagging), if it sent secrets.
-pub(crate) fn flow(conn: &Connection, event_id: &str) -> Result<Option<SecretFlow>, Error> {
-    let channel: Option<String> = conn
-        .prepare_cached(
-            "SELECT channel FROM secret_sightings WHERE event_id = ?1 AND direction = 'sent' LIMIT 1",
+pub(crate) fn flow(db: &dyn Db, event_id: &str) -> Result<Option<SecretFlow>, Error> {
+    let Some(channel) = db
+        .query_one(
+            "SELECT channel FROM secret_sightings WHERE event_id = ?1 AND direction = 'sent' ORDER BY channel LIMIT 1",
+            &[event_id.into()],
         )?
-        .query_row([event_id], |r| r.get(0))
-        .optional()?;
-    let Some(channel) = channel.as_deref().and_then(Channel::parse) else {
+        .map(|r| r.opt_text(0))
+        .transpose()?
+        .flatten()
+        .as_deref()
+        .and_then(Channel::parse)
+    else {
         return Ok(None);
     };
-    // For each secret this event sent, the earliest earlier sighting.
-    let sources: Vec<SecretSource> = conn
-        .prepare_cached(
-            "SELECT s.kind, seen.event_id, e.kind
-             FROM secret_sightings s
-             JOIN events me ON me.id = s.event_id
-             JOIN secret_sightings seen ON seen.fingerprint = s.fingerprint AND seen.direction = 'seen'
-               AND seen.event_id <> s.event_id
-               AND (seen.ts < me.ts OR (seen.ts = me.ts AND seen.event_id IN
-                    (SELECT id FROM events WHERE session_id = me.session_id AND seq < me.seq)))
-             JOIN events e ON e.id = seen.event_id
-             WHERE s.event_id = ?1 AND s.direction = 'sent'
-               AND seen.ts = (SELECT MIN(x.ts) FROM secret_sightings x
-                              WHERE x.fingerprint = s.fingerprint AND x.direction = 'seen')
-             GROUP BY s.fingerprint
-             ORDER BY seen.ts",
+    let Some(me) = db.query_one(
+        "SELECT ts, seq, session_id FROM events WHERE id = ?1",
+        &[event_id.into()],
+    )?
+    else {
+        return Ok(Some(SecretFlow {
+            channel,
+            sources: Vec::new(),
+        }));
+    };
+    let (ts, seq, session) = (me.int(0)?, me.int(1)?, me.text(2)?);
+    // For each secret this event sent, the earliest sighting before it.
+    let mut found: Vec<(i64, i64, SecretSource)> = Vec::new();
+    for sent in db.query(
+        "SELECT fingerprint, kind FROM secret_sightings WHERE event_id = ?1 AND direction = 'sent' ORDER BY fingerprint",
+        &[event_id.into()],
+    )? {
+        let Some(seen) = db.query_one(
+            "SELECT seen.event_id, e.kind, seen.ts, e.seq
+             FROM secret_sightings seen JOIN events e ON e.id = seen.event_id
+             WHERE seen.fingerprint = ?1 AND seen.direction = 'seen' AND seen.event_id <> ?2
+               AND (seen.ts < ?3 OR (seen.ts = ?3 AND e.session_id = ?4 AND e.seq < ?5))
+             ORDER BY seen.ts, e.seq, seen.event_id
+             LIMIT 1",
+            &[sent.text(0)?.into(), event_id.into(), ts.into(), session.as_str().into(), seq.into()],
         )?
-        .query_map([event_id], |r| {
-            Ok(SecretSource {
-                kind: r.get(0)?,
-                event_id: r.get(1)?,
-                event_kind: r.get(2)?,
-            })
-        })?
-        .collect::<Result<_, _>>()?;
-    Ok(Some(SecretFlow { channel, sources }))
+        else {
+            continue;
+        };
+        found.push((
+            seen.int(2)?,
+            seen.int(3)?,
+            SecretSource {
+                kind: sent.text(1)?,
+                event_id: seen.text(0)?,
+                event_kind: seen.text(1)?,
+            },
+        ));
+    }
+    found.sort_by(|a, b| (a.0, a.1, &a.2.event_id).cmp(&(b.0, b.1, &b.2.event_id)));
+    Ok(Some(SecretFlow {
+        channel,
+        sources: found.into_iter().map(|(_, _, s)| s).collect(),
+    }))
 }
 
 #[cfg(test)]

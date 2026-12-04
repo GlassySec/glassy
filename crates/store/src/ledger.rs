@@ -103,7 +103,7 @@ pub fn load_identity(conn: &Connection, key_path: Option<&Path>) -> Result<Ident
         None => ledger::signing_key_from_seed(&random_bytes::<32>()?),
     };
     let public = hex::encode(key.verifying_key().as_bytes());
-    match meta_get(conn, META_PUBLIC_KEY)? {
+    match meta_db(conn, META_PUBLIC_KEY)? {
         None => meta_set(conn, META_PUBLIC_KEY, &public)?,
         Some(recorded) if recorded == public => {}
         Some(_) => return Err(Error::SigningKeyMismatch),
@@ -274,7 +274,7 @@ pub struct VerifyReport {
     pub problem: Option<Problem>,
 }
 
-fn check_blob(conn: &Connection, seq: u64, hash: &str) -> Result<Option<Problem>, Error> {
+fn check_blob(conn: &dyn crate::db::Db, seq: u64, hash: &str) -> Result<Option<Problem>, Error> {
     match crate::ingest::read_blob(conn, hash)? {
         None => Ok(Some(Problem::MissingBlob {
             seq,
@@ -290,16 +290,14 @@ fn check_blob(conn: &Connection, seq: u64, hash: &str) -> Result<Option<Problem>
 
 /// Verify the whole chain, every referenced blob, and every checkpoint.
 /// Stops at the first problem.
-pub fn verify(conn: &Connection) -> Result<VerifyReport, Error> {
+pub fn verify(conn: &dyn crate::db::Db) -> Result<VerifyReport, Error> {
     let mut report = VerifyReport::default();
 
     // Checkpoints first, so their heads can be compared while walking.
     let mut checkpoints: Vec<Checkpoint> = Vec::new();
     {
-        let mut stmt = conn.prepare("SELECT seq, body FROM checkpoints ORDER BY seq")?;
-        let rows = stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, String>(1)?)))?;
-        for row in rows {
-            let (seq, body) = row?;
+        for row in conn.query("SELECT seq, body FROM checkpoints ORDER BY seq", &[])? {
+            let (seq, body) = (row.int(0)?, row.text(1)?);
             let seq = u64::try_from(seq).unwrap_or(0);
             match serde_json::from_str::<Checkpoint>(&body) {
                 Ok(cp) if cp.seq == seq => checkpoints.push(cp),
@@ -316,12 +314,12 @@ pub fn verify(conn: &Connection) -> Result<VerifyReport, Error> {
     report.checkpoints = checkpoints.len() as u64;
     if !checkpoints.is_empty() {
         let Some(public) =
-            meta_get(conn, META_PUBLIC_KEY)?.and_then(|k| ledger::verifying_key_from_hex(&k))
+            meta_db(conn, META_PUBLIC_KEY)?.and_then(|k| ledger::verifying_key_from_hex(&k))
         else {
             report.problem = Some(Problem::NoPublicKey);
             return Ok(report);
         };
-        let chain_id = meta_get(conn, META_CHAIN_ID)?;
+        let chain_id = meta_db(conn, META_CHAIN_ID)?;
         for cp in &checkpoints {
             if !cp.verify_signature(&public) {
                 report.problem = Some(Problem::BadCheckpoint {
@@ -342,14 +340,35 @@ pub fn verify(conn: &Connection) -> Result<VerifyReport, Error> {
 
     let mut verifier = ChainVerifier::default();
     let mut next_cp = checkpoints.iter().peekable();
-    let mut stmt = conn.prepare("SELECT seq, record, prev_hash, hash FROM ledger ORDER BY seq")?;
-    let mut rows = stmt.query([])?;
-    while let Some(r) = rows.next()? {
+    // In pages, so a huge ledger never has to fit in memory.
+    let mut after: i64 = i64::MIN;
+    let mut page = conn.query(
+        "SELECT seq, record, prev_hash, hash FROM ledger WHERE seq > ?1 ORDER BY seq LIMIT 10000",
+        &[after.into()],
+    )?;
+    let mut idx = 0usize;
+    loop {
+        if idx == page.len() {
+            if page.len() < 10_000 {
+                break;
+            }
+            page = conn.query(
+                "SELECT seq, record, prev_hash, hash FROM ledger WHERE seq > ?1 ORDER BY seq LIMIT 10000",
+                &[after.into()],
+            )?;
+            idx = 0;
+            if page.is_empty() {
+                break;
+            }
+        }
+        let r = &page[idx];
+        idx += 1;
+        after = r.int(0)?;
         let stored = StoredRecord {
-            seq: u64::try_from(r.get::<_, i64>(0)?).unwrap_or(0),
-            record: r.get(1)?,
-            prev_hash: r.get(2)?,
-            hash: r.get(3)?,
+            seq: u64::try_from(r.int(0)?).unwrap_or(0),
+            record: r.text(1)?,
+            prev_hash: r.text(2)?,
+            hash: r.text(3)?,
         };
         let record = match verifier.check(&stored) {
             Ok(rec) => rec,
@@ -390,4 +409,10 @@ pub fn verify(conn: &Connection) -> Result<VerifyReport, Error> {
     report.last_checkpoint = checkpoints.last().cloned();
     report.uncovered = report.records - report.last_checkpoint.as_ref().map_or(0, |c| c.seq);
     Ok(report)
+}
+
+fn meta_db(db: &dyn crate::db::Db, key: &str) -> Result<Option<String>, Error> {
+    db.query_one("SELECT value FROM meta WHERE key = ?1", &[key.into()])?
+        .map(|r| r.text(0))
+        .transpose()
 }
