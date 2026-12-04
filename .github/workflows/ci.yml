@@ -123,6 +123,45 @@ jobs:
           cargo install --path crates/cli --locked --root "$root"
           "$root/bin/glassbox" --version
 
+  postgres:
+    name: Postgres backend (parity with SQLite)
+    needs: web
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_USER: glassbox
+          # A disposable container reachable only from this job: no password.
+          POSTGRES_HOST_AUTH_METHOD: trust
+          POSTGRES_DB: glassbox
+          # The "C" locale, like the dev container's throwaway server.
+          POSTGRES_INITDB_ARGS: --locale=C --encoding=UTF8
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U glassbox"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    env:
+      GLASSBOX_TEST_PG_URL: host=localhost port=5432 user=glassbox dbname=glassbox
+      GLASSBOX_REQUIRE_PG: "1"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: web-dist
+          path: web/dist
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Parity tests against Postgres
+        run: cargo test -p glassbox-store --locked --test pg_parity -- --nocapture
+
   e2e:
     name: End-to-end (Playwright, Chromium)
     needs: web

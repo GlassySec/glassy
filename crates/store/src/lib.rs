@@ -10,6 +10,7 @@ mod inventory;
 pub mod ledger;
 pub mod migrate;
 pub mod paths;
+pub mod pg;
 pub mod read;
 pub mod risk;
 pub mod search;

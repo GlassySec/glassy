@@ -43,6 +43,7 @@ notify = "8.2.1"                                                   # live transc
 axum = { version = "0.8.9", default-features = false, features = ["http1", "json", "query", "tokio"] }  # local HTTP API (127.0.0.1 only)
 tokio = { version = "1.54.1", features = ["rt", "net", "sync", "time"] }  # runtime for axum; current-thread, in its own OS thread
 getrandom = "0.4.3"                                                # per-launch auth token (std has no stable CSPRNG); already in the tree
+postgres = { version = "0.19.15", default-features = false }        # team server storage (V1 B1b); sync client, matches the store traits
 futures-util = { version = "0.3.34", default-features = false }   # SSE stream combinators; already in the tree via axum/hyper
 ed25519-dalek = "3.0.0"                                            # signed ledger checkpoints (plan, M5)
 regex = "1.13.2"                                                   # risk-rule and redaction patterns; linear-time matching on hostile text

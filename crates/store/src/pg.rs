@@ -1,0 +1,465 @@
+//! Postgres backend for the team server (V1 B1b).
+//!
+//! - One schema per organization (`org_<id>`), created from
+//!   `migrations-pg/0001_org.sql`. A connection's `search_path` points at
+//!   one org's schema, so the shared queries never name an org. (B2 adds a
+//!   database role per org so this is enforced by Postgres privileges, not
+//!   just by the search path.)
+//! - [`PgDb`] implements [`Db`]: it translates the shared SQLite-dialect SQL
+//!   ([`translate`]) and converts values, so `read.rs`, search, verification
+//!   and blob reads run unchanged.
+//! - [`copy_from`] copies a SQLite store's rows into an org (tests now; the
+//!   basis for server-side sync ingest in B4).
+
+use std::cell::RefCell;
+
+use postgres::types::{ToSql, Type};
+use postgres::{Client, NoTls};
+
+use crate::backend::{Backend, ReadStore};
+use crate::db::{Db, Dialect, Row, Value};
+use crate::{Error, ledger, read, search};
+
+const ORG_DDL: &str = include_str!("../migrations-pg/0001_org.sql");
+/// Version of the per-org schema (`meta.pg_schema_version`).
+pub const PG_SCHEMA_VERSION: i64 = 1;
+
+impl From<postgres::Error> for Error {
+    fn from(e: postgres::Error) -> Self {
+        Error::Db(format!("postgres: {e}"))
+    }
+}
+
+/// The schema name of an organization. Org ids are `[a-z0-9_]{1,40}`.
+pub fn org_schema(org: &str) -> Result<String, Error> {
+    let ok = !org.is_empty()
+        && org.len() <= 40
+        && org
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_');
+    if ok {
+        Ok(format!("org_{org}"))
+    } else {
+        Err(Error::Db(format!(
+            "invalid organization id {org:?} (use a-z, 0-9 and _)"
+        )))
+    }
+}
+
+/// Translate shared (SQLite-dialect) SQL to Postgres:
+/// `?N` → `$N`; `json_each(x) a` → `LATERAL jsonb_array_elements_text((x)::jsonb) AS a(value)`;
+/// `instr(` → `strpos(`; `LIKE` → `ILIKE` (SQLite's LIKE ignores ASCII case).
+pub fn translate(sql: &str) -> String {
+    let mut out = String::with_capacity(sql.len() + 32);
+    let b = sql.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        let rest = &sql[i..];
+        if b[i] == b'?' && b.get(i + 1).is_some_and(u8::is_ascii_digit) {
+            out.push('$');
+            i += 1;
+            continue;
+        }
+        if rest.starts_with("json_each(") {
+            // json_each(<expr without parens>) <alias>
+            if let Some(close) = rest.find(')') {
+                let expr = &rest["json_each(".len()..close];
+                let after = &rest[close + 1..];
+                let alias_len = after
+                    .trim_start()
+                    .find(|c: char| !(c.is_ascii_alphanumeric() || c == '_'))
+                    .unwrap_or(after.trim_start().len());
+                let ws = after.len() - after.trim_start().len();
+                let alias = &after.trim_start()[..alias_len];
+                if !alias.is_empty() && !expr.contains('(') {
+                    out.push_str(&format!(
+                        "LATERAL jsonb_array_elements_text(({expr})::jsonb) AS {alias}(value)"
+                    ));
+                    i += close + 1 + ws + alias_len;
+                    continue;
+                }
+            }
+        }
+        if rest.starts_with("instr(") {
+            out.push_str("strpos(");
+            i += "instr(".len();
+            continue;
+        }
+        if rest.starts_with(" LIKE ") {
+            out.push_str(" ILIKE ");
+            i += " LIKE ".len();
+            continue;
+        }
+        let ch = rest.chars().next().unwrap_or(' ');
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    out
+}
+
+/// A Postgres connection scoped to one organization's schema.
+pub struct PgDb {
+    client: RefCell<Client>,
+}
+
+impl PgDb {
+    /// Connect and point the search path at `org`'s schema.
+    pub fn connect(url: &str, org: &str) -> Result<Self, Error> {
+        let schema = org_schema(org)?;
+        let mut client = Client::connect(url, NoTls)?;
+        client.batch_execute(&format!("SET search_path TO \"{schema}\""))?;
+        Ok(Self {
+            client: RefCell::new(client),
+        })
+    }
+
+    /// Run statements without results (DDL, maintenance).
+    pub fn batch(&self, sql: &str) -> Result<(), Error> {
+        Ok(self.client.borrow_mut().batch_execute(sql)?)
+    }
+
+    fn to_param(v: &Value, ty: &Type) -> Result<Box<dyn ToSql + Sync>, Error> {
+        let bad = || Error::Db(format!("can't bind {v:?} as {ty}"));
+        Ok(match (v, ty) {
+            (Value::Null, t) if *t == Type::INT8 => Box::new(None::<i64>),
+            (Value::Null, t) if *t == Type::INT4 => Box::new(None::<i32>),
+            (Value::Null, t) if *t == Type::FLOAT8 => Box::new(None::<f64>),
+            (Value::Null, t) if *t == Type::BYTEA => Box::new(None::<Vec<u8>>),
+            (Value::Null, t) if *t == Type::BOOL => Box::new(None::<bool>),
+            (Value::Null, _) => Box::new(None::<String>),
+            (Value::Int(n), t) if *t == Type::INT8 => Box::new(*n),
+            (Value::Int(n), t) if *t == Type::INT4 => {
+                Box::new(i32::try_from(*n).map_err(|_| bad())?)
+            }
+            (Value::Int(n), t) if *t == Type::FLOAT8 => Box::new(*n as f64),
+            (Value::Int(n), t) if *t == Type::BOOL => Box::new(*n != 0),
+            (Value::Int(n), _) => Box::new(n.to_string()),
+            (Value::Real(f), t) if *t == Type::FLOAT8 => Box::new(*f),
+            (Value::Real(f), _) => Box::new(f.to_string()),
+            (Value::Text(s), t) if *t == Type::INT8 => {
+                Box::new(s.parse::<i64>().map_err(|_| bad())?)
+            }
+            (Value::Text(s), t) if *t == Type::BYTEA => Box::new(s.clone().into_bytes()),
+            (Value::Text(s), _) => Box::new(s.clone()),
+            (Value::Blob(b), t) if *t == Type::BYTEA => Box::new(b.clone()),
+            (Value::Blob(b), _) => Box::new(String::from_utf8_lossy(b).into_owned()),
+        })
+    }
+
+    fn from_row(r: &postgres::Row) -> Result<Row, Error> {
+        let mut out = Vec::with_capacity(r.len());
+        for (i, col) in r.columns().iter().enumerate() {
+            let t = col.type_();
+            let v = if *t == Type::INT8 {
+                r.try_get::<_, Option<i64>>(i)?
+                    .map_or(Value::Null, Value::Int)
+            } else if *t == Type::INT4 {
+                r.try_get::<_, Option<i32>>(i)?
+                    .map_or(Value::Null, |n| Value::Int(n.into()))
+            } else if *t == Type::INT2 {
+                r.try_get::<_, Option<i16>>(i)?
+                    .map_or(Value::Null, |n| Value::Int(n.into()))
+            } else if *t == Type::FLOAT8 {
+                r.try_get::<_, Option<f64>>(i)?
+                    .map_or(Value::Null, Value::Real)
+            } else if *t == Type::FLOAT4 {
+                r.try_get::<_, Option<f32>>(i)?
+                    .map_or(Value::Null, |f| Value::Real(f.into()))
+            } else if *t == Type::BOOL {
+                r.try_get::<_, Option<bool>>(i)?
+                    .map_or(Value::Null, |b| Value::Int(b.into()))
+            } else if *t == Type::BYTEA {
+                r.try_get::<_, Option<Vec<u8>>>(i)?
+                    .map_or(Value::Null, Value::Blob)
+            } else {
+                r.try_get::<_, Option<String>>(i)
+                    .map_err(|e| Error::Db(format!("column {} ({t}): {e}", col.name())))?
+                    .map_or(Value::Null, Value::Text)
+            };
+            out.push(v);
+        }
+        Ok(Row(out))
+    }
+}
+
+impl Db for PgDb {
+    fn dialect(&self) -> Dialect {
+        Dialect::Postgres
+    }
+
+    fn query(&self, sql: &str, params: &[Value]) -> Result<Vec<Row>, Error> {
+        let mut client = self.client.borrow_mut();
+        let stmt = client.prepare(&translate(sql))?;
+        let bound: Vec<Box<dyn ToSql + Sync>> = params
+            .iter()
+            .zip(stmt.params())
+            .map(|(v, t)| Self::to_param(v, t))
+            .collect::<Result<_, _>>()?;
+        let refs: Vec<&(dyn ToSql + Sync)> = bound.iter().map(|b| b.as_ref()).collect();
+        client
+            .query(&stmt, &refs)?
+            .iter()
+            .map(Self::from_row)
+            .collect()
+    }
+}
+
+/// Create an organization's schema (idempotent). Needs a role allowed to
+/// create schemas and the `pg_trgm` extension.
+pub fn create_org(url: &str, org: &str) -> Result<(), Error> {
+    let schema = org_schema(org)?;
+    let mut client = Client::connect(url, NoTls)?;
+    client.batch_execute("CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public")?;
+    let exists = client
+        .query_opt(
+            "SELECT 1 FROM information_schema.schemata WHERE schema_name = $1",
+            &[&schema],
+        )?
+        .is_some();
+    if exists {
+        return Ok(());
+    }
+    let mut tx = client.transaction()?;
+    tx.batch_execute(&format!(
+        "CREATE SCHEMA \"{schema}\"; SET LOCAL search_path TO \"{schema}\";"
+    ))?;
+    tx.batch_execute(ORG_DDL)?;
+    tx.execute(
+        "INSERT INTO meta (key, value) VALUES ('pg_schema_version', $1)",
+        &[&PG_SCHEMA_VERSION.to_string()],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
+/// Delete an organization and all its data.
+pub fn drop_org(url: &str, org: &str) -> Result<(), Error> {
+    let schema = org_schema(org)?;
+    let mut client = Client::connect(url, NoTls)?;
+    client.batch_execute(&format!("DROP SCHEMA IF EXISTS \"{schema}\" CASCADE"))?;
+    Ok(())
+}
+
+/// Tables copied by [`copy_from`], in dependency order.
+const TABLES: &[&str] = &[
+    "meta",
+    "blobs",
+    "sessions",
+    "events",
+    "risk_tags",
+    "file_touches",
+    "message_usage",
+    "seen_entities",
+    "secret_sightings",
+    "mcp_servers",
+    "tools",
+    "inventory_changes",
+    "quarantine",
+    "ledger",
+    "checkpoints",
+];
+
+/// Copy every row of a SQLite store into `dst` (an org's schema). Existing
+/// rows are kept (`ON CONFLICT DO NOTHING`). Fills `events.search_body`.
+/// Returns the number of rows inserted.
+pub fn copy_from(src: &dyn Db, dst: &PgDb) -> Result<u64, Error> {
+    let mut inserted = 0u64;
+    dst.batch("BEGIN")?;
+    let result = (|| -> Result<(), Error> {
+        for table in TABLES {
+            let cols: Vec<String> = src
+                .query(
+                    &format!("SELECT name FROM pragma_table_info('{table}') ORDER BY cid"),
+                    &[],
+                )?
+                .iter()
+                .map(|r| r.text(0))
+                .collect::<Result<_, _>>()?;
+            if cols.is_empty() {
+                continue;
+            }
+            let mut names = cols.clone();
+            if *table == "events" {
+                names.push("search_body".into());
+            }
+            let insert = format!(
+                "INSERT INTO {table} ({}) VALUES ({}) ON CONFLICT DO NOTHING",
+                names.join(", "),
+                crate::db::placeholders(1, names.len())
+            );
+            let col_index = |n: &str| cols.iter().position(|c| c == n);
+            for row in src.query(&format!("SELECT {} FROM {table}", cols.join(", ")), &[])? {
+                let mut values = row.0.clone();
+                if *table == "events" {
+                    let get = |n: &str| col_index(n).and_then(|i| row.opt_text(i).ok().flatten());
+                    let body = search::search_body(&[
+                        get("tool_name").as_deref(),
+                        get("file_path").as_deref(),
+                        get("text_preview").as_deref(),
+                        get("input_preview").as_deref(),
+                        get("output_preview").as_deref(),
+                    ]);
+                    values.push(Value::Text(body));
+                }
+                dst.query(&format!("{insert} RETURNING 1"), &values)?
+                    .first()
+                    .inspect(|_| inserted += 1);
+            }
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            dst.batch("COMMIT")?;
+            Ok(inserted)
+        }
+        Err(e) => {
+            let _ = dst.batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
+/// The team server's storage: one Postgres database, one schema per org.
+#[derive(Debug, Clone)]
+pub struct PostgresBackend {
+    url: String,
+    org: String,
+}
+
+impl PostgresBackend {
+    /// `url`: a libpq-style connection string (`host=… user=… dbname=…` or
+    /// `postgresql://…`). Readers see only `org`.
+    pub fn new(url: &str, org: &str) -> Result<Self, Error> {
+        org_schema(org)?;
+        Ok(Self {
+            url: url.to_owned(),
+            org: org.to_owned(),
+        })
+    }
+}
+
+impl Backend for PostgresBackend {
+    fn kind(&self) -> &'static str {
+        "postgres"
+    }
+    fn reader(&self) -> Result<Box<dyn ReadStore>, Error> {
+        Ok(Box::new(PgStore {
+            db: PgDb::connect(&self.url, &self.org)?,
+        }))
+    }
+}
+
+/// A reader over one organization's data.
+pub struct PgStore {
+    db: PgDb,
+}
+
+impl PgStore {
+    pub fn db(&self) -> &PgDb {
+        &self.db
+    }
+}
+
+impl ReadStore for PgStore {
+    fn list_sessions(&self, limit: i64, offset: i64) -> Result<Vec<read::SessionSummary>, Error> {
+        read::list_sessions(&self.db, limit, offset)
+    }
+    fn get_session(&self, id: &str) -> Result<Option<read::SessionSummary>, Error> {
+        read::get_session(&self.db, id)
+    }
+    fn session_events(
+        &self,
+        session_id: &str,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Option<read::EventPage>, Error> {
+        read::session_events(&self.db, session_id, limit, offset)
+    }
+    fn search(&self, q: &search::Query, limit: i64, offset: i64) -> Result<search::Results, Error> {
+        search::run(&self.db, q, limit, offset)
+    }
+    fn risk_summary(&self) -> Result<Vec<read::RuleSummary>, Error> {
+        read::risk_summary(&self.db)
+    }
+    fn control_summary(&self) -> Result<Vec<read::ControlSummary>, Error> {
+        read::control_summary(&self.db)
+    }
+    fn risk_feed(
+        &self,
+        rule: Option<&str>,
+        min_severity: Option<glassbox_core::Severity>,
+        control: Option<&str>,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<read::RiskItem>, Error> {
+        read::risk_feed(&self.db, rule, min_severity, control, limit, offset)
+    }
+    fn files(
+        &self,
+        filter: Option<&str>,
+        recent: bool,
+        limit: i64,
+        offset: i64,
+    ) -> Result<Vec<read::FileSummary>, Error> {
+        read::files(&self.db, filter, recent, limit, offset)
+    }
+    fn file_touches(&self, path: &str, limit: i64) -> Result<Vec<read::FileTouch>, Error> {
+        read::file_touches(&self.db, path, limit)
+    }
+    fn overview(&self, since: i64) -> Result<read::Overview, Error> {
+        read::overview(&self.db, since)
+    }
+    fn event_chain(&self, event_id: &str) -> Result<Option<read::Chain>, Error> {
+        read::event_chain(&self.db, event_id)
+    }
+    fn inventory(&self) -> Result<read::Inventory, Error> {
+        read::inventory(&self.db)
+    }
+    fn change_token(&self) -> Result<String, Error> {
+        read::change_token(&self.db)
+    }
+    fn verify(&self) -> Result<ledger::VerifyReport, Error> {
+        ledger::verify(&self.db)
+    }
+    fn read_blob(&self, hash: &str) -> Result<Option<Vec<u8>>, Error> {
+        crate::ingest::read_blob(&self.db, hash)
+    }
+    fn raw_record_blobs(&self, session_id: &str) -> Result<Vec<(String, String)>, Error> {
+        read::raw_record_blobs(&self.db, session_id)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translation() {
+        assert_eq!(
+            translate("WHERE a = ?1 AND b = ?12"),
+            "WHERE a = $1 AND b = $12"
+        );
+        assert_eq!(
+            translate("FROM risk_tags t, json_each(t.controls) c, events e"),
+            "FROM risk_tags t, LATERAL jsonb_array_elements_text((t.controls)::jsonb) AS c(value), events e"
+        );
+        assert_eq!(
+            translate("instr(lower(path), x) > 0"),
+            "strpos(lower(path), x) > 0"
+        );
+        assert_eq!(
+            translate("rule_id LIKE ?1 || '%'"),
+            "rule_id ILIKE $1 || '%'"
+        );
+        assert_eq!(translate("é ?"), "é ?");
+    }
+
+    #[test]
+    fn org_ids_are_validated() {
+        assert_eq!(org_schema("acme_1").ok().as_deref(), Some("org_acme_1"));
+        for bad in ["", "Acme", "a-b", "a;drop", "x\"y", &"a".repeat(41)] {
+            assert!(org_schema(bad).is_err(), "{bad}");
+        }
+    }
+}

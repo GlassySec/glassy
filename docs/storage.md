@@ -14,8 +14,8 @@ The server is built with `AppState::with_backend(Arc<dyn Backend>, …)`; `AppSt
 
 | Backend | Status | Use |
 |---|---|---|
-| **SQLite** (`SqliteBackend`, `Store`) | Done; the only one so far | Local installs (`glassbox up`), and small single-node team servers. |
-| **Postgres** | Planned (V1 B1b) | Team servers. Tested in CI against a Postgres service. |
+| **SQLite** (`SqliteBackend`, `Store`) | Done | Local installs (`glassbox up`), and small single-node team servers. |
+| **Postgres** (`pg::PostgresBackend`) | Done (B1b): reads, search, verification, blobs; one schema per organization | Team servers. Parity-tested against SQLite in CI and locally (`crates/store/tests/pg_parity.rs`). |
 | **S3-compatible blobs** (AWS S3, R2, MinIO) | Planned (V1 B1c) | Team servers' blob store. |
 
 ## Contract for a new backend
@@ -26,3 +26,10 @@ The server is built with `AppState::with_backend(Arc<dyn Backend>, …)`; `AppSt
 4. **Search:** `search(&Query, …)` gets a parsed query (`search::parse`). A backend may use any index that gives substring matching over the redacted previews (SQLite: FTS5 trigram; Postgres: `pg_trgm`). A dedicated search service can be added later without changing callers.
 5. **Verification:** `verify()` checks the backend's tamper-evident record. The team server verifies each device's chain (see `docs/threat-model.md`).
 6. **Tests:** run the store and API test suites against the new backend; CI must cover it.
+
+## How the Postgres backend works
+
+- **One query layer.** All reads (`read.rs`, search, ledger verification, blobs) run through a small `Db` interface (`crates/store/src/db.rs`). The SQL is written once, in SQLite's dialect; `pg::translate` converts the few differences: `?N` placeholders, `json_each` → `jsonb_array_elements_text`, `instr` → `strpos`, `LIKE` → `ILIKE` (SQLite's `LIKE` ignores ASCII case). Rows are decoded by the same code for both databases, so results are identical by construction, and the parity test checks the SQL.
+- **One schema per organization** (`org_<id>`, from `crates/store/migrations-pg/0001_org.sql`). A reader's connection `search_path` points at its org's schema, so queries never name an org and can't reach another org by accident. B2 adds a database role per org, so Postgres privileges enforce this too.
+- **Matching behavior:** text columns use the `"C"` collation, so sorting matches SQLite. Search uses a `search_body` column (the same redacted text SQLite indexes) with a `pg_trgm` GIN index; snippets are built in Rust, so their exact wording can differ from SQLite's FTS5 snippets.
+- **Testing:** `cargo test -p glassbox-store --test pg_parity` starts a throwaway Postgres in a temp directory (the dev container has the binaries), or uses `GLASSBOX_TEST_PG_URL`. CI runs it against a Postgres 17 service with `GLASSBOX_REQUIRE_PG=1`, so it can't silently skip.

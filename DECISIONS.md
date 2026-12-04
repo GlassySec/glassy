@@ -371,3 +371,14 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **No behavior change locally:** the full suite passes unchanged, plus a test with a scoped backend.
 
 106. **PostgreSQL in the dev container image, for local backend tests.** Postgres tests otherwise only ran in CI (a 15-minute round trip). Debian's `postgresql` package is installed at image build, before the firewall, so the allowlist doesn't change. No service runs: tests `initdb` and start a throwaway server in a temp directory as the non-root user and stop it afterwards. CI uses a Postgres service container, so product code and CI don't depend on the dev container. Takes effect after a container rebuild.
+
+## V1, milestone B1b: Postgres backend
+
+107. **A Postgres backend sharing every query with SQLite through a small `Db` interface.**
+     - **Shared code:** `read.rs`, search, ledger verification, secret flows and blob reads now take `&dyn Db` (SQLite dialect, owned rows), so the row decoders and nearly all SQL are shared. `pg::translate` handles placeholders, `json_each`, `instr` and `LIKE`. A few queries were made portable (aggregation in Rust instead of `json_group_array`, explicit `CAST(? AS TEXT)`, a count-based change token, `CASE` sums).
+     - **Tenancy:** one schema per organization, chosen over row-level security. Queries need no `org_id` predicate that could be forgotten, and isolation can be enforced by database roles per schema (B2). Deleting an org is `DROP SCHEMA … CASCADE` plus destroying its key. The threat model's intent (isolation enforced at the data layer, proven by tests) is unchanged.
+     - **Schema** (`migrations-pg/0001_org.sql`): it mirrors SQLite with BIGINT, BYTEA and the `"C"` collation for identical ordering. Search uses `search_body` plus `pg_trgm` (the extension lives in `public`).
+     - **Dependency:** `postgres` 0.19 (synchronous client, MIT/Apache; pulls `tokio-postgres`, whose `tokio` we already use).
+     - **Connections:** one per request for now, without TLS to the database (on the same host or network). Pooling and database TLS come with the server (B2).
+     - **`pg::copy_from`** copies a SQLite store into an org. It's used by the tests now, and B4's sync ingest builds on it.
+     - **Parity test:** every `ReadStore` method returns identical JSON on both databases over synthetic data (Claude Code, Codex and Gemini fixtures, injection and secret-exposure sessions). Verification passes on Postgres, edits and deletions are detected there, re-copying is idempotent, and a second org sees nothing. It runs locally (throwaway server) and in a new CI job (Postgres 17 service, required).
