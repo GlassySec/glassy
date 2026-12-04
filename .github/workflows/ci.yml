@@ -115,7 +115,7 @@ jobs:
       - name: clippy
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - name: test
-        run: cargo test --workspace --locked
+        run: cargo test --workspace --locked --no-fail-fast
       - name: Native install path (cargo install + run)
         shell: bash
         run: |
@@ -124,7 +124,7 @@ jobs:
           "$root/bin/glassbox" --version
 
   postgres:
-    name: Postgres backend (parity with SQLite)
+    name: Postgres backend and team server
     needs: web
     runs-on: ubuntu-latest
     services:
@@ -159,8 +159,11 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Parity tests against Postgres
-        run: cargo test -p glassbox-store --locked --test pg_parity -- --nocapture
+      # One shared database here, so tests run one at a time.
+      - name: Postgres parity, visibility and control-plane tests
+        run: cargo test -p glassbox-store --locked --test pg_parity -- --nocapture --test-threads=1
+      - name: Team server API against Postgres
+        run: cargo test -p glassbox-server --locked --test team -- --test-threads=1
 
   e2e:
     name: End-to-end (Playwright, Chromium)
