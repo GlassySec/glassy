@@ -124,6 +124,7 @@ pub fn router(team: TeamState) -> std::io::Result<Router> {
         .route("/api/v1/device/pending", get(device_pending))
         .route("/api/v1/device/approve", post(device_approve))
         .route("/api/v1/devices", get(devices))
+        .route("/api/v1/team/directory", get(directory))
         .route("/api/v1/devices/{id}/revoke", post(revoke_device))
         .route(
             "/api/v1/sync",
@@ -695,6 +696,37 @@ async fn sync_upload(
         Ok(Some(Err(m))) => json_error(StatusCode::BAD_REQUEST, &m),
         Ok(Some(Ok((org, stats)))) => {
             axum::Json(json!({ "org": org, "stats": stats })).into_response()
+        }
+    }
+}
+
+// ---- team directory (V1 B5) ------------------------------------------------
+
+/// The selected organization's members and projects, for the UI's
+/// developer and project filters.
+async fn directory(State(team): State<TeamState>, headers: HeaderMap) -> Response {
+    let login = match signed_in(&team, &headers).await {
+        Ok(l) => l,
+        Err(resp) => return resp,
+    };
+    let Some(org) = login.org_id else {
+        return json_error(StatusCode::CONFLICT, "select an organization first");
+    };
+    let t = team.clone();
+    let uid = login.user.id.clone();
+    match blocking(move || {
+        let ctl = &t.0.control;
+        if ctl.role(&org, &uid)?.is_none() {
+            return Ok(None);
+        }
+        Ok(Some((ctl.org_members(&org)?, ctl.org_projects(&org)?)))
+    })
+    .await
+    {
+        Err(resp) => resp,
+        Ok(None) => json_error(StatusCode::FORBIDDEN, "forbidden"),
+        Ok(Some((members, projects))) => {
+            axum::Json(json!({ "members": members, "projects": projects })).into_response()
         }
     }
 }

@@ -30,6 +30,12 @@ pub struct SessionSummary {
     pub event_count: i64,
     pub risk_max: Severity,
     pub risk_counts: Value,
+    /// Team server: who synced the session (absent locally).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_id: Option<String>,
+    /// The git repository, when recorded (projects match on it).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub git_repo: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -275,7 +281,7 @@ pub struct Inventory {
 const SESSION_COLS: &str = "id, agent, project_path, git_branch, title, started_at, ended_at,
     models, input_tokens, output_tokens, cache_read_tokens, cache_creation_tokens, cost_usd,
     action_count, files_changed, risk_max, risk_counts,
-    (SELECT count(*) FROM events e WHERE e.session_id = sessions.id)";
+    (SELECT count(*) FROM events e WHERE e.session_id = sessions.id), user_id, git_repo";
 
 fn u(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
@@ -309,6 +315,8 @@ fn session_row(r: &Row) -> Result<SessionSummary, Error> {
         risk_max: Severity::from_rank(r.int(15)?),
         risk_counts: r.json(16)?,
         event_count: r.int(17)?,
+        user_id: r.opt_text(18)?,
+        git_repo: r.opt_text(19)?,
     })
 }
 

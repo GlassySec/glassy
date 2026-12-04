@@ -226,6 +226,15 @@ fn team_mode_signs_in_scopes_and_logs() -> R {
         // The admin sees everything, and the access log shows who looked.
         let a = sign_in(&app, &admin.email).await?;
         assert_eq!(session_ids(&app, &a).await?, all);
+        // The directory names the organization's members, and sessions carry their owner.
+        let dir = body_json(send(&app, get("/api/v1/team/directory", &a)?).await?).await?;
+        assert_eq!(dir["members"].as_array().map(Vec::len), Some(3));
+        let listed = body_json(send(&app, get("/api/v1/sessions", &a)?).await?).await?;
+        assert!(
+            listed["sessions"]
+                .as_array()
+                .is_some_and(|s| s.iter().any(|x| x["user_id"] == member.id.as_str()))
+        );
         let r = send(&app, get("/api/v1/access-log", &a)?).await?;
         assert_eq!(r.status(), StatusCode::OK);
         let log = body_json(r).await?;

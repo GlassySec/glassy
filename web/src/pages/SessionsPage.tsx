@@ -6,7 +6,7 @@ import { GitBranch, Radio, Search } from "lucide-react";
 import { Chip, RiskBadge } from "@/components/Chips";
 import { EmptyState } from "@/components/EmptyState";
 import { Loading, QueryError } from "@/components/QueryState";
-import { fetchSessions, type Session } from "@/lib/api";
+import { fetchDirectory, fetchMode, fetchSessions, type Session } from "@/lib/api";
 import {
   formatCost,
   formatDateTime,
@@ -34,7 +34,7 @@ function matches(s: Session, q: string): boolean {
     .every((w) => hay.includes(w));
 }
 
-function SessionRow({ s, active }: { s: Session; active: boolean }) {
+function SessionRow({ s, active, owner }: { s: Session; active: boolean; owner?: string }) {
   const duration = s.started_at != null && s.ended_at != null ? s.ended_at - s.started_at : null;
   return (
     <Link
@@ -48,6 +48,7 @@ function SessionRow({ s, active }: { s: Session; active: boolean }) {
       <div className="min-w-0">
         <div className="truncate font-medium">{s.title ?? "Untitled session"}</div>
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
+          {owner ? <span className="shrink-0 font-medium text-foreground/80">{owner}</span> : null}
           <span className="truncate" title={s.project_path ?? undefined}>
             {projectName(s.project_path)}
           </span>
@@ -89,6 +90,20 @@ export function SessionsPage() {
   const q = useQuery({ queryKey: ["sessions"], queryFn: fetchSessions });
   const [text, setText] = useState("");
   const [project, setProject] = useState("");
+  const [developer, setDeveloper] = useState("");
+  const [repo, setRepo] = useState("");
+  // Team server: developer and project filters.
+  const mode = useQuery({ queryKey: ["app-mode"], queryFn: fetchMode, retry: false, staleTime: Infinity });
+  const dir = useQuery({
+    queryKey: ["team-directory"],
+    queryFn: fetchDirectory,
+    enabled: mode.data?.mode === "team",
+    retry: false,
+  });
+  const names = useMemo(
+    () => new Map((dir.data?.members ?? []).map((m) => [m.user_id, m.display_name] as const)),
+    [dir.data],
+  );
   const [active, setActive] = useState(0);
   const scrollRef = useRef<HTMLDivElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -99,8 +114,15 @@ export function SessionsPage() {
     [sessions],
   );
   const shown = useMemo(
-    () => sessions.filter((s) => (!project || s.project_path === project) && matches(s, text)),
-    [sessions, project, text],
+    () =>
+      sessions.filter(
+        (s) =>
+          (!project || s.project_path === project) &&
+          (!developer || s.user_id === developer) &&
+          (!repo || s.git_repo === repo) &&
+          matches(s, text),
+      ),
+    [sessions, project, developer, repo, text],
   );
 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual returns unmemoizable functions; this build doesn't use the React Compiler.
@@ -175,6 +197,48 @@ export function SessionsPage() {
             ))}
           </select>
         </label>
+        {dir.data ? (
+          <>
+            <label>
+              <span className="sr-only">Developer</span>
+              <select
+                value={developer}
+                onChange={(e) => {
+                  setDeveloper(e.target.value);
+                  setActive(0);
+                }}
+                className="h-8 max-w-56 rounded-md border bg-background px-2 text-sm"
+              >
+                <option value="">All developers</option>
+                {dir.data.members.map((m) => (
+                  <option key={m.user_id} value={m.user_id}>
+                    {m.display_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {dir.data.projects.length ? (
+              <label>
+                <span className="sr-only">Team project</span>
+                <select
+                  value={repo}
+                  onChange={(e) => {
+                    setRepo(e.target.value);
+                    setActive(0);
+                  }}
+                  className="h-8 max-w-56 rounded-md border bg-background px-2 text-sm"
+                >
+                  <option value="">All team projects</option>
+                  {dir.data.projects.map((p) => (
+                    <option key={p.id} value={p.git_repo}>
+                      {p.name}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            ) : null}
+          </>
+        ) : null}
         <span className="ml-auto text-xs text-muted-foreground">
           {shown.length} of {sessions.length} · <kbd>j</kbd>/<kbd>k</kbd> to move, <kbd>Enter</kbd> to open
         </span>
@@ -211,7 +275,7 @@ export function SessionsPage() {
                   className="absolute top-0 left-0 w-full"
                   style={{ height: v.size, transform: `translateY(${v.start}px)` }}
                 >
-                  <SessionRow s={s} active={v.index === active} />
+                  <SessionRow s={s} active={v.index === active} owner={s.user_id ? names.get(s.user_id) : undefined} />
                 </div>
               );
             })}

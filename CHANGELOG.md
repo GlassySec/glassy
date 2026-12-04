@@ -14,7 +14,7 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 - Docker: a distroless, non-root image and `compose.yaml` (server and Postgres); CI tests two laptops syncing through it and scans the image.
 - Team UI: sign in on the server, switch organizations, see every page scoped to what you may see, manage your computers, and (admins) read the access log.
 - Alerts and exports: Slack and HMAC-signed webhooks for serious new findings, OTLP/HTTP log export of every finding with trace/span ids and control tags; destination URLs encrypted, private addresses refused.
-- Not yet: developer and project filters.
+- Team UI: sessions show who they belong to, with filters by developer and team project.
 
 ## [0.2.0] - not released yet (draft)
 

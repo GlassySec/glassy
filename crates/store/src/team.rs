@@ -96,6 +96,23 @@ pub struct AccessEntry {
     pub target: String,
 }
 
+/// A member of an organization, for display and filtering.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Member {
+    pub user_id: String,
+    pub display_name: String,
+    pub email: String,
+    pub role: String,
+}
+
+/// A project: the sessions of one git repository.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Project {
+    pub id: String,
+    pub name: String,
+    pub git_repo: String,
+}
+
 /// Where findings go (V1 B6).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -670,6 +687,47 @@ impl Control {
         let hash = sha256_hex(token.as_bytes());
         self.with(|c| c.execute("DELETE FROM auth_sessions WHERE token_hash = $1", &[&hash]))?;
         Ok(())
+    }
+
+    /// An organization's members, by name (for the team UI's filters).
+    pub fn org_members(&self, org: &str) -> Result<Vec<Member>, Error> {
+        self.with(|c| {
+            c.query(
+                "SELECT u.id, u.display_name, u.email, m.role FROM memberships m
+                 JOIN users u ON u.id = m.user_id WHERE m.org_id = $1
+                 ORDER BY u.display_name, u.email",
+                &[&org],
+            )
+        })?
+        .into_iter()
+        .map(|r| {
+            Ok(Member {
+                user_id: r.get(0),
+                display_name: r.get(1),
+                email: r.get(2),
+                role: r.get(3),
+            })
+        })
+        .collect()
+    }
+
+    /// An organization's projects.
+    pub fn org_projects(&self, org: &str) -> Result<Vec<Project>, Error> {
+        self.with(|c| {
+            c.query(
+                "SELECT id, name, git_repo FROM projects WHERE org_id = $1 ORDER BY name, id",
+                &[&org],
+            )
+        })?
+        .into_iter()
+        .map(|r| {
+            Ok(Project {
+                id: r.get(0),
+                name: r.get(1),
+                git_repo: r.get(2),
+            })
+        })
+        .collect()
     }
 
     // ---- device login (RFC 8628) ------------------------------------------

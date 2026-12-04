@@ -19,6 +19,9 @@ export interface Session {
   event_count: number;
   risk_max: Severity;
   risk_counts: Record<string, number> | null;
+  /** Team server: who synced it. */
+  user_id?: string;
+  git_repo?: string;
 }
 
 export interface DiffHunk {
@@ -540,4 +543,13 @@ export interface AccessEntry {
 
 export async function fetchAccessLog(): Promise<AccessEntry[]> {
   return (await getJson<{ entries: AccessEntry[] }>("/api/v1/access-log")).entries;
+}
+
+export interface TeamDirectory {
+  members: { user_id: string; display_name: string; email: string; role: string }[];
+  projects: { id: string; name: string; git_repo: string }[];
+}
+
+export function fetchDirectory(): Promise<TeamDirectory> {
+  return getJson<TeamDirectory>("/api/v1/team/directory");
 }

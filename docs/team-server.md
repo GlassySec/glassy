@@ -5,7 +5,6 @@
 **Status: in progress (V1 Phase B).**
 - **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, an append-only access log, encryption at rest of full content, and retention, `glassbox login` (laptops connect with a browser approval), and sync of redacted activity.
 - **Not yet:**
-  - filtering by developer in the UI, and team views beyond the shared pages (B5, next);
 
 Open the server in a browser to sign in. Every page (overview, sessions, risks, search, files, tools) shows the selected organization, scoped to what you may see.
 
@@ -133,7 +132,7 @@ Open the server's URL in a browser. It's the same app as the local UI, in team m
 - **Access log** (owners and admins) shows who viewed or exported what.
 - **`/device`** approves a new computer (`glassbox login` prints the link).
 
-Not yet: filtering by developer or project.
+- **Sessions** shows who each session belongs to, with filters by developer and by team project (`add-project`).
 
 ## Alerts and exports
 

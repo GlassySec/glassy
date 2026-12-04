@@ -6,6 +6,22 @@ import { App } from "@/App";
 import { makeQueryClient } from "@/lib/queryClient";
 import { navigate } from "@/lib/router";
 
+const SESSION = {
+  agent: "claude-code",
+  project_path: "/tmp/demo",
+  git_branch: null,
+  started_at: 1,
+  ended_at: 2,
+  models: [],
+  tokens: { input: 0, output: 0, cache_read: 0, cache_creation: 0 },
+  cost_usd: null,
+  action_count: 0,
+  files_changed: 0,
+  event_count: 0,
+  risk_max: "none",
+  risk_counts: null,
+};
+
 function json(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 }
@@ -48,7 +64,21 @@ function fakeTeam(role: "admin" | "member") {
       revoked = true;
       return new Response(null, { status: 204 });
     }
-    if (url.startsWith("/api/v1/sessions")) return json(200, { sessions: [] });
+    if (url === "/api/v1/team/directory")
+      return json(200, {
+        members: [
+          { user_id: "u_1", display_name: "Dev One", email: "dev@example.test", role },
+          { user_id: "u_2", display_name: "Dev Two", email: "two@example.test", role: "member" },
+        ],
+        projects: [],
+      });
+    if (url.startsWith("/api/v1/sessions"))
+      return json(200, {
+        sessions: [
+          { ...SESSION, id: "s1", title: "First task", user_id: "u_1" },
+          { ...SESSION, id: "s2", title: "Second task", user_id: "u_2" },
+        ],
+      });
     return json(404, { error: "not found" });
   });
   vi.stubGlobal("fetch", fetchMock);
@@ -93,5 +123,22 @@ describe("team mode", () => {
     expect(within(nav).queryByText("Access log")).toBeNull();
     await userEvent.click(within(table).getByRole("button", { name: "Revoke" }));
     expect(await within(table).findByText("revoked")).toBeInTheDocument();
+  });
+});
+
+describe("team sessions", () => {
+  it("shows who each session belongs to and filters by developer", async () => {
+    const fetchMock = fakeTeam("admin");
+    await fetchMock("/api/v1/login", { method: "POST" });
+    await fetchMock("/api/v1/orgs/acme/select", { method: "POST" });
+    navigate("/sessions");
+    render(<App client={makeQueryClient()} />);
+
+    const list = await screen.findByRole("list", { name: "Sessions" });
+    expect(await within(list).findByText("Dev Two")).toBeInTheDocument();
+    expect(within(list).getAllByRole("listitem")).toHaveLength(2);
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Developer" }), "u_2");
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
+    expect(within(list).getByText("Second task")).toBeInTheDocument();
   });
 });

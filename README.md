@@ -161,7 +161,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] Client-side-redacted sync (`glassbox sync`, and in the background while `glassbox up` runs).
 - [x] Per-device chain verification on the server (gaps, breaks, rewrites and later edits are reported).
 - [x] The team UI: sign-in, org switcher, every page scoped to what you may see, your computers, the access log for admins.
-- [ ] Filtering by developer and project in the team UI.
+- [x] Filtering by developer and project in the team UI.
 - [x] A Docker image (distroless, non-root) and `compose.yaml`; CI runs two laptops syncing through it and scans the image.
 - [x] Slack and signed-webhook alerts; OTLP exports with trace and span ids and control tags.
 
