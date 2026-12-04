@@ -25,3 +25,6 @@ publish-jobs = ["homebrew", "npm"]
 github-build-setup = "../build-setup.yml"
 # Ship the Apache-2.0 NOTICE with every archive
 include = ["NOTICE"]
+# Dependabot keeps the actions in the generated release.yml up to date, so
+# allow it to differ from what dist would generate (CI section only).
+allow-dirty = ["ci"]

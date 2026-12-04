@@ -11,6 +11,10 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 ## 1. Now: housekeeping (about 15 minutes)
 
 - [ ] **Close Dependabot PR #1** (`@types/node` 24 → 26). **You.** Don't merge it: the project targets Node 24 (DECISIONS #59). On the PR page, comment `@dependabot ignore this major version`, or just close it.
+- [ ] **Restore GitHub Actions minutes.** **You.** Since 2026-12-04 02:51 UTC, every CI job fails in about a second with no runner and no logs. That's how GitHub behaves when a private repo's Actions minutes or spending limit run out (macOS bills at 10x, Windows at 2x).
+  1. Check *github.com → Settings → Billing and licensing* (Actions usage and budgets). The agent's read-only token can't see billing.
+  2. Fix it one of three ways: wait for the monthly reset, raise the Actions budget, or make the repo public (Actions are free for public repos).
+  3. Re-run the latest run on `main`.
 - [ ] **Check that CI is green.** **You** (or the agent, once step 3 is done). GitHub → *Actions* → the latest run on `main`. Every job should be green: Web, Rust (Linux, macOS, Windows), End-to-end (Playwright), Supply chain, Guard. If something is red, give the agent the job name, or set up step 3 so it can read the logs itself.
 - [ ] **Give the agent read access to CI** (recommended). **You**, in order:
   1. Copy `.devcontainer/local.env.example` to `.devcontainer/local.env` and set `GLASSBOX_HOST_CLAUDE_PROJECTS` to your Claude Code `projects` folder as WSL sees it (for example `/mnt/c/Users/<you>/.claude/projects`). Otherwise the rebuilt container won't see your transcripts.

@@ -405,3 +405,7 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **Operations:** the database URL comes only from `GLASSBOX_DATABASE_URL` (no flag, keeping passwords out of shell history and `ps`). New users' passwords are read from stdin (piped or typed; typed input is visible, so prefer piping from a file or a password manager). TLS is terminated by a reverse proxy.
      - **Simplifications to revisit:** the control plane uses one shared connection and readers open one per request (pooling later); the sign-in throttle is in memory, per process.
      - **Still in B2:** encryption at rest with per-org keys, and retention.
+
+## Maintenance: CI minutes
+
+110. **Pull requests run the Rust job on Ubuntu only; pushes to `main` run Ubuntu, macOS and Windows.** On a private repo, macOS minutes bill at 10x and Windows at 2x. Three full runs at once (a push plus two Dependabot PRs) used up the account's Actions allowance, after which GitHub stopped starting jobs (they fail in about a second with no runner). Dependabot PRs touch dependencies, not platform code, and `main` still gets the full matrix. Two related fixes: the public-safety scan allows GitHub's bot address in Dependabot's sign-off, and `dist` allows Dependabot's action bumps in the generated `release.yml` (`allow-dirty = ["ci"]`). Once the repo is public, Actions minutes are free and PRs can get the full matrix back.
