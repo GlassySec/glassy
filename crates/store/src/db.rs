@@ -145,6 +145,11 @@ pub trait Db {
     fn query_one(&self, sql: &str, params: &[Value]) -> Result<Option<Row>, Error> {
         Ok(self.query(sql, params)?.into_iter().next())
     }
+    /// Decrypt a blob stored encrypted at rest (codec `enc-…`). Only
+    /// team-server connections that hold their organization's key can.
+    fn unseal_blob(&self, hash: &str, _sealed: &[u8]) -> Result<Vec<u8>, Error> {
+        Err(Error::Db(format!("blob {hash} is encrypted; no key here")))
+    }
 }
 
 impl rusqlite::ToSql for Value {

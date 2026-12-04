@@ -6,7 +6,7 @@
 //! [`Control::viewer`] turns a user's role and projects into the
 //! [`pg::Viewer`] whose visibility Postgres enforces on every read.
 
-use std::sync::{Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
@@ -15,12 +15,14 @@ use glassbox_core::ids::sha256_hex;
 use postgres::{Client, NoTls};
 use serde::Serialize;
 
+use crate::crypto::{MasterKey, OrgCipher};
 use crate::{Error, pg};
 
 const SCHEMA: &str = "glassbox_control";
 const DDL: &str = include_str!("../migrations-pg/control_0001.sql");
+const DDL_2: &str = include_str!("../migrations-pg/control_0002.sql");
 /// Version of the control schema (`meta.control_schema_version`).
-pub const CONTROL_SCHEMA_VERSION: i64 = 1;
+pub const CONTROL_SCHEMA_VERSION: i64 = 2;
 
 /// Shortest accepted password.
 pub const MIN_PASSWORD_LEN: usize = 12;
@@ -157,6 +159,8 @@ fn dummy_hash() -> &'static str {
 pub struct Control {
     url: String,
     client: Mutex<Option<Client>>,
+    /// Wraps the organization keys; required to create orgs or read content.
+    master: Option<MasterKey>,
 }
 
 impl std::fmt::Debug for Control {
@@ -172,6 +176,7 @@ impl Control {
         let c = Self {
             url: url.to_owned(),
             client: Mutex::new(None),
+            master: None,
         };
         c.with(|cl| {
             let exists = cl
@@ -186,15 +191,61 @@ impl Control {
                     "CREATE SCHEMA {SCHEMA}; SET LOCAL search_path TO {SCHEMA};"
                 ))?;
                 tx.batch_execute(DDL)?;
+                tx.batch_execute(DDL_2)?;
                 tx.execute(
                     "INSERT INTO meta (key, value) VALUES ('control_schema_version', $1)",
                     &[&CONTROL_SCHEMA_VERSION.to_string()],
                 )?;
                 tx.commit()?;
+            } else {
+                let version: Option<String> = cl
+                    .query_opt(
+                        "SELECT value FROM glassbox_control.meta WHERE key = 'control_schema_version'",
+                        &[],
+                    )?
+                    .map(|r| r.get(0));
+                if version.as_deref() == Some("1") {
+                    let mut tx = cl.transaction()?;
+                    tx.batch_execute(&format!("SET LOCAL search_path TO {SCHEMA};"))?;
+                    tx.batch_execute(DDL_2)?;
+                    tx.execute(
+                        "UPDATE meta SET value = '2' WHERE key = 'control_schema_version'",
+                        &[],
+                    )?;
+                    tx.commit()?;
+                }
             }
             Ok(())
         })?;
         Ok(c)
+    }
+
+    /// Use `master` to wrap and unwrap organization keys (required for
+    /// creating organizations and for reading encrypted content).
+    pub fn with_master_key(mut self, master: MasterKey) -> Self {
+        self.master = Some(master);
+        self
+    }
+
+    fn master(&self) -> Result<&MasterKey, Error> {
+        self.master.as_ref().ok_or_else(|| {
+            Error::Db("the team server needs its master key (GLASSBOX_MASTER_KEY_FILE)".into())
+        })
+    }
+
+    /// An organization's data key, if it has one.
+    pub fn org_cipher(&self, org: &str) -> Result<Option<Arc<OrgCipher>>, Error> {
+        let wrapped: Option<Vec<u8>> = self.with(|c| {
+            Ok(c.query_opt(
+                "SELECT wrapped_key FROM org_keys WHERE org_id = $1",
+                &[&org],
+            )?
+            .map(|r| r.get(0)))
+        })?;
+        match wrapped {
+            None => Ok(None),
+            Some(w) => Ok(Some(Arc::new(self.master()?.unwrap_org_key(org, &w)?))),
+        }
     }
 
     /// Run `f` on the shared connection, reconnecting if it was lost.
@@ -279,6 +330,7 @@ impl Control {
     /// Create an organization: its control row and its data schema.
     pub fn create_org(&self, id: &str, name: &str) -> Result<(), Error> {
         pg::org_schema(id)?;
+        let master = self.master()?;
         let name = name.trim();
         if name.is_empty() || name.len() > 200 {
             return Err(Error::Db(
@@ -295,14 +347,22 @@ impl Control {
         if inserted == 0 {
             return Err(Error::Db(format!("organization {id:?} already exists")));
         }
+        let (_, wrapped) = master.new_org_key(id)?;
+        self.with(|c| {
+            c.execute(
+                "INSERT INTO org_keys (org_id, wrapped_key, created_at) VALUES ($1, $2, $3)",
+                &[&id, &wrapped, &now_ms()],
+            )
+        })?;
         pg::create_org(&self.url, id)
     }
 
-    /// Delete an organization's data and memberships. The access log keeps
-    /// its entries (they are evidence). B2's encryption adds destroying the
-    /// org's data key first.
+    /// Delete an organization: first its data key (crypto-shredding: any
+    /// copy of its encrypted content becomes unreadable), then its data and
+    /// memberships. The access log keeps its entries (they are evidence).
     pub fn delete_org(&self, id: &str) -> Result<(), Error> {
         pg::org_schema(id)?;
+        self.with(|c| c.execute("DELETE FROM org_keys WHERE org_id = $1", &[&id]))?;
         pg::drop_org(&self.url, id)?;
         self.with(|c| c.execute("DELETE FROM orgs WHERE id = $1", &[&id]))?;
         Ok(())

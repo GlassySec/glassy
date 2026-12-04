@@ -4,6 +4,7 @@
 
 pub mod backend;
 pub mod blobs;
+pub mod crypto;
 pub mod db;
 mod enrich;
 pub mod ingest;

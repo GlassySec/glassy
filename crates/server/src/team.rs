@@ -22,7 +22,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use glassbox_store::blobs::BlobStore;
+use glassbox_store::blobs::S3Blobs;
 use glassbox_store::pg::PostgresBackend;
 use glassbox_store::team::{Auth, Control, Role};
 use serde::Deserialize;
@@ -46,8 +46,9 @@ pub struct TeamConfig {
     /// The origin browsers use (`https://glassbox.example.com`). State-changing
     /// requests must come from it; `https://` also marks cookies `Secure`.
     pub public_origin: String,
-    /// Where blobs live when not in the database (S3-compatible).
-    pub blobs: Option<Arc<dyn BlobStore>>,
+    /// Where blobs live when not in the database (S3-compatible). Each
+    /// organization gets its own prefix and key.
+    pub blobs: Option<Arc<S3Blobs>>,
 }
 
 impl std::fmt::Debug for TeamConfig {
@@ -206,9 +207,15 @@ async fn scoped(State(team): State<TeamState>, mut req: Request, next: Next) -> 
             };
             ctl.log_access(&org, &login.user.id, action, &path)?;
         }
-        let mut backend = PostgresBackend::new(&t.0.cfg.database_url, &org)?.for_viewer(viewer);
+        // Full content is encrypted with the organization's key.
+        let cipher = ctl.org_cipher(&org)?.ok_or_else(|| {
+            glassbox_store::Error::Db(format!("organization {org} has no data key"))
+        })?;
+        let mut backend = PostgresBackend::new(&t.0.cfg.database_url, &org)?
+            .for_viewer(viewer)
+            .with_cipher(cipher.clone());
         if let Some(b) = &t.0.cfg.blobs {
-            backend = backend.with_blobs(b.clone());
+            backend = backend.with_blobs(Arc::new(b.for_org(&org, cipher)?));
         }
         Ok(Ok(backend))
     })

@@ -99,7 +99,7 @@ The machine running `glassbox server`, or its database or bucket, is compromised
 - **Limits by design:**
   - No raw records (decision 2).
   - No secret values, only fingerprints.
-  - Content columns and blobs are encrypted with per-org data keys (AES-256-GCM), wrapped by a master key kept outside the database (decision 4). A database or bucket dump alone is ciphertext plus metadata (timestamps, rule ids, counts).
+  - Full content (blobs: complete tool outputs, in Postgres or the bucket) is encrypted with per-org data keys (AES-256-GCM), wrapped by a master key kept outside the database (decision 4) and bound to the org and the blob's address. **Redacted previews and search text are not encrypted**, so the server can search them (DECISIONS #112). A database or bucket dump therefore reveals metadata (timestamps, rule ids, counts) and redacted previews, but no full content. Previews are redacted by pattern, so known secret formats don't appear in them.
 - **Stated limit:** someone who controls the running server process *and* its master key can read everything synced. External witnesses (not in V1) would be needed to prove the server didn't rewrite history.
 - **Organization deletion** destroys the org key first (crypto-shredding), then the rows and blobs.
 

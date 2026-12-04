@@ -232,3 +232,48 @@ fn wrong_credentials_are_reported_without_leaking_the_response() -> R {
     }
     Ok(())
 }
+
+#[test]
+fn per_org_objects_are_encrypted_and_isolated() -> R {
+    use glassbox_store::crypto::MasterKey;
+    let (mock, endpoint) = start_mock()?;
+    let master = MasterKey::from_hex(&MasterKey::generate_hex()?)?;
+    let (a, _) = master.new_org_key("acme")?;
+    let (b, _) = master.new_org_key("beta")?;
+    let base = S3Blobs::new(config(&endpoint, SECRET))?;
+    let acme = base.for_org("acme", Arc::new(a))?;
+    let content = b"full tool output with a marker: PLAINTEXT-MARKER".repeat(20);
+    let hash = glassbox_core::ids::sha256_hex(&content);
+    acme.put(&hash, &content)?;
+    assert_eq!(acme.get(&hash)?, Some(content.clone()));
+    {
+        let objects = mock.objects.lock().unwrap_or_else(|e| e.into_inner());
+        let (key, body) = objects.iter().next().ok_or("one object")?;
+        assert!(
+            key.starts_with("/glassbox-test/org_a/org_acme/blobs/"),
+            "{key}"
+        );
+        assert!(body.starts_with(b"GBE1"));
+        assert!(!body.windows(17).any(|w| w == b"PLAINTEXT-MARKER:"));
+    }
+    // Another org (own prefix, own key) doesn't see it; moving the object
+    // there doesn't help; a reader without a key is refused.
+    let beta = base.for_org("beta", Arc::new(b))?;
+    assert_eq!(beta.get(&hash)?, None);
+    {
+        let mut objects = mock.objects.lock().unwrap_or_else(|e| e.into_inner());
+        let (key, body) = objects
+            .iter()
+            .next()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .ok_or("object")?;
+        objects.insert(key.replace("org_acme", "org_beta"), body);
+    }
+    assert!(beta.get(&hash).is_err(), "another org's key can't open it");
+    let plain = S3Blobs::new(S3Config {
+        prefix: "org_a/org_acme/".into(),
+        ..config(&endpoint, SECRET)
+    })?;
+    assert!(plain.get(&hash).is_err(), "no key, no content");
+    Ok(())
+}

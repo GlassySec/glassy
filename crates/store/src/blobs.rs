@@ -17,6 +17,9 @@ use std::io::Read;
 use std::time::Duration;
 
 use glassbox_core::ids::{hmac_sha256, sha256_hex};
+use std::sync::Arc;
+
+use crate::crypto::OrgCipher;
 
 use crate::Error;
 
@@ -116,7 +119,12 @@ pub struct S3Blobs {
     /// The `Host` header value, exactly as signed.
     host: String,
     agent: ureq::Agent,
+    /// Encrypts objects at rest (team server: the org's data key).
+    cipher: Option<Arc<OrgCipher>>,
 }
+
+/// Marks an object encrypted with an organization key.
+const SEALED_MAGIC: &[u8; 4] = b"GBE1";
 
 impl std::fmt::Debug for S3Blobs {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -186,9 +194,24 @@ impl S3Blobs {
             .into();
         Ok(Self {
             base: format!("{scheme}://{host}"),
+            cipher: None,
             host,
             cfg,
             agent,
+        })
+    }
+
+    /// This bucket for one organization: objects under `<prefix>org_<id>/`,
+    /// encrypted with the organization's key.
+    pub fn for_org(&self, org: &str, cipher: Arc<OrgCipher>) -> Result<Self, Error> {
+        let mut cfg = self.cfg.clone();
+        cfg.prefix = format!("{}{}/", cfg.prefix, crate::pg::org_schema(org)?);
+        Ok(Self {
+            cfg,
+            base: self.base.clone(),
+            host: self.host.clone(),
+            agent: self.agent.clone(),
+            cipher: Some(cipher),
         })
     }
 
@@ -295,6 +318,20 @@ impl BlobStore for S3Blobs {
             404 => return Ok(None),
             _ => return Err(Self::fail("GET", status, &body)),
         }
+        let body = match (&self.cipher, body.strip_prefix(SEALED_MAGIC.as_slice())) {
+            (Some(c), Some(sealed)) => c.open("blob", hash, sealed)?,
+            (None, None) => body,
+            (Some(_), None) => {
+                return Err(Error::Blob(format!(
+                    "blob {hash} is not encrypted; refusing it"
+                )));
+            }
+            (None, Some(_)) => {
+                return Err(Error::Blob(format!(
+                    "blob {hash} is encrypted and no key is set"
+                )));
+            }
+        };
         let mut bytes = Vec::new();
         zstd::stream::read::Decoder::new(body.as_slice())?
             .take(MAX_BLOB_BYTES + 1)
@@ -323,6 +360,10 @@ impl BlobStore for S3Blobs {
             _ => return Err(Self::fail("HEAD", status, &body)),
         }
         let data = zstd::bulk::compress(bytes, ZSTD_LEVEL)?;
+        let data = match &self.cipher {
+            Some(c) => [SEALED_MAGIC.as_slice(), &c.seal("blob", hash, &data)?].concat(),
+            None => data,
+        };
         let (status, body) = self.request("PUT", &key, &data)?;
         if status == 200 {
             Ok(())

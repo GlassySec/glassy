@@ -3,11 +3,11 @@
 `glassbox server` runs glassbox for a team: one place where an organization's owners and admins can review every developer's agent activity, and members can review their own and their projects'. It's the same binary and the same read API as the local app. The local app is unchanged and never needs an account.
 
 **Status: in progress (V1 Phase B).**
-- **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, and an append-only access log.
+- **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, an append-only access log, and encryption at rest of full content.
 - **Not yet:**
   - developers' laptops syncing to it (`glassbox login` and sync, B3–B4);
   - a sign-in page and team views in the UI (B5);
-  - encryption at rest and retention (B2, next);
+  - retention (B2, next);
   - alerts and exports (B6);
   - a Docker image (B7).
 
@@ -19,6 +19,8 @@ You need PostgreSQL 14 or later (17 is tested). The database user must be able t
 
 ```bash
 export GLASSBOX_DATABASE_URL='host=localhost user=glassbox dbname=glassbox'   # libpq format; never a flag
+glassbox server init-key /etc/glassbox/master.key                    # once; back it up, keep it out of the database
+export GLASSBOX_MASTER_KEY_FILE=/etc/glassbox/master.key
 
 glassbox server add-org acme --name "Acme"
 glassbox server add-user --email dev@example.com --name "Dev"     # reads the password from stdin
@@ -50,3 +52,11 @@ glassbox server run --listen 127.0.0.1:8080 --public-url https://glassbox.exampl
 - **SSO:** sign-in goes through an `Auth` trait, so SSO can be added later (not in V1).
 
 See `docs/threat-model.md` for the full analysis and `docs/storage.md` for the storage design.
+
+## Encryption at rest
+
+- **Keys:** `glassbox server init-key <path>` creates the master key file (mode 600; the server refuses a file other users can read). Every organization gets its own random AES-256-GCM key, stored only wrapped by the master key.
+- **What's encrypted:** full content (blobs: complete tool outputs), in Postgres and in S3-compatible storage. Each ciphertext is bound to its organization and the content's hash, so it can't be moved to another org or address.
+- **What isn't:** redacted previews and search text. They stay readable so the server can search them. Redaction is pattern-based: known secret formats are removed on the laptop and only keyed fingerprints are kept, but a secret in an unrecognized format could appear in a preview.
+- **Deleting an organization** destroys its key first, so leftover copies (backups, a bucket) can't be decrypted.
+- **Back up the master key.** Without it, stored content can't be read. Anyone holding both the key file and the database can read everything, so store them apart.

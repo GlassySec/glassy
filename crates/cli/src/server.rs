@@ -6,16 +6,24 @@
 
 use std::io::BufRead;
 use std::net::SocketAddr;
+use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::Arc;
 
 use anyhow::{Context, bail};
 use clap::{Subcommand, ValueEnum};
 use glassbox_server::team::{self, TeamConfig, TeamState};
+use glassbox_store::crypto::MasterKey;
 use glassbox_store::team::{Control, Role};
 
 #[derive(Debug, Subcommand)]
 pub enum ServerCmd {
+    /// Create the master key file (encryption at rest). Keep it outside the
+    /// database and back it up: without it, stored content is unreadable.
+    InitKey {
+        /// Where to write it (refuses to overwrite).
+        path: PathBuf,
+    },
     /// Serve the team UI and API. Put a TLS-terminating proxy in front.
     Run {
         /// Address to listen on.
@@ -105,6 +113,33 @@ fn database_url() -> anyhow::Result<String> {
     }
 }
 
+fn master_key() -> anyhow::Result<MasterKey> {
+    let path = match std::env::var_os("GLASSBOX_MASTER_KEY_FILE") {
+        Some(p) if !p.is_empty() => PathBuf::from(p),
+        _ => bail!(
+            "set GLASSBOX_MASTER_KEY_FILE to the master key file (create one with `glassbox server init-key <path>`)"
+        ),
+    };
+    MasterKey::load_file(&path)
+        .with_context(|| format!("reading the master key {}", path.display()))
+}
+
+fn init_key(path: &std::path::Path) -> anyhow::Result<()> {
+    use std::io::Write;
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
+        .open(path)
+        .with_context(|| format!("creating {} (it must not exist yet)", path.display()))?;
+    writeln!(f, "{}", MasterKey::generate_hex()?)?;
+    Ok(())
+}
+
 fn user_id(ctl: &Control, email: &str) -> anyhow::Result<String> {
     Ok(ctl
         .user_by_email(email)?
@@ -113,9 +148,20 @@ fn user_id(ctl: &Control, email: &str) -> anyhow::Result<String> {
 }
 
 pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
+    if let ServerCmd::InitKey { path } = &cmd {
+        init_key(path)?;
+        println!(
+            "wrote {}; set GLASSBOX_MASTER_KEY_FILE to this path and back the file up",
+            path.display()
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
     let url = database_url()?;
-    let ctl = Control::open(&url).context("opening the team database")?;
+    let ctl = Control::open(&url)
+        .context("opening the team database")?
+        .with_master_key(master_key()?);
     match cmd {
+        ServerCmd::InitKey { .. } => {}
         ServerCmd::Run { listen, public_url } => {
             let origin = public_url.trim_end_matches('/').to_owned();
             if !(origin.starts_with("https://") || origin.starts_with("http://")) {

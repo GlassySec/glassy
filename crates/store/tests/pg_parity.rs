@@ -457,7 +457,9 @@ fn control_plane_accounts_roles_and_access_log() -> R {
     let Some(pg) = start_pg()? else {
         return Ok(());
     };
-    let ctl = Control::open(&pg.url)?;
+    let ctl = Control::open(&pg.url)?.with_master_key(glassbox_store::crypto::MasterKey::from_hex(
+        &glassbox_store::crypto::MasterKey::generate_hex()?,
+    )?);
     let ctl = Control::open(&pg.url).map(|_| ctl)?; // opening twice is fine
     let tag = std::process::id();
     let org = format!("ctl_{tag}");
@@ -549,5 +551,84 @@ fn control_plane_accounts_roles_and_access_log() -> R {
             .is_err()
     );
     assert_eq!(ctl.access_log(&org, 10)?.len(), 2);
+    Ok(())
+}
+
+/// Encryption at rest (V1 B2b): blobs are stored encrypted with the org's
+/// key, read back identically with it, unreadable without it or with
+/// another org's key, and deleting the org destroys its key.
+#[test]
+fn blobs_are_encrypted_at_rest_and_shredded_with_the_org() -> R {
+    use glassbox_store::crypto::MasterKey;
+    use glassbox_store::team::Control;
+    let Some(pg) = start_pg()? else {
+        return Ok(());
+    };
+    let tmp = tempfile::tempdir()?;
+    let sqlite = sqlite_store(tmp.path())?;
+    let ctl =
+        Control::open(&pg.url)?.with_master_key(MasterKey::from_hex(&MasterKey::generate_hex()?)?);
+    let tag = std::process::id();
+    let (org, other) = (format!("enc_{tag}"), format!("enc_{tag}_b"));
+    ctl.create_org(&org, "Enc")?;
+    ctl.create_org(&other, "Other")?;
+    let cipher = ctl.org_cipher(&org)?.ok_or("org has a key")?;
+    let other_cipher = ctl.org_cipher(&other)?.ok_or("other org has a key")?;
+
+    pg::copy_from(
+        sqlite.conn(),
+        &PgDb::connect(&pg.url, &org)?.with_cipher(cipher.clone()),
+    )?;
+
+    // Every blob is stored encrypted: marked codec, no plaintext.
+    let hashes: Vec<String> = sqlite
+        .conn()
+        .prepare("SELECT hash FROM blobs")?
+        .query_map([], |r| r.get(0))?
+        .collect::<Result<_, _>>()?;
+    assert!(!hashes.is_empty());
+    let raw = PgDb::connect(&pg.url, &org)?;
+    let plain_codecs = raw.query(
+        "SELECT count(*) FROM blobs WHERE codec NOT LIKE 'enc-%'",
+        &[],
+    )?;
+    assert_eq!(plain_codecs[0].int(0)?, 0, "every blob is encrypted");
+    let secret = ["sk-proj", "-", "Zr4Tq9Wm2Lx7Vn3Kb8Hd1Fs6Jc5Gy0Pe"].concat();
+    for r in raw.query("SELECT data FROM blobs", &[])? {
+        let data = r.opt_blob(0)?.unwrap_or_default();
+        assert!(!data.windows(secret.len()).any(|w| w == secret.as_bytes()));
+    }
+
+    // With the key: identical to SQLite, and verification passes.
+    let with = PostgresBackend::new(&pg.url, &org)?
+        .with_cipher(cipher)
+        .reader()?;
+    for h in &hashes {
+        assert_eq!(with.read_blob(h)?, sqlite.read_blob(h)?, "blob {h}");
+    }
+    assert_eq!(with.verify()?.problem.map(|p| p.to_string()), None);
+    // Without it, or with another org's key: no content.
+    let without = PostgresBackend::new(&pg.url, &org)?.reader()?;
+    assert!(without.read_blob(&hashes[0]).is_err());
+    let wrong = PostgresBackend::new(&pg.url, &org)?
+        .with_cipher(other_cipher)
+        .reader()?;
+    assert!(wrong.read_blob(&hashes[0]).is_err());
+
+    // Deleting the org destroys its key first.
+    ctl.delete_org(&org)?;
+    assert!(ctl.org_cipher(&org)?.is_none());
+    let left = raw.query(
+        "SELECT count(*) FROM glassbox_control.org_keys WHERE org_id = ?1",
+        &[org.clone().into()],
+    )?;
+    assert_eq!(left[0].int(0)?, 0);
+    // An org can't be created without the master key.
+    assert!(
+        Control::open(&pg.url)?
+            .create_org(&format!("nokey_{tag}"), "x")
+            .is_err()
+    );
+    ctl.delete_org(&other)?;
     Ok(())
 }

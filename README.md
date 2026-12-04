@@ -153,7 +153,8 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] Decisions: Apache-2.0, raw records never sync, visibility rules, the [threat model](docs/threat-model.md).
 - [x] Storage: Postgres (one schema per organization) and S3-compatible blobs, behind the same interfaces as SQLite ([docs/storage.md](docs/storage.md)).
 - [x] `glassbox server`: accounts, organizations, roles, projects, per-user visibility enforced by Postgres, an append-only access log.
-- [ ] Encryption at rest with per-organization keys; retention.
+- [x] Encryption at rest with per-organization keys.
+- [ ] Retention.
 - [ ] `glassbox login` and client-side-redacted sync; a team security overview in the UI.
 - [ ] Slack and webhook alerts; OTLP and webhook exports; a Docker image and compose file.
 

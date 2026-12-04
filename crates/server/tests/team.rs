@@ -86,7 +86,11 @@ fn team_mode_signs_in_scopes_and_logs() -> R {
     };
     let tag = std::process::id();
     let (org, org2) = (format!("team_{tag}"), format!("team_{tag}_b"));
-    let ctl = Arc::new(Control::open(&pg.url)?);
+    let ctl = Arc::new(Control::open(&pg.url)?.with_master_key(
+        glassbox_store::crypto::MasterKey::from_hex(
+            &glassbox_store::crypto::MasterKey::generate_hex()?,
+        )?,
+    ));
     let admin = ctl.create_user(&format!("admin{tag}@example.test"), "Admin", PW)?;
     let member = ctl.create_user(&format!("member{tag}@example.test"), "Member", PW)?;
     let multi = ctl.create_user(&format!("multi{tag}@example.test"), "Multi", PW)?;
@@ -107,7 +111,7 @@ fn team_mode_signs_in_scopes_and_logs() -> R {
         )
         .poll(&mut w)?;
     }
-    let db = PgDb::connect(&pg.url, &org)?;
+    let db = PgDb::connect(&pg.url, &org)?.with_cipher(ctl.org_cipher(&org)?.ok_or("org key")?);
     pg::copy_from(store.conn(), &db)?;
     db.query(
         "UPDATE sessions SET user_id = CASE id WHEN 'sess-normal' THEN ?1 ELSE 'u_other' END RETURNING 1",
@@ -123,6 +127,14 @@ fn team_mode_signs_in_scopes_and_logs() -> R {
         v
     };
     assert!(all.len() > 2);
+    let sealed = db.query("SELECT count(*) FROM blobs WHERE codec LIKE 'enc-%'", &[])?;
+    let total = db.query("SELECT count(*) FROM blobs", &[])?;
+    assert!(total[0].int(0)? > 0);
+    assert_eq!(
+        sealed[0].int(0)?,
+        total[0].int(0)?,
+        "all blobs encrypted at rest"
+    );
 
     let app = team::router(TeamState::new(
         TeamConfig {
@@ -188,6 +200,15 @@ fn team_mode_signs_in_scopes_and_logs() -> R {
             assert_eq!(r.status(), StatusCode::NOT_FOUND, "{path}");
         }
         let r = send(&app, get("/api/v1/sessions/sess-normal/events", &m)?).await?;
+        assert_eq!(r.status(), StatusCode::OK);
+        // Content is encrypted at rest, and served decrypted to who may see it.
+        let r = send(
+            &app,
+            get("/api/v1/sessions/sess-normal/export?format=json", &m)?,
+        )
+        .await?;
+        assert_eq!(r.status(), StatusCode::OK);
+        let r = send(&app, get("/api/v1/verify", &m)?).await?;
         assert_eq!(r.status(), StatusCode::OK);
         let r = send(&app, get("/api/v1/access-log", &m)?).await?;
         assert_eq!(

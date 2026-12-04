@@ -399,7 +399,13 @@ pub(crate) fn read_blob(db: &dyn crate::db::Db, hash: &str) -> Result<Option<Vec
         "SELECT codec, size, data FROM blobs WHERE hash = ?1",
         &[hash.into()],
     )? {
-        Some(r) => Some((r.text(0)?, r.int(1)?, r.opt_blob(2)?.unwrap_or_default())),
+        Some(r) => {
+            let (codec, size, data) = (r.text(0)?, r.int(1)?, r.opt_blob(2)?.unwrap_or_default());
+            match codec.strip_prefix(crate::pg::ENC_PREFIX) {
+                Some(inner) => Some((inner.to_owned(), size, db.unseal_blob(hash, &data)?)),
+                None => Some((codec, size, data)),
+            }
+        }
         None => None,
     };
     Ok(match row {

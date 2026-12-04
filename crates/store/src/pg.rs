@@ -19,6 +19,7 @@ use postgres::{Client, NoTls};
 
 use crate::backend::{Backend, ReadStore};
 use crate::blobs::BlobStore;
+use crate::crypto::OrgCipher;
 use crate::db::{Db, Dialect, Row, Value};
 use crate::{Error, ledger, read, search};
 
@@ -119,7 +120,12 @@ pub fn translate(sql: &str) -> String {
 /// A Postgres connection scoped to one organization's schema.
 pub struct PgDb {
     client: RefCell<Client>,
+    /// The org's data key: blobs are sealed on write and opened on read.
+    cipher: Option<Arc<OrgCipher>>,
 }
+
+/// Codec prefix of blobs encrypted at rest.
+pub const ENC_PREFIX: &str = "enc-";
 
 impl PgDb {
     /// Connect and point the search path at `org`'s schema.
@@ -129,6 +135,7 @@ impl PgDb {
         client.batch_execute(&format!("SET search_path TO \"{schema}\""))?;
         Ok(Self {
             client: RefCell::new(client),
+            cipher: None,
         })
     }
 
@@ -152,6 +159,12 @@ impl PgDb {
             )?;
         }
         Ok(db)
+    }
+
+    /// Encrypt blobs written through this connection and decrypt those read.
+    pub fn with_cipher(mut self, cipher: Arc<OrgCipher>) -> Self {
+        self.cipher = Some(cipher);
+        self
     }
 
     /// Run statements without results (DDL, maintenance).
@@ -226,6 +239,15 @@ impl PgDb {
 impl Db for PgDb {
     fn dialect(&self) -> Dialect {
         Dialect::Postgres
+    }
+
+    fn unseal_blob(&self, hash: &str, sealed: &[u8]) -> Result<Vec<u8>, Error> {
+        match &self.cipher {
+            Some(c) => c.open("blob", hash, sealed),
+            None => Err(Error::Db(format!(
+                "blob {hash} is encrypted and this reader has no key"
+            ))),
+        }
     }
 
     fn query(&self, sql: &str, params: &[Value]) -> Result<Vec<Row>, Error> {
@@ -358,6 +380,20 @@ pub fn copy_from(src: &dyn Db, dst: &PgDb) -> Result<u64, Error> {
                     ]);
                     values.push(Value::Text(body));
                 }
+                if *table == "blobs"
+                    && let Some(c) = &dst.cipher
+                {
+                    // Full content is encrypted at rest (codec "enc-<codec>").
+                    if let (Some(hi), Some(ci), Some(di)) =
+                        (col_index("hash"), col_index("codec"), col_index("data"))
+                    {
+                        let hash = row.text(hi)?;
+                        let codec = row.text(ci)?;
+                        let data = row.opt_blob(di)?.unwrap_or_default();
+                        values[ci] = Value::Text(format!("{ENC_PREFIX}{codec}"));
+                        values[di] = Value::Blob(c.seal("blob", &hash, &data)?);
+                    }
+                }
                 dst.query(&format!("{insert} RETURNING 1"), &values)?
                     .first()
                     .inspect(|_| inserted += 1);
@@ -382,6 +418,7 @@ pub fn copy_from(src: &dyn Db, dst: &PgDb) -> Result<u64, Error> {
 pub struct PostgresBackend {
     url: String,
     org: String,
+    cipher: Option<Arc<OrgCipher>>,
     viewer: Option<Viewer>,
     blobs: Option<Arc<dyn BlobStore>>,
 }
@@ -396,7 +433,14 @@ impl PostgresBackend {
             org: org.to_owned(),
             blobs: None,
             viewer: None,
+            cipher: None,
         })
+    }
+
+    /// Readers decrypt blobs with the org's key (team mode).
+    pub fn with_cipher(mut self, cipher: Arc<OrgCipher>) -> Self {
+        self.cipher = Some(cipher);
+        self
     }
 
     /// Readers see only what `viewer` may see (team mode).
@@ -418,9 +462,15 @@ impl Backend for PostgresBackend {
     }
     fn reader(&self) -> Result<Box<dyn ReadStore>, Error> {
         Ok(Box::new(PgStore {
-            db: match &self.viewer {
-                Some(v) => PgDb::connect_as(&self.url, &self.org, v)?,
-                None => PgDb::connect(&self.url, &self.org)?,
+            db: {
+                let db = match &self.viewer {
+                    Some(v) => PgDb::connect_as(&self.url, &self.org, v)?,
+                    None => PgDb::connect(&self.url, &self.org)?,
+                };
+                match &self.cipher {
+                    Some(c) => db.with_cipher(c.clone()),
+                    None => db,
+                }
             },
             blobs: self.blobs.clone(),
         }))

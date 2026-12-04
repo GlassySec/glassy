@@ -411,3 +411,13 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
 110. **Pull requests run the Rust job on Ubuntu only; pushes to `main` run Ubuntu, macOS and Windows.** On a private repo, macOS minutes bill at 10x and Windows at 2x. Three full runs at once (a push plus two Dependabot PRs) used up the account's Actions allowance, after which GitHub stopped starting jobs (they fail in about a second with no runner). Dependabot PRs touch dependencies, not platform code, and `main` still gets the full matrix. Two related fixes: the public-safety scan allows GitHub's bot address in Dependabot's sign-off, and `dist` allows Dependabot's action bumps in the generated `release.yml` (`allow-dirty = ["ci"]`). Once the repo is public, Actions minutes are free and PRs can get the full matrix back.
 
 111. **Correction to #110: pull requests run the full Rust matrix again.** The CI changes were reverted to the last known-good config, then only the fixes for real failures were re-applied: `dist` `allow-dirty = ["ci"]` (for Dependabot's `release.yml` bumps), the Postgres job running the team-server tests one at a time (CI shares one database; parallel runs failed intermittently), `--no-fail-fast`, and the safety check accepting GitHub's bot addresses. Limiting PRs to Ubuntu stays an option if Actions minutes run short again.
+
+## V1, milestone B2b: encryption at rest
+
+112. **Full content is encrypted with per-organization keys; redacted previews and search text are not.**
+     - **Keys:** a master key file (`glassbox server init-key`, mode 600, refused if other users can read it) wraps a random AES-256-GCM key per org (`glassbox_control.org_keys`). The team server won't create orgs or serve content without it (`GLASSBOX_MASTER_KEY_FILE`).
+     - **Encrypted:** blobs, in Postgres (codec `enc-<codec>`) and in S3 (`GBE1` header, per-org prefix). The associated data binds each ciphertext to its org, purpose and content hash, so ciphertext can't be moved between orgs or addresses. Shared read and verification code decrypts through `Db::unseal_blob`, so only connections holding the org's key can read content.
+     - **Not encrypted:** redacted previews and `search_body`, so the server can search with `pg_trgm`. Encrypting them would mean decrypting and scanning every row per search. The threat model is amended to say so: a dump reveals metadata and redacted previews, not full content.
+     - **Crypto-shredding:** deleting an org deletes its wrapped key before its data.
+     - **Dependency:** `aes-gcm` (RustCrypto, MIT/Apache); authenticated encryption is never hand-written.
+     - **Limit:** whoever holds both the master key and the database can read everything (stated in `docs/team-server.md`). KMS integration is later.
