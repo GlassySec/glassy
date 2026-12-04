@@ -430,3 +430,11 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **The access log stays:** it is evidence (#109).
      - **Control-schema migrations** are now an ordered list applied under an advisory lock, so several server processes can start at once.
      - **Not yet:** deleting S3 objects. They remain encrypted, and org deletion shreds their key.
+
+## V1, milestone B3 (part 1): device login, control plane
+
+114. **Laptops log in with the OAuth 2.0 device authorization grant (RFC 8628).**
+     - **Flow:** a laptop gets a secret device code and a short user code (`XXXX-XXXX`, 20 unambiguous letters). A signed-in member approves or denies the user code for an organization within 10 minutes. The laptop's next poll receives a device token exactly once (the poll that deletes the code issues it).
+     - **Storage:** only SHA-256 hashes of device codes and tokens (`control_0004.sql`). Tokens are prefixed `gbxd_` so secret scanners can recognize them.
+     - **Validity:** a token is valid only while it isn't revoked, its user isn't disabled, and the user is still a member of the org. Users list and revoke their own devices, and `revoke_device_token` serves `glassbox logout`.
+     - **Next (part 2):** the HTTP endpoints, `glassbox login`/`logout` with the token in a private file, and the approval page in the UI.

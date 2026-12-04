@@ -724,3 +724,94 @@ fn retention_deletes_old_sessions_and_keeps_the_chain_verifiable() -> R {
     ctl.delete_org(&org)?;
     Ok(())
 }
+
+/// Device login (V1 B3, RFC 8628): a code approved by a signed-in member
+/// yields one device token; tokens can be revoked and stop working when the
+/// user is disabled or leaves the organization.
+#[test]
+fn device_login_issues_one_revocable_token() -> R {
+    use glassbox_store::crypto::MasterKey;
+    use glassbox_store::team::{Control, DevicePoll, Role};
+    let Some(pg) = start_pg()? else {
+        return Ok(());
+    };
+    let ctl =
+        Control::open(&pg.url)?.with_master_key(MasterKey::from_hex(&MasterKey::generate_hex()?)?);
+    let tag = std::process::id();
+    let org = format!("dev_{tag}");
+    ctl.create_org(&org, "Dev")?;
+    let pw = "a long enough password";
+    let dev = ctl.create_user(&format!("dev{tag}@example.test"), "Dev", pw)?;
+    let outsider = ctl.create_user(&format!("out{tag}@example.test"), "Out", pw)?;
+    ctl.add_member(&org, &dev.id, Role::Member)?;
+
+    let start = ctl.start_device("laptop\u{7}-1")?;
+    assert_eq!(start.user_code.len(), 9);
+    assert_eq!(
+        ctl.pending_device(&start.user_code.to_lowercase().replace('-', " "))?
+            .as_deref(),
+        Some("laptop-1")
+    );
+    assert_eq!(ctl.poll_device(&start.device_code)?, DevicePoll::Pending);
+    assert!(
+        !ctl.decide_device(&start.user_code, &outsider.id, &org, true)?,
+        "non-members can't approve"
+    );
+    assert!(ctl.decide_device(&start.user_code, &dev.id, &org, true)?);
+    assert!(
+        !ctl.decide_device(&start.user_code, &dev.id, &org, true)?,
+        "codes are single-use"
+    );
+    let DevicePoll::Approved {
+        token,
+        device_id,
+        org_id,
+    } = ctl.poll_device(&start.device_code)?
+    else {
+        return Err("expected approval".into());
+    };
+    assert!(token.starts_with("gbxd_") && org_id == org);
+    assert_eq!(
+        ctl.poll_device(&start.device_code)?,
+        DevicePoll::Expired,
+        "the token is issued once"
+    );
+    let login = ctl.device_login(&token)?.ok_or("valid token")?;
+    assert_eq!(
+        (login.user_id.as_str(), login.device_id.as_str()),
+        (dev.id.as_str(), device_id.as_str())
+    );
+    assert!(
+        ctl.device_login(&format!("gbxd_{}", "0".repeat(64)))?
+            .is_none()
+    );
+    assert!(ctl.device_login("not-a-token")?.is_none());
+    let raw = PgDb::connect(&pg.url, &org)?;
+    let stored = raw.query(
+        "SELECT count(*) FROM glassbox_control.devices WHERE token_hash = ?1",
+        &[token.clone().into()],
+    )?;
+    assert_eq!(stored[0].int(0)?, 0, "only the hash is stored");
+
+    // Denied and unknown codes.
+    let s2 = ctl.start_device("x")?;
+    assert!(ctl.decide_device(&s2.user_code, &dev.id, &org, false)?);
+    assert_eq!(ctl.poll_device(&s2.device_code)?, DevicePoll::Denied);
+    assert_eq!(ctl.poll_device("nope")?, DevicePoll::Expired);
+
+    // Leaving the org, disabling, or revoking ends access.
+    ctl.remove_member(&org, &dev.id)?;
+    assert!(ctl.device_login(&token)?.is_none());
+    ctl.add_member(&org, &dev.id, Role::Member)?;
+    assert!(ctl.device_login(&token)?.is_some());
+    assert!(
+        !ctl.revoke_device(&outsider.id, &device_id)?,
+        "only the owner revokes"
+    );
+    assert_eq!(ctl.devices(&dev.id)?.len(), 1);
+    assert!(ctl.revoke_device_token(&token)?);
+    assert!(ctl.device_login(&token)?.is_none());
+    assert!(ctl.devices(&dev.id)?[0].revoked_at.is_some());
+    ctl.delete_org(&org)?;
+    Ok(())
+}

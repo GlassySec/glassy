@@ -24,6 +24,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations-pg/control_0001.sql"),
     include_str!("../migrations-pg/control_0002.sql"),
     include_str!("../migrations-pg/control_0003.sql"),
+    include_str!("../migrations-pg/control_0004.sql"),
 ];
 /// Version of the control schema (`meta.control_schema_version`).
 pub const CONTROL_SCHEMA_VERSION: usize = MIGRATIONS.len();
@@ -92,6 +93,89 @@ pub struct AccessEntry {
     pub user_id: String,
     pub action: String,
     pub target: String,
+}
+
+/// How long a device code can be approved (RFC 8628 `expires_in`).
+pub const DEVICE_CODE_TTL_MS: i64 = 10 * 60 * 1000;
+/// How often a laptop should poll (RFC 8628 `interval`).
+pub const DEVICE_POLL_INTERVAL_SECS: i64 = 5;
+/// Prefix of device tokens, so secret scanners can recognize them.
+pub const DEVICE_TOKEN_PREFIX: &str = "gbxd_";
+/// Unambiguous letters for user codes (no vowels, no 0/O or 1/I).
+const USER_CODE_ALPHABET: &[u8] = b"BCDFGHJKLMNPQRSTVWXZ";
+
+/// A started device login.
+#[derive(Debug, Clone, Serialize)]
+pub struct DeviceStart {
+    /// Secret; only the laptop knows it.
+    pub device_code: String,
+    /// What the user types or confirms in the browser, e.g. `BCDF-GHJK`.
+    pub user_code: String,
+    pub expires_in_secs: i64,
+    pub interval_secs: i64,
+}
+
+/// The answer to a laptop's poll.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DevicePoll {
+    Pending,
+    Denied,
+    /// Expired, unknown or already used.
+    Expired,
+    Approved {
+        token: String,
+        device_id: String,
+        org_id: String,
+    },
+}
+
+/// A valid device token's owner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeviceLogin {
+    pub device_id: String,
+    pub user_id: String,
+    pub org_id: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Device {
+    pub id: String,
+    pub org_id: String,
+    pub name: String,
+    pub created_at: i64,
+    pub last_seen_at: Option<i64>,
+    pub revoked_at: Option<i64>,
+}
+
+/// A device code row: expiry, approving user and org, denied, device name.
+type PendingRow = (i64, Option<String>, Option<String>, bool, String);
+
+/// `XXXX-XXXX` from [`USER_CODE_ALPHABET`] (20^8 ≈ 2.6e10 codes).
+fn user_code() -> Result<String, Error> {
+    let mut buf = [0u8; 8];
+    getrandom::fill(&mut buf).map_err(|e| Error::Db(format!("random: {e}")))?;
+    let n = USER_CODE_ALPHABET.len();
+    let chars: String = buf
+        .iter()
+        // 256 % 20 = 16: reject-free mapping has a tiny bias; acceptable for a
+        // short-lived code that also needs a signed-in user to approve.
+        .map(|b| USER_CODE_ALPHABET[usize::from(*b) % n] as char)
+        .collect();
+    Ok(format!("{}-{}", &chars[..4], &chars[4..]))
+}
+
+/// Accept `bcdf ghjk`, `BCDFGHJK`, `BCDF-GHJK`.
+fn normalize_user_code(s: &str) -> String {
+    let c: String = s
+        .chars()
+        .filter(char::is_ascii_alphanumeric)
+        .map(|c| c.to_ascii_uppercase())
+        .collect();
+    if c.len() == 8 {
+        format!("{}-{}", &c[..4], &c[4..])
+    } else {
+        c
+    }
 }
 
 /// How users prove who they are. Local accounts (passwords) implement it
@@ -536,6 +620,221 @@ impl Control {
         let hash = sha256_hex(token.as_bytes());
         self.with(|c| c.execute("DELETE FROM auth_sessions WHERE token_hash = $1", &[&hash]))?;
         Ok(())
+    }
+
+    // ---- device login (RFC 8628) ------------------------------------------
+
+    /// Start a device login for a laptop named `device_name`.
+    pub fn start_device(&self, device_name: &str) -> Result<DeviceStart, Error> {
+        let name: String = device_name
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(100)
+            .collect();
+        let name = if name.trim().is_empty() {
+            "device".to_owned()
+        } else {
+            name.trim().to_owned()
+        };
+        let device_code = random_hex(32)?;
+        let user_code = user_code()?;
+        let now = now_ms();
+        self.with(|c| {
+            c.execute("DELETE FROM device_codes WHERE expires_at < $1", &[&now])?;
+            c.execute(
+                "INSERT INTO device_codes (device_code_hash, user_code, device_name, created_at, expires_at)
+                 VALUES ($1, $2, $3, $4, $5)",
+                &[
+                    &sha256_hex(device_code.as_bytes()),
+                    &user_code,
+                    &name,
+                    &now,
+                    &now.saturating_add(DEVICE_CODE_TTL_MS),
+                ],
+            )
+        })?;
+        Ok(DeviceStart {
+            device_code,
+            user_code,
+            expires_in_secs: DEVICE_CODE_TTL_MS / 1000,
+            interval_secs: DEVICE_POLL_INTERVAL_SECS,
+        })
+    }
+
+    /// The device name waiting under `user_code`, if any (for the approval
+    /// page to show what is being approved).
+    pub fn pending_device(&self, user_code: &str) -> Result<Option<String>, Error> {
+        let code = normalize_user_code(user_code);
+        self.with(|c| {
+            Ok(c.query_opt(
+                "SELECT device_name FROM device_codes
+                 WHERE user_code = $1 AND expires_at > $2 AND user_id IS NULL AND NOT denied",
+                &[&code, &now_ms()],
+            )?
+            .map(|r| r.get(0)))
+        })
+    }
+
+    /// Approve (or deny) a pending device code as `user_id`, for `org`.
+    /// Returns false if the code is unknown, expired or already used, or the
+    /// user isn't a member of `org`.
+    pub fn decide_device(
+        &self,
+        user_code: &str,
+        user_id: &str,
+        org: &str,
+        approve: bool,
+    ) -> Result<bool, Error> {
+        let code = normalize_user_code(user_code);
+        let n = self.with(|c| {
+            c.execute(
+                "UPDATE device_codes d SET user_id = $2, org_id = $3, denied = NOT $4
+                 WHERE d.user_code = $1 AND d.expires_at > $5 AND d.user_id IS NULL AND NOT d.denied
+                   AND EXISTS (SELECT 1 FROM memberships m WHERE m.org_id = $3 AND m.user_id = $2)",
+                &[&code, &user_id, &org, &approve, &now_ms()],
+            )
+        })?;
+        Ok(n == 1)
+    }
+
+    /// The laptop polls with its device code. On approval this issues the
+    /// device token once and forgets the code.
+    pub fn poll_device(&self, device_code: &str) -> Result<DevicePoll, Error> {
+        let hash = sha256_hex(device_code.as_bytes());
+        let row: Option<PendingRow> = self.with(|c| {
+            Ok(c.query_opt(
+                "SELECT expires_at, user_id, org_id, denied, device_name FROM device_codes
+                 WHERE device_code_hash = $1",
+                &[&hash],
+            )?
+            .map(|r| (r.get(0), r.get(1), r.get(2), r.get(3), r.get(4))))
+        })?;
+        let Some((expires_at, user, org, denied, name)) = row else {
+            return Ok(DevicePoll::Expired);
+        };
+        if denied {
+            self.with(|c| {
+                c.execute(
+                    "DELETE FROM device_codes WHERE device_code_hash = $1",
+                    &[&hash],
+                )
+            })?;
+            return Ok(DevicePoll::Denied);
+        }
+        let (Some(user_id), Some(org_id)) = (user, org) else {
+            return Ok(if expires_at <= now_ms() {
+                DevicePoll::Expired
+            } else {
+                DevicePoll::Pending
+            });
+        };
+        let token = format!("{DEVICE_TOKEN_PREFIX}{}", random_hex(32)?);
+        let device_id = format!("d_{}", random_hex(12)?);
+        let issued = self.with(|c| {
+            let mut tx = c.transaction()?;
+            // One-time: only the poll that deletes the code issues a token.
+            let gone = tx.execute(
+                "DELETE FROM device_codes WHERE device_code_hash = $1",
+                &[&hash],
+            )?;
+            if gone == 1 {
+                tx.execute(
+                    "INSERT INTO devices (id, token_hash, user_id, org_id, name, created_at)
+                     VALUES ($1, $2, $3, $4, $5, $6)",
+                    &[
+                        &device_id,
+                        &sha256_hex(token.as_bytes()),
+                        &user_id,
+                        &org_id,
+                        &name,
+                        &now_ms(),
+                    ],
+                )?;
+            }
+            tx.commit()?;
+            Ok(gone == 1)
+        })?;
+        Ok(if issued {
+            DevicePoll::Approved {
+                token,
+                device_id,
+                org_id,
+            }
+        } else {
+            DevicePoll::Expired
+        })
+    }
+
+    /// Who a device token belongs to, if it is valid: not revoked, the user
+    /// not disabled and still a member of the organization.
+    pub fn device_login(&self, token: &str) -> Result<Option<DeviceLogin>, Error> {
+        if !token.starts_with(DEVICE_TOKEN_PREFIX) || token.len() != DEVICE_TOKEN_PREFIX.len() + 64
+        {
+            return Ok(None);
+        }
+        let hash = sha256_hex(token.as_bytes());
+        self.with(|c| {
+            let row = c.query_opt(
+                "UPDATE devices d SET last_seen_at = $2
+                 FROM users u, memberships m
+                 WHERE d.token_hash = $1 AND d.revoked_at IS NULL
+                   AND u.id = d.user_id AND NOT u.disabled
+                   AND m.org_id = d.org_id AND m.user_id = d.user_id
+                 RETURNING d.id, d.user_id, d.org_id",
+                &[&hash, &now_ms()],
+            )?;
+            Ok(row.map(|r| DeviceLogin {
+                device_id: r.get(0),
+                user_id: r.get(1),
+                org_id: r.get(2),
+            }))
+        })
+    }
+
+    /// A user's devices, newest first.
+    pub fn devices(&self, user_id: &str) -> Result<Vec<Device>, Error> {
+        Ok(self
+            .with(|c| {
+                c.query(
+                    "SELECT id, org_id, name, created_at, last_seen_at, revoked_at FROM devices
+                     WHERE user_id = $1 ORDER BY created_at DESC, id",
+                    &[&user_id],
+                )
+            })?
+            .into_iter()
+            .map(|r| Device {
+                id: r.get(0),
+                org_id: r.get(1),
+                name: r.get(2),
+                created_at: r.get(3),
+                last_seen_at: r.get(4),
+                revoked_at: r.get(5),
+            })
+            .collect())
+    }
+
+    /// Revoke one of `user_id`'s devices. Returns false if it isn't theirs.
+    pub fn revoke_device(&self, user_id: &str, device_id: &str) -> Result<bool, Error> {
+        let n = self.with(|c| {
+            c.execute(
+                "UPDATE devices SET revoked_at = $3
+                 WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL",
+                &[&device_id, &user_id, &now_ms()],
+            )
+        })?;
+        Ok(n == 1)
+    }
+
+    /// Revoke the device holding `token` (logout from the laptop).
+    pub fn revoke_device_token(&self, token: &str) -> Result<bool, Error> {
+        let hash = sha256_hex(token.as_bytes());
+        let n = self.with(|c| {
+            c.execute(
+                "UPDATE devices SET revoked_at = $2 WHERE token_hash = $1 AND revoked_at IS NULL",
+                &[&hash, &now_ms()],
+            )
+        })?;
+        Ok(n == 1)
     }
 
     // ---- retention -------------------------------------------------------
