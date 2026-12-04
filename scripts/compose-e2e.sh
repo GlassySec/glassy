@@ -86,7 +86,7 @@ laptop bob CODEX_HOME="$FIX/codex"
 
 count() { # $1 = user, $2 = jq filter on the sessions list
   signin "$1" "$WORK/$1.jar"
-  curl -fsS -b "$WORK/$1.jar" "$URL/api/v1/sessions" | jq "$2"
+  curl -fsS -b "$WORK/$1.jar" "$URL/api/v1/sessions" | jq -r "$2"
 }
 all=$(count admin '.sessions | length')
 alice=$(count alice '.sessions | length')
