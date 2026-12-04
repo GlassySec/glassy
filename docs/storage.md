@@ -16,7 +16,7 @@ The server is built with `AppState::with_backend(Arc<dyn Backend>, …)`; `AppSt
 |---|---|---|
 | **SQLite** (`SqliteBackend`, `Store`) | Done | Local installs (`glassbox up`), and small single-node team servers. |
 | **Postgres** (`pg::PostgresBackend`) | Done (B1b): reads, search, verification, blobs; one schema per organization | Team servers. Parity-tested against SQLite in CI and locally (`crates/store/tests/pg_parity.rs`). |
-| **S3-compatible blobs** (AWS S3, R2, MinIO) | Planned (V1 B1c) | Team servers' blob store. |
+| **S3-compatible blobs** (`blobs::S3Blobs`: AWS S3, R2, MinIO) | Done (B1c): a `BlobStore` the Postgres backend falls back to | Team servers' blob store, keeping the database small. Tested against a signature-checking mock S3 server. |
 
 ## Contract for a new backend
 
@@ -33,3 +33,13 @@ The server is built with `AppState::with_backend(Arc<dyn Backend>, …)`; `AppSt
 - **One schema per organization** (`org_<id>`, from `crates/store/migrations-pg/0001_org.sql`). A reader's connection `search_path` points at its org's schema, so queries never name an org and can't reach another org by accident. B2 adds a database role per org, so Postgres privileges enforce this too.
 - **Matching behavior:** text columns use the `"C"` collation, so sorting matches SQLite. Search uses a `search_body` column (the same redacted text SQLite indexes) with a `pg_trgm` GIN index; snippets are built in Rust, so their exact wording can differ from SQLite's FTS5 snippets.
 - **Testing:** `cargo test -p glassbox-store --test pg_parity` starts a throwaway Postgres in a temp directory (the dev container has the binaries), or uses `GLASSBOX_TEST_PG_URL`. CI runs it against a Postgres 17 service with `GLASSBOX_REQUIRE_PG=1`, so it can't silently skip.
+
+## Blob storage (S3-compatible)
+
+`BlobStore` (`crates/store/src/blobs.rs`) has `get` and `put`; `S3Blobs` implements it for AWS S3, Cloudflare R2 and MinIO.
+
+- **Layout:** `<prefix>blobs/<first two hex chars>/<sha256>`, one zstd frame per object, path-style URLs, AWS Signature V4.
+- **Integrity:** blobs are addressed by the SHA-256 of their content. Every read is re-hashed and a mismatch is an error, so a swapped object is never served. Writes are idempotent.
+- **Postgres:** `PostgresBackend::with_blobs(store)` serves blobs missing from the database from the store; `blobs::copy_db_blobs` moves a database's blobs into one.
+- **Transport:** HTTPS (rustls). Plain HTTP is accepted only on loopback, or with `allow_insecure_http` for a private network such as a Docker compose MinIO.
+- **Not yet:** server configuration (B2) and per-org envelope encryption of objects (B2).

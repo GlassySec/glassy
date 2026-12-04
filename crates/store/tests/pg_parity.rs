@@ -7,15 +7,43 @@
 //! container's binaries (a throwaway server in a temp dir). Without either
 //! the test is skipped, unless `GLASSBOX_REQUIRE_PG=1` (CI), then it fails.
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
+use std::sync::{Arc, Mutex};
 
 use glassbox_ingest::{ClaudeCodeAdapter, CodexAdapter, GeminiAdapter};
+use glassbox_store::blobs;
 use glassbox_store::pg::{self, PgDb, PostgresBackend};
 use glassbox_store::{Backend, DataDir, IngestWriter, ReadStore, Store, search};
 use serde_json::{Value, json};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+/// An in-memory blob store, to test the Postgres backend's blob fallback.
+#[derive(Debug, Default)]
+struct MemBlobs(Mutex<HashMap<String, Vec<u8>>>);
+
+impl blobs::BlobStore for MemBlobs {
+    fn kind(&self) -> &'static str {
+        "memory"
+    }
+    fn get(&self, hash: &str) -> Result<Option<Vec<u8>>, glassbox_store::Error> {
+        Ok(self
+            .0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(hash)
+            .cloned())
+    }
+    fn put(&self, hash: &str, bytes: &[u8]) -> Result<(), glassbox_store::Error> {
+        self.0
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(hash.into(), bytes.to_vec());
+        Ok(())
+    }
+}
 
 struct Pg {
     url: String,
@@ -321,6 +349,28 @@ fn postgres_returns_what_sqlite_returns() -> R {
         pg::copy_from(sqlite.conn(), &PgDb::connect(&pg.url, &org)?)?,
         1
     );
+
+    // Blobs moved to object storage (B1c) are still served.
+    {
+        let mem = Arc::new(MemBlobs::default());
+        let moved = blobs::copy_db_blobs(sqlite.conn(), mem.as_ref())?;
+        assert!(moved > 0);
+        PgDb::connect(&pg.url, &org)?.batch("DELETE FROM blobs")?;
+        let hashes: Vec<String> = sqlite
+            .conn()
+            .prepare("SELECT hash FROM blobs")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        let plain = backend.reader()?;
+        let with = PostgresBackend::new(&pg.url, &org)?
+            .with_blobs(mem)
+            .reader()?;
+        for h in &hashes {
+            assert_eq!(plain.read_blob(h)?, None);
+            assert_eq!(with.read_blob(h)?, s.read_blob(h)?, "blob {h}");
+        }
+        assert_eq!(with.read_blob("../not-a-hash")?, None);
+    }
 
     // Another organization sees none of it.
     let other = format!("{org}_b");

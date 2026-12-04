@@ -382,3 +382,14 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **Connections:** one per request for now, without TLS to the database (on the same host or network). Pooling and database TLS come with the server (B2).
      - **`pg::copy_from`** copies a SQLite store into an org. It's used by the tests now, and B4's sync ingest builds on it.
      - **Parity test:** every `ReadStore` method returns identical JSON on both databases over synthetic data (Claude Code, Codex and Gemini fixtures, injection and secret-exposure sessions). Verification passes on Postgres, edits and deletions are detected there, re-copying is idempotent, and a second org sees nothing. It runs locally (throwaway server) and in a new CI job (Postgres 17 service, required).
+
+## V1, milestone B1c: S3-compatible blob storage
+
+108. **Blobs can live in any S3-compatible bucket (AWS S3, R2, MinIO), via a `BlobStore` trait.**
+     - **Content-addressed and verified:** objects are keyed `<prefix>blobs/<hash[0..2]>/<hash>` and stored as one zstd frame. Writes are idempotent (`HEAD` first), and every read is re-hashed, so a bucket operator can delete a blob but can't swap one in silently. Hashes are validated before any request, which also keeps keys path-safe.
+     - **Postgres reads fall back to the blob store** (`PostgresBackend::with_blobs`) for blobs not in the database. `blobs::copy_db_blobs` moves a database's blobs into a store; B4's sync uploads into it directly.
+     - **Dependency:** `ureq` 3 with rustls (MIT/Apache; rustls and ring, plus webpki-roots, whose CA data is CDLA-Permissive-2.0, now allowed in `deny.toml`). It's synchronous like the store, and B3's login, B4's sync and B6's webhooks need an HTTPS client anyway. Rejected: `object_store` and `rust-s3` (async, and pull in reqwest/hyper stacks); hand-written TLS is out of the question.
+     - **Signing:** AWS Signature V4 is written out (about 40 lines) on the existing `sha2`, with HMAC-SHA256 moved to `glassbox_core::ids::hmac_sha256` and shared with secret fingerprints. It's checked against AWS's two published S3 examples.
+     - **Safer defaults:** path-style URLs (all three services accept them); plain `http://` only on loopback unless `allow_insecure_http` (e.g. MinIO on a private Docker network); no redirects; S3 error bodies are reduced to their `<Code>`; the secret never appears in `Debug` output.
+     - **Tests:** an in-process mock S3 server verifies every request's signature and payload hash (round trip of a real store's blobs, idempotence, missing objects, a swapped object is rejected, wrong credentials). The Postgres parity test serves blobs from a blob store after deleting them from the database.
+     - **Deferred to B2:** configuration (flags and environment), envelope encryption of objects with per-org keys.

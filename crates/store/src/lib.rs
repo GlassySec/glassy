@@ -3,6 +3,7 @@
 #![forbid(unsafe_code)]
 
 pub mod backend;
+pub mod blobs;
 pub mod db;
 mod enrich;
 pub mod ingest;
@@ -50,6 +51,8 @@ pub enum Error {
     SigningKeyMismatch,
     #[error("risk rules: {0} (fix or remove rules.toml in the data directory)")]
     Rules(String),
+    #[error("blob storage: {0}")]
+    Blob(String),
     #[error("ledger: {0}")]
     Ledger(String),
     #[error("could not determine a data directory for this platform; set GLASSBOX_DATA_DIR")]

@@ -20,6 +20,7 @@ thiserror.workspace = true
 tracing.workspace = true
 getrandom.workspace = true
 postgres.workspace = true
+ureq.workspace = true
 hex.workspace = true
 ed25519-dalek.workspace = true
 

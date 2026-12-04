@@ -12,11 +12,13 @@
 //!   basis for server-side sync ingest in B4).
 
 use std::cell::RefCell;
+use std::sync::Arc;
 
 use postgres::types::{ToSql, Type};
 use postgres::{Client, NoTls};
 
 use crate::backend::{Backend, ReadStore};
+use crate::blobs::BlobStore;
 use crate::db::{Db, Dialect, Row, Value};
 use crate::{Error, ledger, read, search};
 
@@ -325,6 +327,7 @@ pub fn copy_from(src: &dyn Db, dst: &PgDb) -> Result<u64, Error> {
 pub struct PostgresBackend {
     url: String,
     org: String,
+    blobs: Option<Arc<dyn BlobStore>>,
 }
 
 impl PostgresBackend {
@@ -335,7 +338,14 @@ impl PostgresBackend {
         Ok(Self {
             url: url.to_owned(),
             org: org.to_owned(),
+            blobs: None,
         })
+    }
+
+    /// Read blobs missing from the database from `blobs` (e.g. [`crate::blobs::S3Blobs`]).
+    pub fn with_blobs(mut self, blobs: Arc<dyn BlobStore>) -> Self {
+        self.blobs = Some(blobs);
+        self
     }
 }
 
@@ -346,6 +356,7 @@ impl Backend for PostgresBackend {
     fn reader(&self) -> Result<Box<dyn ReadStore>, Error> {
         Ok(Box::new(PgStore {
             db: PgDb::connect(&self.url, &self.org)?,
+            blobs: self.blobs.clone(),
         }))
     }
 }
@@ -353,6 +364,7 @@ impl Backend for PostgresBackend {
 /// A reader over one organization's data.
 pub struct PgStore {
     db: PgDb,
+    blobs: Option<Arc<dyn BlobStore>>,
 }
 
 impl PgStore {
@@ -423,7 +435,13 @@ impl ReadStore for PgStore {
         ledger::verify(&self.db)
     }
     fn read_blob(&self, hash: &str) -> Result<Option<Vec<u8>>, Error> {
-        crate::ingest::read_blob(&self.db, hash)
+        if let Some(b) = crate::ingest::read_blob(&self.db, hash)? {
+            return Ok(Some(b));
+        }
+        match &self.blobs {
+            Some(store) if crate::blobs::valid_hash(hash) => store.get(hash),
+            _ => Ok(None),
+        }
     }
     fn raw_record_blobs(&self, session_id: &str) -> Result<Vec<(String, String)>, Error> {
         read::raw_record_blobs(&self.db, session_id)

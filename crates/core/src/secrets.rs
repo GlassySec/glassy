@@ -9,29 +9,13 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sha2::{Digest, Sha256};
 
 use crate::model::EventKind;
 use crate::shell::{self, Flavor};
 
 /// `HMAC-SHA256(key, value)`, first 16 bytes as hex.
 pub fn fingerprint(key: &[u8], value: &str) -> String {
-    const BLOCK: usize = 64;
-    let mut k = [0u8; BLOCK];
-    if key.len() > BLOCK {
-        let d = Sha256::digest(key);
-        k[..d.len()].copy_from_slice(&d);
-    } else {
-        k[..key.len()].copy_from_slice(key);
-    }
-    let pad = |b: u8| -> Vec<u8> { k.iter().map(|x| x ^ b).collect() };
-    let mut inner = Sha256::new();
-    inner.update(pad(0x36));
-    inner.update(value.as_bytes());
-    let mut outer = Sha256::new();
-    outer.update(pad(0x5c));
-    outer.update(inner.finalize());
-    hex::encode(&outer.finalize()[..16])
+    hex::encode(&crate::ids::hmac_sha256(key, value.as_bytes())[..16])
 }
 
 /// How content leaves the agent's context.
