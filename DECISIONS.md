@@ -345,3 +345,9 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
        - **`doctor`** reports which other agents it found.
      - **Docs:** the README (status, supported agents, commands, roadmap), architecture, API, event schema, controls, detection, secrets, inventory, agents and OTel docs are all current.
      - **Stop:** at the maintainer's request, work stops after A10. Phase B needs the license decision, the plan's open decisions and an approved threat model first.
+
+## Maintenance
+
+103. **Windows: re-restricting the data directory no longer locks out its own files.** `restrict_dir` ran `icacls /inheritance:r /grant:r <user>:(OI)(CI)F /T`. On files the inheritance-flagged grant doesn't apply, but `/inheritance:r` still strips their inherited entry. So every spool file the hook wrote (they rely on inheritance) became unreadable on the next open, and hook data never imported on Windows. Found through CI logs (`hook_spools_silently_and_always_exits_zero`, failing since before V1).
+     - **Fix:** restrict the directory itself, then `icacls <dir>\* /reset /T` so existing contents inherit the private entry, and strip broad groups from the directory only.
+     - **Regression test:** a Windows-only test re-restricts a directory with files created before and after.

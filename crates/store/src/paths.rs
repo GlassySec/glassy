@@ -171,6 +171,15 @@ mod windows_acl {
         .map_err(io::Error::other)
     }
 
+    /// Make `path` private to the current user: a protected DACL (nothing
+    /// inherited from above) with one full-control entry for the user.
+    ///
+    /// Directories get an inheritable entry `(OI)(CI)F`, so files created
+    /// inside later (spool files, the WAL) are private too. Anything already
+    /// inside is reset to inherit from the directory. This must NOT be done
+    /// with `/T` and the directory's grant: files can't take inheritance
+    /// flags, so `/inheritance:r` would strip their inherited entry and leave
+    /// them with no access at all, not even for their owner.
     pub fn restrict(path: &Path, is_dir: bool) -> io::Result<()> {
         let sid = current_user_sid()?;
         let grant = if is_dir {
@@ -183,10 +192,15 @@ mod windows_acl {
             .args(["/inheritance:r", "/grant:r"])
             .arg(grant)
             .arg("/Q");
-        if is_dir {
-            cmd.arg("/T"); // apply to anything already inside
-        }
         run(cmd, path)?;
+
+        if is_dir && std::fs::read_dir(path)?.next().is_some() {
+            // Existing contents: drop their own entries and inherit the
+            // private one from this directory.
+            let mut reset = Command::new("icacls");
+            reset.arg(path.join("*")).args(["/reset", "/T", "/C", "/Q"]);
+            run(reset, path)?;
+        }
 
         // Broad principals that may be explicit entries on a pre-existing
         // directory: Everyone, Authenticated Users, Users, Guests, CREATOR OWNER.
@@ -194,9 +208,6 @@ mod windows_acl {
         strip.arg(path).arg("/remove");
         strip.args(BROAD_SIDS.iter().map(|s| format!("*{s}")));
         strip.arg("/Q");
-        if is_dir {
-            strip.arg("/T");
-        }
         run(strip, path)
     }
 
@@ -278,6 +289,36 @@ mod tests {
             .unwrap_or_default()
             .trim()
             .to_owned())
+    }
+
+    /// Regression (Windows CI): files created inside the data directory after
+    /// it was restricted (hook spool files, the WAL) must stay readable by
+    /// their owner when the directory is restricted again on the next open,
+    /// and files that existed before the first restriction too.
+    #[cfg(windows)]
+    #[test]
+    fn restricting_again_keeps_existing_files_readable() -> Result<(), Error> {
+        let tmp = tempfile::tempdir()?;
+        let dd = DataDir::at(tmp.path().join("bb"));
+        std::fs::create_dir_all(dd.root())?;
+        std::fs::write(dd.root().join("before.txt"), "old")?;
+        dd.ensure()?;
+        let spooled = dd.spool_dir().join("s-1.jsonl");
+        std::fs::write(&spooled, "{}\n")?;
+        dd.ensure()?;
+        dd.ensure()?;
+        assert_eq!(std::fs::read_to_string(&spooled)?, "{}\n");
+        assert_eq!(
+            std::fs::read_to_string(dd.root().join("before.txt"))?,
+            "old"
+        );
+        // Still private.
+        let sddl = sddl_of(&spooled)?;
+        assert!(
+            !sddl.contains(";WD)") && !sddl.contains(";AU)") && !sddl.contains(";BU)"),
+            "{sddl}"
+        );
+        Ok(())
     }
 
     #[cfg(windows)]
