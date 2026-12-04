@@ -1,0 +1,15 @@
+# Never send local data, secrets or build output into the image context.
+.git
+target
+**/node_modules
+web/dist
+.devcontainer/local.env
+.env
+*.db
+*.db-wal
+*.db-shm
+*.key
+*.pem
+fuzz/target
+fuzz/corpus
+fuzz/artifacts

@@ -11,7 +11,8 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 - `glassbox login` / `logout`: connect a computer with a browser approval (RFC 8628 device flow); revocable per-device tokens, stored hashed.
 - Sync: `glassbox sync`, and every 30 s while `glassbox up` runs after `glassbox login`. Redacted previews and redacted full outputs only (never raw records or secret values); the server decides who owns the data; idempotent, resumes after being offline.
 - Per-device chain verification: the server checks every synced ledger record and reports gaps, breaks, rewrites and later edits.
-- Not yet: the team UI, alerts and a Docker image.
+- Docker: a distroless, non-root image and `compose.yaml` (server and Postgres); CI tests two laptops syncing through it and scans the image.
+- Not yet: the team UI, alerts and exports.
 
 ## [0.2.0] - not released yet (draft)
 

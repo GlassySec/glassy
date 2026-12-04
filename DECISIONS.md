@@ -477,3 +477,12 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **Limits:**
        - signed checkpoints aren't verified server-side yet (each device's public key would need registering at login);
        - a device can still withhold its newest records (the server only knows what it received), as the threat model states.
+
+## V1, milestone B7: Docker image and compose
+
+118. **A distroless, non-root image; a compose stack with Postgres; CI runs the whole team flow against it and scans it.**
+     - **Image:** a multi-stage build (web UI with pnpm, then the binary with the UI embedded) onto `gcr.io/distroless/cc-debian12:nonroot`. That means no shell or package manager, a non-root user, and only the binary. Rustls with built-in roots means no CA bundle or OpenSSL.
+     - **Compose:** Postgres 17 (C locale, health check) and glassbox. The container is read-only with a tmpfs `/tmp`, drops every capability, sets `no-new-privileges`, and is published on 127.0.0.1 only. Secrets come from `.env` (ignored by git; `.env.example` documents them).
+     - **Configuration from the environment:** `GLASSBOX_LISTEN`, `GLASSBOX_PUBLIC_URL`, and `GLASSBOX_MASTER_KEY` (64 hex). The key file remains the preferred option outside containers; mounted files rarely have the right owner and mode in containers. Uses clap's `env` feature, no new crate.
+     - **CI (`docker` job):** `scripts/compose-e2e.sh` builds and starts the stack, creates an admin and two members, and connects two laptops with the image's own binary through `glassbox login`, approving via the `/device` endpoints. It then syncs a different synthetic agent from each and checks that members see only their own sessions, the admin sees both, the device chains verify, and the access log recorded the views. Trivy then fails the build on fixable high or critical vulnerabilities. Dependabot keeps the base images current.
+     - **Not included:** MinIO. Synced full outputs go to Postgres (encrypted), and wiring S3 into `server run` is a later option (`docs/storage.md`).

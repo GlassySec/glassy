@@ -7,9 +7,25 @@
 - **Not yet:**
   - a sign-in page and team views in the UI (B5);
   - alerts and exports (B6);
-  - a Docker image (B7).
 
 The team UI (B5) isn't built yet, so for now you read synced data through the API; this page is for developers and early testers.
+
+## Run it with Docker (quickest)
+
+```bash
+cp .env.example .env        # fill in POSTGRES_PASSWORD and GLASSBOX_MASTER_KEY (commands in the file)
+docker compose up -d --build
+docker compose exec glassbox glassbox server add-org acme --name "Acme"
+echo 'a long password here' | docker compose exec -T glassbox glassbox server add-user --email you@example.com --name "You"
+docker compose exec glassbox glassbox server add-member --org acme --email you@example.com --role owner
+```
+
+Then, on each laptop: `glassbox login http://localhost:8080` (or your https URL).
+
+- **The image:** distroless and non-root (no shell or package manager), read-only, with every capability dropped. It listens on 127.0.0.1:8080 of the host only.
+- **Real teams:** put a TLS-terminating proxy in front, and set `GLASSBOX_PUBLIC_URL` to its https URL.
+- **The master key** comes from `GLASSBOX_MASTER_KEY` in `.env`. Back it up, and keep `.env` out of git (it's ignored).
+- **CI** builds this image, runs the whole flow (two laptops log in and sync, and each user sees only what they should), and scans the image for vulnerabilities.
 
 ## Run it
 

@@ -161,7 +161,8 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] Client-side-redacted sync (`glassbox sync`, and in the background while `glassbox up` runs).
 - [x] Per-device chain verification on the server (gaps, breaks, rewrites and later edits are reported).
 - [ ] A team security overview in the UI.
-- [ ] Slack and webhook alerts; OTLP and webhook exports; a Docker image and compose file.
+- [x] A Docker image (distroless, non-root) and `compose.yaml`; CI runs two laptops syncing through it and scans the image.
+- [ ] Slack and webhook alerts; OTLP and webhook exports.
 
 **Later**
 - [ ] External witnesses for the ledger (timestamping or transparency logs).

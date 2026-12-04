@@ -196,7 +196,7 @@ The full `docs/threat-model.md` is written in milestone B0, before any server co
 | B4 | Sync: **done** (#116, #117: redacted upload, cursor, idempotent, owned, per-device chain checks). A client outbox with redaction before upload (fingerprints, never values); at-least-once delivery with idempotent ingest (dedupe keys); backoff; bounded local disk; per-device chain-continuity checks | Offline then online loses nothing; gaps and breaks are flagged |
 | B5 | Team UI: team security overview, org-wide search, filters by developer/project/agent/surface/control, team risk feed, causal chain | e2e against the compose stack |
 | B6 | Alerts (Slack, generic webhook; secret exposure and high-confidence injection) and exports (OTLP and webhooks, with trace/span ids and control tags) | Alert reaches a test Slack webhook; export reaches a test OTLP collector |
-| B7 | Docker image (non-root, minimal), `docker-compose.yml` (server, Postgres, MinIO), image scanning in CI | `docker compose up` works; two clients sync within seconds |
+| B7 | Docker image (non-root, minimal), `docker-compose.yml` (server, Postgres, MinIO), image scanning in CI. **Done** (#118; compose.yaml with Postgres; MinIO left out) | `docker compose up` works; two clients sync within seconds |
 | B8 | V1 definition-of-done verification | Every item below passes |
 
 ## Dependencies

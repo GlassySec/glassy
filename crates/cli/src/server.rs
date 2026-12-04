@@ -27,11 +27,11 @@ pub enum ServerCmd {
     /// Serve the team UI and API. Put a TLS-terminating proxy in front.
     Run {
         /// Address to listen on.
-        #[arg(long, default_value = "127.0.0.1:8080")]
+        #[arg(long, env = "GLASSBOX_LISTEN", default_value = "127.0.0.1:8080")]
         listen: SocketAddr,
         /// The URL browsers use, e.g. https://glassbox.example.com (an https URL
         /// marks cookies Secure; requests from any other origin are refused).
-        #[arg(long)]
+        #[arg(long, env = "GLASSBOX_PUBLIC_URL")]
         public_url: String,
     },
     /// Create a user. Reads the password (12+ characters) from standard input.
@@ -124,10 +124,17 @@ fn database_url() -> anyhow::Result<String> {
 }
 
 fn master_key() -> anyhow::Result<MasterKey> {
+    // Containers often have no good place for a private file; accept the
+    // key from the environment too (keep it out of shell history and logs).
+    if let Ok(hex) = std::env::var("GLASSBOX_MASTER_KEY")
+        && !hex.trim().is_empty()
+    {
+        return MasterKey::from_hex(&hex).context("GLASSBOX_MASTER_KEY must be 64 hex characters");
+    }
     let path = match std::env::var_os("GLASSBOX_MASTER_KEY_FILE") {
         Some(p) if !p.is_empty() => PathBuf::from(p),
         _ => bail!(
-            "set GLASSBOX_MASTER_KEY_FILE to the master key file (create one with `glassbox server init-key <path>`)"
+            "set GLASSBOX_MASTER_KEY_FILE to the master key file (create one with `glassbox server init-key <path>`), or GLASSBOX_MASTER_KEY to its 64 hex characters"
         ),
     };
     MasterKey::load_file(&path)

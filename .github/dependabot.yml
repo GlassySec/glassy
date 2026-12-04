@@ -40,3 +40,11 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+
+  # Base images of the team server's Dockerfile.
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 3

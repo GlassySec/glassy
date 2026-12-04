@@ -35,7 +35,7 @@ thiserror = "2.0.21"                                               # library err
 anyhow = "1.0.105"                                                 # CLI error handling only
 rusqlite = { version = "0.43.0", features = ["bundled"] }          # storage; bundled = FTS5 + no system SQLite needed
 directories = "6.0.0"                                              # platform data dir
-clap = { version = "4.6.10", features = ["derive"] }               # CLI
+clap = { version = "4.6.10", features = ["derive", "env"] }        # CLI; env: team-server flags from the environment (containers)
 tracing = "0.1.44"                                                 # warnings for skipped/unknown records
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 zstd = { version = "0.14.5", default-features = false }           # raw-record retention (zstd blobs); legacy-format decoding not needed
