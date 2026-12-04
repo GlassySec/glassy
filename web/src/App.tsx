@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { QueryClientProvider, type QueryClient } from "@tanstack/react-query";
+import { QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react-query";
 
 import { CommandPalette } from "@/components/CommandPalette";
 import { EmptyState } from "@/components/EmptyState";
@@ -20,8 +20,11 @@ import { OverviewPage } from "@/pages/OverviewPage";
 import { ChainPage } from "@/pages/ChainPage";
 import { ToolsPage } from "@/pages/ToolsPage";
 import { DevicePage } from "@/pages/DevicePage";
+import { AccessLogPage, DevicesPage } from "@/pages/TeamPages";
+import { SignInForm } from "@/components/SignInForm";
+import { fetchMode, selectTeamOrg, teamSignOut, type TeamMe } from "@/lib/api";
 
-function Routes() {
+function Routes({ team }: { team: TeamMe | null }) {
   const path = usePathname();
   const focus = useSearchParams().get("event");
   if (path === "/") return <OverviewPage />;
@@ -30,6 +33,8 @@ function Routes() {
   if (path === "/risks") return <RisksPage />;
   if (path === "/files") return <FilesPage />;
   if (path === "/tools") return <ToolsPage />;
+  if (team && path === "/devices") return <DevicesPage />;
+  if (team && isAdmin(team) && path === "/access-log") return <AccessLogPage />;
   const ch = matchPath("/chain/:id", path);
   if (ch?.id) return <ChainPage key={ch.id} id={ch.id} />;
   const s = matchPath("/sessions/:id", path);
@@ -52,6 +57,99 @@ const NAV = [
   { to: "/tools", label: "Tools", match: (p: string) => p === "/tools" },
 ];
 
+/** Owners and admins of the selected organization. */
+function isAdmin(team: TeamMe): boolean {
+  const role = team.orgs.find((o) => o.org_id === team.org)?.role;
+  return role === "owner" || role === "admin";
+}
+
+function teamNav(team: TeamMe | null) {
+  if (!team) return NAV;
+  const extra: { to: string; label: string; match: (p: string) => boolean }[] = [
+    { to: "/devices", label: "Computers", match: (p: string) => p === "/devices" },
+  ];
+  if (isAdmin(team)) extra.push({ to: "/access-log", label: "Access log", match: (p: string) => p === "/access-log" });
+  return [...NAV, ...extra];
+}
+
+/** Team server: the organization switcher, who's signed in, sign out. */
+function TeamMenu({ team }: { team: TeamMe }) {
+  async function switchOrg(org: string) {
+    if (await selectTeamOrg(org)) window.location.assign("/");
+  }
+  return (
+    <div className="flex items-center gap-2 text-xs text-muted-foreground">
+      {team.orgs.length > 1 ? (
+        <select
+          aria-label="Organization"
+          value={team.org ?? ""}
+          onChange={(e) => void switchOrg(e.target.value)}
+          className="rounded-md border bg-background px-1.5 py-1"
+        >
+          {team.orgs.map((o) => (
+            <option key={o.org_id} value={o.org_id}>
+              {o.org_name}
+            </option>
+          ))}
+        </select>
+      ) : (
+        <span>{team.orgs.find((o) => o.org_id === team.org)?.org_name}</span>
+      )}
+      <span title="Signed in">{team.user.email}</span>
+      <button
+        type="button"
+        className="rounded-md border px-2 py-1 hover:bg-muted"
+        onClick={() => void teamSignOut().then(() => window.location.assign("/"))}
+      >
+        Sign out
+      </button>
+    </div>
+  );
+}
+
+/**
+ * Local app: straight to the UI. Team server: sign in first, then choose an
+ * organization if there are several.
+ */
+function Gate({ client }: { client: QueryClient }) {
+  const mode = useQuery({ queryKey: ["app-mode"], queryFn: fetchMode, retry: false });
+  if (mode.isPending) return null;
+  if (mode.isError || mode.data.mode === "local") return <Shell client={client} team={null} />;
+  const me = mode.data.me;
+  const refresh = () => client.invalidateQueries({ queryKey: ["app-mode"] });
+  if (!me) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 p-6">
+        <div className="flex items-center gap-2 text-lg font-semibold">
+          <Logo className="size-7" /> glassbox
+        </div>
+        <SignInForm hint="Sign in to your team's glassbox." onSignedIn={refresh} />
+      </div>
+    );
+  }
+  if (!me.org) {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-3 p-6">
+        <h1 className="text-lg font-semibold">Choose an organization</h1>
+        {me.orgs.length === 0 ? (
+          <p className="text-sm text-muted-foreground">You aren&apos;t a member of any organization yet.</p>
+        ) : null}
+        {me.orgs.map((o) => (
+          <button
+            key={o.org_id}
+            type="button"
+            className="rounded-md border px-3 py-2 text-left text-sm hover:bg-muted"
+            onClick={() => void selectTeamOrg(o.org_id).then(refresh)}
+          >
+            {o.org_name} <span className="text-muted-foreground">({o.role})</span>
+          </button>
+        ))}
+      </div>
+    );
+  }
+  return <Shell client={client} team={me} />;
+}
+
 function LiveIndicator({ state }: { state: LiveState }) {
   const label = state === "live" ? "Live" : state === "connecting" ? "Connecting…" : "Offline";
   const help =
@@ -73,7 +171,7 @@ function LiveIndicator({ state }: { state: LiveState }) {
   );
 }
 
-function Shell({ client }: { client: QueryClient }) {
+function Shell({ client, team }: { client: QueryClient; team: TeamMe | null }) {
   const path = usePathname();
   const live = useLiveUpdates(client);
   const [palette, setPalette] = useState(false);
@@ -108,7 +206,7 @@ function Shell({ client }: { client: QueryClient }) {
           <span className="font-semibold tracking-tight">glassbox</span>
         </Link>
         <nav aria-label="Main" className="flex items-center gap-1">
-          {NAV.map((n) => (
+          {teamNav(team).map((n) => (
             <Link
               key={n.to}
               to={n.to}
@@ -131,11 +229,12 @@ function Shell({ client }: { client: QueryClient }) {
           >
             Jump to… <kbd className="ml-1 font-mono">Ctrl K</kbd>
           </button>
+          {team ? <TeamMenu team={team} /> : null}
           <ThemeToggle theme={theme} onChange={changeTheme} />
         </div>
       </header>
       <main className="flex min-h-0 flex-1 flex-col">
-        <Routes />
+        <Routes team={team} />
       </main>
       {palette ? <CommandPalette onClose={closePalette} onToggleTheme={toggleTheme} /> : null}
     </div>
@@ -147,7 +246,7 @@ export function App({ client }: { client?: QueryClient }) {
   return (
     <QueryClientProvider client={queryClient}>
       {/* The team server's device approval page stands alone (no shell). */}
-      {window.location.pathname === "/device" ? <DevicePage /> : <Shell client={queryClient} />}
+      {window.location.pathname === "/device" ? <DevicePage /> : <Gate client={queryClient} />}
     </QueryClientProvider>
   );
 }

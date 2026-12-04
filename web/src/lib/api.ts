@@ -491,3 +491,53 @@ export async function fetchPendingDevice(code: string): Promise<string | null> {
 export async function decideDevice(code: string, approve: boolean): Promise<boolean> {
   return (await postJson("/api/v1/device/approve", { user_code: code, approve })).ok;
 }
+
+/** Local app or team server (and whether someone is signed in). */
+export type AppMode = { mode: "local" } | { mode: "team"; me: TeamMe | null };
+
+/**
+ * Which server the app is talking to. The local app is only reachable after
+ * its sign-in link sets a cookie, and has no `/api/v1/me` (404); a team
+ * server answers 200 (signed in) or 401 (not signed in).
+ */
+export async function fetchMode(): Promise<AppMode> {
+  try {
+    return { mode: "team", me: await getJson<TeamMe>("/api/v1/me") };
+  } catch (e) {
+    if (e instanceof SignInRequired) return { mode: "team", me: null };
+    if (e instanceof NotFound) return { mode: "local" };
+    throw e;
+  }
+}
+
+export async function teamSignOut(): Promise<void> {
+  await postJson("/api/v1/logout", {});
+}
+
+export interface TeamDevice {
+  id: string;
+  org_id: string;
+  name: string;
+  created_at: number;
+  last_seen_at: number | null;
+  revoked_at: number | null;
+}
+
+export async function fetchDevices(): Promise<TeamDevice[]> {
+  return (await getJson<{ devices: TeamDevice[] }>("/api/v1/devices")).devices;
+}
+
+export async function revokeDevice(id: string): Promise<boolean> {
+  return (await postJson(`/api/v1/devices/${encodeURIComponent(id)}/revoke`, {})).ok;
+}
+
+export interface AccessEntry {
+  ts: number;
+  user_id: string;
+  action: string;
+  target: string;
+}
+
+export async function fetchAccessLog(): Promise<AccessEntry[]> {
+  return (await getJson<{ entries: AccessEntry[] }>("/api/v1/access-log")).entries;
+}

@@ -5,10 +5,10 @@
 **Status: in progress (V1 Phase B).**
 - **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, an append-only access log, encryption at rest of full content, and retention, `glassbox login` (laptops connect with a browser approval), and sync of redacted activity.
 - **Not yet:**
-  - a sign-in page and team views in the UI (B5);
+  - filtering by developer in the UI, and team views beyond the shared pages (B5, next);
   - alerts and exports (B6);
 
-The team UI (B5) isn't built yet, so for now you read synced data through the API; this page is for developers and early testers.
+Open the server in a browser to sign in. Every page (overview, sessions, risks, search, files, tools) shows the selected organization, scoped to what you may see.
 
 ## Run it with Docker (quickest)
 
@@ -123,3 +123,15 @@ After `glassbox login`, `glassbox up` uploads new activity every 30 seconds, bac
   - The server checks every record as it arrives (its hash, and its link to that device's previous record). It records gaps, breaks, rewrites of records it already has, and forged hashes as problems, and keeps the first copy.
   - `/api/v1/verify` then reports the device chains: it rechecks every stored record, so later edits in the server's database are caught too. Owners and admins see every device's chain, members their own.
 - **Not yet:** signed-checkpoint verification on the server (it needs each device's public key), and deleting server data when it's deleted on the laptop (server retention does that).
+
+## The team UI
+
+Open the server's URL in a browser. It's the same app as the local UI, in team mode:
+
+- **Getting in:** sign in with your email and password, and pick an organization if you belong to several (switch anytime in the header).
+- **The pages** (overview, sessions, risks, search, files, tools, causal chains) show the selected organization, scoped by Postgres to what you may see.
+- **Computers** lists the computers you connected with `glassbox login`, and revokes them.
+- **Access log** (owners and admins) shows who viewed or exported what.
+- **`/device`** approves a new computer (`glassbox login` prints the link).
+
+Not yet: filtering by developer or project, and alerts (B6).

@@ -2,12 +2,13 @@
 // Standalone (no app shell): sign in if needed, choose the organization,
 // check the code and device name, then approve or deny.
 
-import { useState, type FormEvent } from "react";
+import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 
 import { Logo } from "@/components/Logo";
 import { Button } from "@/components/ui/button";
-import { decideDevice, fetchPendingDevice, fetchTeamMe, selectTeamOrg, teamSignIn } from "@/lib/api";
+import { SignInForm } from "@/components/SignInForm";
+import { decideDevice, fetchPendingDevice, fetchTeamMe, selectTeamOrg } from "@/lib/api";
 import { useSearchParams } from "@/lib/router";
 
 const input = "w-full rounded-md border bg-background px-3 py-2 text-sm";
@@ -16,7 +17,6 @@ export function DevicePage() {
   const client = useQueryClient();
   const [code, setCode] = useState(useSearchParams().get("code") ?? "");
   const [orgPick, setOrgPick] = useState<string | null>(null);
-  const [signInError, setSignInError] = useState<string | null>(null);
   const [result, setResult] = useState<string | null>(null);
 
   const me = useQuery({ queryKey: ["team-me"], queryFn: fetchTeamMe, retry: false });
@@ -29,14 +29,6 @@ export function DevicePage() {
   });
   const org = orgPick ?? me.data?.org ?? me.data?.orgs[0]?.org_id ?? "";
   const device = pending.data;
-
-  async function signIn(e: FormEvent<HTMLFormElement>) {
-    e.preventDefault();
-    const f = new FormData(e.currentTarget);
-    const err = await teamSignIn(String(f.get("email") ?? ""), String(f.get("password") ?? ""));
-    setSignInError(err);
-    if (!err) await client.invalidateQueries({ queryKey: ["team-me"] });
-  }
 
   async function decide(approve: boolean) {
     if (!me.data) return;
@@ -65,20 +57,10 @@ export function DevicePage() {
       ) : null}
       {result ? <p className="text-sm">{result}</p> : null}
       {me.isSuccess && me.data === null ? (
-        <form onSubmit={(e) => void signIn(e)} className="flex flex-col gap-3" aria-label="Sign in">
-          <p className="text-sm text-muted-foreground">Sign in to approve the computer.</p>
-          <input name="email" type="email" autoComplete="username" placeholder="Email" required className={input} />
-          <input
-            name="password"
-            type="password"
-            autoComplete="current-password"
-            placeholder="Password"
-            required
-            className={input}
-          />
-          {signInError ? <p className="text-sm text-destructive">{signInError}</p> : null}
-          <Button type="submit">Sign in</Button>
-        </form>
+        <SignInForm
+          hint="Sign in to approve the computer."
+          onSignedIn={() => client.invalidateQueries({ queryKey: ["team-me"] })}
+        />
       ) : null}
       {me.data && result === null ? (
         <div className="flex flex-col gap-3">

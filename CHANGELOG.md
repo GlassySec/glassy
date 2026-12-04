@@ -12,7 +12,8 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 - Sync: `glassbox sync`, and every 30 s while `glassbox up` runs after `glassbox login`. Redacted previews and redacted full outputs only (never raw records or secret values); the server decides who owns the data; idempotent, resumes after being offline.
 - Per-device chain verification: the server checks every synced ledger record and reports gaps, breaks, rewrites and later edits.
 - Docker: a distroless, non-root image and `compose.yaml` (server and Postgres); CI tests two laptops syncing through it and scans the image.
-- Not yet: the team UI, alerts and exports.
+- Team UI: sign in on the server, switch organizations, see every page scoped to what you may see, manage your computers, and (admins) read the access log.
+- Not yet: developer and project filters, alerts and exports.
 
 ## [0.2.0] - not released yet (draft)
 

@@ -486,3 +486,11 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **Configuration from the environment:** `GLASSBOX_LISTEN`, `GLASSBOX_PUBLIC_URL`, and `GLASSBOX_MASTER_KEY` (64 hex). The key file remains the preferred option outside containers; mounted files rarely have the right owner and mode in containers. Uses clap's `env` feature, no new crate.
      - **CI (`docker` job):** `scripts/compose-e2e.sh` builds and starts the stack, creates an admin and two members, and connects two laptops with the image's own binary through `glassbox login`, approving via the `/device` endpoints. It then syncs a different synthetic agent from each and checks that members see only their own sessions, the admin sees both, the device chains verify, and the access log recorded the views. Trivy then fails the build on fixable high or critical vulnerabilities. Dependabot keeps the base images current.
      - **Not included:** MinIO. Synced full outputs go to Postgres (encrypted), and wiring S3 into `server run` is a later option (`docs/storage.md`).
+
+## V1, milestone B5 (part 1): team UI
+
+119. **One app, two modes, detected from one request.** The local app is only reachable after its sign-in link sets a cookie, and it has no `/api/v1/me` (404). A team server answers `/api/v1/me` with 200 or 401.
+     - **The gate:** it shows the local UI, the team sign-in page, or an organization picker, then the same shell with the existing pages, which the server already scopes per user.
+     - **Team-only additions:** an org switcher, the signed-in email and sign-out in the header; *Computers* (list and revoke devices); *Access log* for owners and admins (also enforced by the server).
+     - **Shared code:** the sign-in form is shared with `/device`.
+     - **Next (part 2):** filtering by developer and project. Session summaries don't carry their owner yet, and user names live in the control plane, not the org schema.
