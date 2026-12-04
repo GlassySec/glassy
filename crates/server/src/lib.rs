@@ -26,7 +26,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use glassbox_store::{Store, read};
+use glassbox_store::{Backend, ReadStore, SqliteBackend};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -42,7 +42,7 @@ const MAX_SESSIONS_PAGE: i64 = 10_000;
 const MAX_EVENTS_PAGE: i64 = 50_000;
 
 struct Inner {
-    db_path: PathBuf,
+    backend: Arc<dyn Backend>,
     token: String,
     cookie_name: String,
     cookie_value: String,
@@ -56,9 +56,20 @@ pub struct AppState(Arc<Inner>);
 impl AppState {
     /// `token` is what the login URL carries; the cookie value is a separate
     /// random secret, so the two can't be confused.
+    /// State backed by the local SQLite database at `db_path`.
     pub fn new(db_path: impl Into<PathBuf>, token: String, port: u16) -> std::io::Result<Self> {
+        let path: PathBuf = db_path.into();
+        Self::with_backend(Arc::new(SqliteBackend::new(&path)), token, port)
+    }
+
+    /// State backed by any storage backend (`docs/storage.md`).
+    pub fn with_backend(
+        backend: Arc<dyn Backend>,
+        token: String,
+        port: u16,
+    ) -> std::io::Result<Self> {
         Ok(Self(Arc::new(Inner {
-            db_path: db_path.into(),
+            backend,
             token,
             cookie_name: format!("glassbox_{port}"),
             cookie_value: random_hex(32)?,
@@ -258,12 +269,12 @@ impl Page {
 async fn with_db<T, F>(state: &AppState, f: F) -> Response
 where
     T: serde::Serialize + Send + 'static,
-    F: FnOnce(&Store) -> Result<Option<T>, glassbox_store::Error> + Send + 'static,
+    F: FnOnce(&dyn ReadStore) -> Result<Option<T>, glassbox_store::Error> + Send + 'static,
 {
-    let path = state.0.db_path.clone();
+    let backend = state.0.backend.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let store = Store::open_read_only(&path)?;
-        f(&store)
+        let reader = backend.reader()?;
+        f(reader.as_ref())
     })
     .await;
     match result {
@@ -287,15 +298,13 @@ where
 async fn sessions(State(state): State<AppState>, Query(p): Query<Page>) -> Response {
     let (limit, offset) = p.clamp(1_000, MAX_SESSIONS_PAGE);
     with_db(&state, move |s| {
-        Ok(Some(
-            json!({ "sessions": read::list_sessions(s.conn(), limit, offset)? }),
-        ))
+        Ok(Some(json!({ "sessions": s.list_sessions(limit, offset)? })))
     })
     .await
 }
 
 async fn session(State(state): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
-    with_db(&state, move |s| read::get_session(s.conn(), &id)).await
+    with_db(&state, move |s| s.get_session(&id)).await
 }
 
 async fn events(
@@ -304,10 +313,7 @@ async fn events(
     Query(p): Query<Page>,
 ) -> Response {
     let (limit, offset) = p.clamp(10_000, MAX_EVENTS_PAGE);
-    with_db(&state, move |s| {
-        read::session_events(s.conn(), &id, limit, offset)
-    })
-    .await
+    with_db(&state, move |s| s.session_events(&id, limit, offset)).await
 }
 
 /// A running server.
@@ -471,9 +477,7 @@ async fn risks(State(state): State<AppState>, Query(p): Query<RiskParams>) -> Re
     let min = severity_param(p.min.as_deref());
     with_db(&state, move |s| {
         Ok(Some(json!({
-            "items": read::risk_feed(
-                s.conn(),
-                p.rule.as_deref().filter(|r| !r.is_empty()),
+            "items": s.risk_feed(p.rule.as_deref().filter(|r| !r.is_empty()),
                 min,
                 p.control.as_deref().filter(|c| !c.is_empty()),
                 limit,
@@ -502,7 +506,7 @@ async fn overview(State(state): State<AppState>, Query(p): Query<OverviewParams>
             .unwrap_or(0);
         now - days * 86_400_000
     };
-    with_db(&state, move |s| Ok(Some(read::overview(s.conn(), since)?))).await
+    with_db(&state, move |s| Ok(Some(s.overview(since)?))).await
 }
 
 /// Verify the tamper-evident ledger now (read-only; may take a while on
@@ -525,25 +529,22 @@ async fn verify(State(state): State<AppState>) -> Response {
 
 /// The causal chain of one event: what led to it.
 async fn event_chain(State(state): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
-    with_db(&state, move |s| read::event_chain(s.conn(), &id)).await
+    with_db(&state, move |s| s.event_chain(&id)).await
 }
 
 /// MCP servers and tools the agents used, and changes to them.
 async fn inventory(State(state): State<AppState>) -> Response {
-    with_db(&state, |s| Ok(Some(read::inventory(s.conn())?))).await
+    with_db(&state, |s| Ok(Some(s.inventory()?))).await
 }
 
 async fn risk_summary(State(state): State<AppState>) -> Response {
-    with_db(&state, |s| {
-        Ok(Some(json!({ "rules": read::risk_summary(s.conn())? })))
-    })
-    .await
+    with_db(&state, |s| Ok(Some(json!({ "rules": s.risk_summary()? })))).await
 }
 
 /// The control catalog with finding counts, and the evidence disclaimer.
 async fn controls(State(state): State<AppState>) -> Response {
     with_db(&state, |s| {
-        let counts = read::control_summary(s.conn())?;
+        let counts = s.control_summary()?;
         let frameworks: Vec<serde_json::Value> = glassbox_core::controls::catalog()
             .iter()
             .map(|f| {
@@ -601,7 +602,7 @@ async fn files(State(state): State<AppState>, Query(p): Query<FilesParams>) -> R
     let recent = p.sort.as_deref() == Some("recent");
     with_db(&state, move |s| {
         Ok(Some(json!({
-            "files": read::files(s.conn(), p.q.as_deref().filter(|q| !q.is_empty()), recent, limit, offset)?
+            "files": s.files(p.q.as_deref().filter(|q| !q.is_empty()), recent, limit, offset)?
         })))
     })
     .await
@@ -617,9 +618,7 @@ async fn file_touches(State(state): State<AppState>, Query(p): Query<FilesParams
     };
     let limit = p.limit.unwrap_or(500).clamp(1, 5_000);
     with_db(&state, move |s| {
-        Ok(Some(
-            json!({ "touches": read::file_touches(s.conn(), &path, limit)? }),
-        ))
+        Ok(Some(json!({ "touches": s.file_touches(&path, limit)? })))
     })
     .await
 }
@@ -633,26 +632,26 @@ const STREAM_POLL: std::time::Duration = std::time::Duration::from_secs(1);
 /// covers both.
 async fn stream(State(state): State<AppState>) -> Response {
     use axum::response::sse::{Event, KeepAlive, Sse};
-    let path = state.0.db_path.clone();
-    let events = futures_util::stream::unfold((path, None::<String>), |(path, last)| async move {
-        loop {
-            let p = path.clone();
-            let token = tokio::task::spawn_blocking(move || {
-                Store::open_read_only(&p).and_then(|s| read::change_token(s.conn()))
-            })
-            .await
-            .ok()
-            .and_then(Result::ok);
-            match token {
-                Some(t) if last.as_deref() != Some(t.as_str()) => {
-                    let name = if last.is_none() { "ready" } else { "change" };
-                    let ev = Event::default().event(name).data(t.clone());
-                    return Some((Ok::<_, std::convert::Infallible>(ev), (path, Some(t))));
+    let backend = state.0.backend.clone();
+    let events =
+        futures_util::stream::unfold((backend, None::<String>), |(backend, last)| async move {
+            loop {
+                let b = backend.clone();
+                let token =
+                    tokio::task::spawn_blocking(move || b.reader().and_then(|r| r.change_token()))
+                        .await
+                        .ok()
+                        .and_then(Result::ok);
+                match token {
+                    Some(t) if last.as_deref() != Some(t.as_str()) => {
+                        let name = if last.is_none() { "ready" } else { "change" };
+                        let ev = Event::default().event(name).data(t.clone());
+                        return Some((Ok::<_, std::convert::Infallible>(ev), (backend, Some(t))));
+                    }
+                    _ => tokio::time::sleep(STREAM_POLL).await,
                 }
-                _ => tokio::time::sleep(STREAM_POLL).await,
             }
-        }
-    });
+        });
     let mut resp = Sse::new(events)
         .keep_alive(KeepAlive::default())
         .into_response();
@@ -682,15 +681,16 @@ async fn export_session(
         )
             .into_response();
     };
-    let path = state.0.db_path.clone();
+    let backend = state.0.backend.clone();
     let id2 = id.clone();
     let result = tokio::task::spawn_blocking(move || {
-        let store = Store::open_read_only(&path).map_err(export::ExportError::from)?;
+        let reader = backend.reader().map_err(export::ExportError::from)?;
+        let store = reader.as_ref();
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
             .unwrap_or(0);
-        let data = export::load(&store, &id2, false, now)?;
+        let data = export::load(store, &id2, false, now)?;
         export::render(&data, format)
     })
     .await;

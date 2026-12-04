@@ -2,6 +2,7 @@
 //! store, and the append-only hash-chained ledger.
 #![forbid(unsafe_code)]
 
+pub mod backend;
 mod enrich;
 pub mod ingest;
 mod inventory;
@@ -17,6 +18,7 @@ use std::path::Path;
 
 use rusqlite::Connection;
 
+pub use backend::{Backend, ReadStore, SqliteBackend};
 pub use ingest::IngestWriter;
 pub use paths::DataDir;
 

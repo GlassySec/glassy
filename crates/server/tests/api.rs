@@ -833,3 +833,178 @@ fn std_b64(bytes: &[u8]) -> String {
     }
     out
 }
+
+// ---- Storage backends (V1 B1) ---------------------------------------------
+
+/// A backend that only lets readers see some sessions: the shape the team
+/// server's organization scoping takes. The server code doesn't know.
+struct OnlySessions {
+    inner: glassbox_store::SqliteBackend,
+    allowed: Vec<String>,
+}
+
+struct ScopedReader {
+    inner: Box<dyn glassbox_store::ReadStore>,
+    allowed: Vec<String>,
+}
+
+impl glassbox_store::Backend for OnlySessions {
+    fn kind(&self) -> &'static str {
+        "test-scoped"
+    }
+    fn reader(&self) -> Result<Box<dyn glassbox_store::ReadStore>, glassbox_store::Error> {
+        Ok(Box::new(ScopedReader {
+            inner: self.inner.reader()?,
+            allowed: self.allowed.clone(),
+        }))
+    }
+}
+
+impl glassbox_store::ReadStore for ScopedReader {
+    fn list_sessions(
+        &self,
+        l: i64,
+        o: i64,
+    ) -> Result<Vec<glassbox_store::read::SessionSummary>, glassbox_store::Error> {
+        Ok(self
+            .inner
+            .list_sessions(l, o)?
+            .into_iter()
+            .filter(|s| self.allowed.contains(&s.id))
+            .collect())
+    }
+    fn get_session(
+        &self,
+        id: &str,
+    ) -> Result<Option<glassbox_store::read::SessionSummary>, glassbox_store::Error> {
+        if !self.allowed.iter().any(|a| a == id) {
+            return Ok(None);
+        }
+        self.inner.get_session(id)
+    }
+    fn session_events(
+        &self,
+        id: &str,
+        l: i64,
+        o: i64,
+    ) -> Result<Option<glassbox_store::read::EventPage>, glassbox_store::Error> {
+        if !self.allowed.iter().any(|a| a == id) {
+            return Ok(None);
+        }
+        self.inner.session_events(id, l, o)
+    }
+    fn search(
+        &self,
+        q: &glassbox_store::search::Query,
+        l: i64,
+        o: i64,
+    ) -> Result<glassbox_store::search::Results, glassbox_store::Error> {
+        self.inner.search(q, l, o)
+    }
+    fn risk_summary(
+        &self,
+    ) -> Result<Vec<glassbox_store::read::RuleSummary>, glassbox_store::Error> {
+        self.inner.risk_summary()
+    }
+    fn control_summary(
+        &self,
+    ) -> Result<Vec<glassbox_store::read::ControlSummary>, glassbox_store::Error> {
+        self.inner.control_summary()
+    }
+    fn risk_feed(
+        &self,
+        r: Option<&str>,
+        m: Option<glassbox_core::Severity>,
+        c: Option<&str>,
+        l: i64,
+        o: i64,
+    ) -> Result<Vec<glassbox_store::read::RiskItem>, glassbox_store::Error> {
+        self.inner.risk_feed(r, m, c, l, o)
+    }
+    fn files(
+        &self,
+        f: Option<&str>,
+        r: bool,
+        l: i64,
+        o: i64,
+    ) -> Result<Vec<glassbox_store::read::FileSummary>, glassbox_store::Error> {
+        self.inner.files(f, r, l, o)
+    }
+    fn file_touches(
+        &self,
+        p: &str,
+        l: i64,
+    ) -> Result<Vec<glassbox_store::read::FileTouch>, glassbox_store::Error> {
+        self.inner.file_touches(p, l)
+    }
+    fn overview(
+        &self,
+        since: i64,
+    ) -> Result<glassbox_store::read::Overview, glassbox_store::Error> {
+        self.inner.overview(since)
+    }
+    fn event_chain(
+        &self,
+        id: &str,
+    ) -> Result<Option<glassbox_store::read::Chain>, glassbox_store::Error> {
+        self.inner.event_chain(id)
+    }
+    fn inventory(&self) -> Result<glassbox_store::read::Inventory, glassbox_store::Error> {
+        self.inner.inventory()
+    }
+    fn change_token(&self) -> Result<String, glassbox_store::Error> {
+        self.inner.change_token()
+    }
+    fn verify(&self) -> Result<glassbox_store::ledger::VerifyReport, glassbox_store::Error> {
+        self.inner.verify()
+    }
+    fn read_blob(&self, h: &str) -> Result<Option<Vec<u8>>, glassbox_store::Error> {
+        self.inner.read_blob(h)
+    }
+    fn raw_record_blobs(&self, s: &str) -> Result<Vec<(String, String)>, glassbox_store::Error> {
+        self.inner.raw_record_blobs(s)
+    }
+}
+
+#[test]
+fn the_api_serves_any_backend_and_its_scoping() -> R {
+    let env = setup()?;
+    let backend = std::sync::Arc::new(OnlySessions {
+        inner: glassbox_store::SqliteBackend::new(&env.db),
+        allowed: vec!["sess-normal".into()],
+    });
+    let app = router(AppState::with_backend(backend, TOKEN.to_owned(), PORT)?);
+    rt()?.block_on(async {
+        let cookie = login(&app).await?;
+        let req = |p: &str| {
+            get(p)
+                .header(header::COOKIE, cookie.clone())
+                .body(Body::empty())
+        };
+        let v = body_json(send(&app, req("/api/v1/sessions")?).await?).await?;
+        let ids: Vec<&str> = v["sessions"]
+            .as_array()
+            .ok_or("sessions")?
+            .iter()
+            .filter_map(|s| s["id"].as_str())
+            .collect();
+        assert_eq!(ids, ["sess-normal"]);
+        assert_eq!(
+            send(&app, req("/api/v1/sessions/sess-normal/events")?)
+                .await?
+                .status(),
+            StatusCode::OK
+        );
+        assert_eq!(
+            send(&app, req("/api/v1/sessions/xss")?).await?.status(),
+            StatusCode::NOT_FOUND
+        );
+        assert_eq!(
+            send(&app, req("/api/v1/sessions/xss/export?format=json")?)
+                .await?
+                .status(),
+            StatusCode::NOT_FOUND
+        );
+        Ok(())
+    })
+}

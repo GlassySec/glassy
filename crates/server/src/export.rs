@@ -12,8 +12,8 @@
 use std::collections::HashMap;
 
 use glassbox_core::Severity;
-use glassbox_store::read::{self, EventView, SessionSummary};
-use glassbox_store::{Error, Store};
+use glassbox_store::read::{EventView, SessionSummary};
+use glassbox_store::{Error, ReadStore};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -83,17 +83,19 @@ pub struct ExportData {
 /// Load a session for export. With `raw`, each event also carries
 /// `raw_record`: its unredacted source line, from the blob store.
 pub fn load(
-    store: &Store,
+    store: &dyn ReadStore,
     session_id: &str,
     raw: bool,
     now: i64,
 ) -> Result<ExportData, ExportError> {
-    let session = read::get_session(store.conn(), session_id)?
+    let session = store
+        .get_session(session_id)?
         .ok_or_else(|| ExportError::NotFound(session_id.to_owned()))?;
     let mut events: Vec<EventView> = Vec::new();
     let mut offset = 0;
     loop {
-        let page = read::session_events(store.conn(), session_id, 50_000, offset)?
+        let page = store
+            .session_events(session_id, 50_000, offset)?
             .ok_or_else(|| ExportError::NotFound(session_id.to_owned()))?;
         events.extend(page.events);
         match page.next_offset {
@@ -102,16 +104,7 @@ pub fn load(
         }
     }
     let raw_blobs: HashMap<String, String> = if raw {
-        store
-            .conn()
-            .prepare(
-                "SELECT id, raw_blob FROM events WHERE session_id = ?1 AND raw_blob IS NOT NULL",
-            )
-            .map_err(Error::from)?
-            .query_map([session_id], |r| Ok((r.get(0)?, r.get(1)?)))
-            .map_err(Error::from)?
-            .collect::<Result<_, _>>()
-            .map_err(Error::from)?
+        store.raw_record_blobs(session_id)?.into_iter().collect()
     } else {
         HashMap::new()
     };

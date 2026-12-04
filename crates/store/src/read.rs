@@ -933,3 +933,17 @@ pub fn inventory(conn: &Connection) -> Result<Inventory, Error> {
         changes,
     })
 }
+
+/// `(event id, raw record blob hash)` for one session's events (raw exports
+/// on the local machine only).
+pub fn raw_record_blobs(
+    conn: &Connection,
+    session_id: &str,
+) -> Result<Vec<(String, String)>, Error> {
+    Ok(conn
+        .prepare_cached(
+            "SELECT id, raw_blob FROM events WHERE session_id = ?1 AND raw_blob IS NOT NULL",
+        )?
+        .query_map([session_id], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<Result<_, _>>()?)
+}

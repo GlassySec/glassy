@@ -360,3 +360,12 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      3. **Visibility:** members see their own sessions and their projects' sessions; admins and owners see the whole org. Every view and export goes to the access log.
      4. **Storage:** Postgres for teams and SQLite for small single-node servers, both tested. The master key comes from an environment variable or key file (KMS later).
      5. **The threat model is accepted.** Phase B (B1 onward) may start.
+
+## V1, milestone B1a: storage interfaces
+
+105. **The API reads through `Backend` and `ReadStore` traits; SQLite implements them** (`docs/storage.md`).
+     - **Server state** holds `Arc<dyn Backend>`, and every handler, the live-update stream and exports use `&dyn ReadStore`. The server crate no longer touches SQLite directly.
+     - **The write side** is the existing `ObservationSink`.
+     - **Scoping belongs to the backend** (callers pass no scope, and out-of-scope items come back as `None`), so organization isolation in B2 lives in one place, under test. `raw_record_blobs` moved behind the interface; the team server returns none.
+     - **Staging:** Postgres (B1b, tested in CI, since the dev container has no Postgres or Docker) and S3-compatible blobs (B1c) follow.
+     - **No behavior change locally:** the full suite passes unchanged, plus a test with a scoped backend.
