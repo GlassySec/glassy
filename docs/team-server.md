@@ -1,10 +1,13 @@
-# Team server (preview)
+# Team server
 
 `glassbox server` runs glassbox for a team: one place where an organization's owners and admins can review every developer's agent activity, and members can review their own and their projects'. It's the same binary and the same read API as the local app. The local app is unchanged and never needs an account.
 
-**Status: in progress (V1 Phase B).**
-- **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, an append-only access log, encryption at rest of full content, and retention, `glassbox login` (laptops connect with a browser approval), and sync of redacted activity.
-- **Not yet:**
+**Status: feature-complete for V1, not yet released** ([what was verified](v1-dod.md)).
+
+- **Accounts and access:** accounts, organizations, roles and projects; per-user visibility enforced by Postgres; an append-only access log.
+- **Data protection:** encryption at rest of full content, and retention.
+- **Laptops:** `glassbox login` (browser approval), sync of redacted activity, and per-device tamper checks.
+- **On the server:** the team UI with developer and project filters; Slack, webhook and OTLP alerts and exports; a Docker image and compose file.
 
 Open the server in a browser to sign in. Every page (overview, sessions, risks, search, files, tools) shows the selected organization, scoped to what you may see.
 

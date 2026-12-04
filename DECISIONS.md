@@ -510,3 +510,13 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
 121. **B5 part 2: developer and project filters.** Session summaries now include `user_id` and `git_repo`, omitted from the JSON when empty, so the local API is unchanged. A team-only `GET /api/v1/team/directory` returns the selected org's members (names and roles) and projects, for any member of that org. The sessions page shows each session's owner and filters by developer and team project. Filtering is client-side over the already-scoped list, so it can never widen what someone sees.
 
 122. **The image moves to Debian 13 (trixie) bases** (`node:24-trixie-slim`, `rust:1-slim-trixie`, `gcr.io/distroless/cc-debian13:nonroot`). The image scan (#118) failed the Debian 12 runtime on a fixable high-severity OpenSSL CVE. glassbox doesn't use OpenSSL (it uses rustls), but the library ships in the base image, and the scan rightly blocks fixable high or critical issues, so it stays as strict as it is.
+
+## V1, milestone B8: definition of done
+
+123. **V1's definition of done is verified item by item in `docs/v1-dod.md`, with the test behind each claim.**
+     - **Added:** an explicit offline-then-online test (`crates/cli/tests/login.rs`): a sync against an unreachable server fails without losing anything, and the next one delivers everything.
+     - **Deviations, stated rather than hidden:**
+       - no MinIO in compose (#118);
+       - the five-second clarity check needs a person;
+       - alerts and S3 are verified against exact-payload mocks and AWS's published signing examples, not live services.
+     - **Local secret claim, scoped precisely:** on the laptop, raw records and full outputs stay as recorded, by design; everything indexed, shown, exported or synced is redacted.

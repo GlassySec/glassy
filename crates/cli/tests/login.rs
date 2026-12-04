@@ -143,6 +143,20 @@ fn login_approve_and_logout() -> R {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
+    // Offline first: the server is unreachable, the sync fails and nothing
+    // is lost; the next sync (back online) delivers everything.
+    let team_json = data.join("team.json");
+    let online = std::fs::read_to_string(&team_json)?;
+    let dead = std::net::TcpListener::bind("127.0.0.1:0")?
+        .local_addr()?
+        .port();
+    std::fs::write(
+        &team_json,
+        online.replace(&origin, &format!("http://127.0.0.1:{dead}")),
+    )?;
+    let out = glassbox(&data).arg("sync").output()?;
+    assert!(!out.status.success(), "sync fails while offline");
+    std::fs::write(&team_json, &online)?;
     let out = glassbox(&data).arg("sync").output()?;
     let printed = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(

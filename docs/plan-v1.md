@@ -197,7 +197,7 @@ The full `docs/threat-model.md` is written in milestone B0, before any server co
 | B5 | Team UI: team security overview, org-wide search, filters by developer/project/agent/surface/control, team risk feed, causal chain. **Done** (#119, #121: sign-in, org switcher, computers, access log, all pages scoped, developer and project filters) | e2e against the compose stack |
 | B6 | Alerts (Slack, generic webhook; secret exposure and high-confidence injection) and exports (OTLP and webhooks, with trace/span ids and control tags). **Done** (#120) | Alert reaches a test Slack webhook; export reaches a test OTLP collector |
 | B7 | Docker image (non-root, minimal), `docker-compose.yml` (server, Postgres, MinIO), image scanning in CI. **Done** (#118; compose.yaml with Postgres; MinIO left out) | `docker compose up` works; two clients sync within seconds |
-| B8 | V1 definition-of-done verification | Every item below passes |
+| B8 | V1 definition-of-done verification | Every item below passes. **Done** (#123, `docs/v1-dod.md`) |
 
 ## Dependencies
 

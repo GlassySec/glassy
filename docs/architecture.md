@@ -87,7 +87,7 @@ Transcript content is treated as **hostile** everywhere:
 - **Accounts and access:** a control-plane schema holds users (argon2id), organizations, roles, projects, login sessions and an append-only access log.
 - **Per-request readers:** each request gets a reader that switches to its organization's read-only database role. Postgres row-level security then limits members to their own and their projects' sessions.
 - **Encryption and retention:** full content is encrypted with per-organization keys wrapped by a master key file, and an hourly pass applies each organization's retention policy while keeping the ledger verifiable.
-- **Not yet:** sync from laptops, the team UI, alerts.
+- **Laptops and the team:** `glassbox login` (RFC 8628 device flow), redacted sync with per-device chain verification, the team UI (sign-in, org switcher, developer and project filters), and alerts and exports (Slack, signed webhooks, OTLP). See `docs/team-server.md` and `docs/v1-dod.md`.
 
 ## Where to extend
 
