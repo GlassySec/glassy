@@ -16,6 +16,7 @@ pub mod read;
 pub mod risk;
 pub mod search;
 mod secrets;
+pub mod team;
 
 use std::path::Path;
 

@@ -9,6 +9,7 @@ use std::time::Instant;
 mod agents;
 mod demo;
 mod doctor;
+mod server;
 mod setup;
 
 use anyhow::Context;
@@ -122,6 +123,11 @@ enum Command {
         #[arg(long)]
         no_open: bool,
     },
+    /// Run or administer a team server (Postgres; set GLASSBOX_DATABASE_URL). See docs/team-server.md.
+    Server {
+        #[command(subcommand)]
+        cmd: server::ServerCmd,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -203,6 +209,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Doctor { settings } => doctor_cmd(settings),
         Command::Purge { yes } => purge_cmd(yes),
         Command::Demo { port, no_open } => demo_cmd(port, no_open),
+        Command::Server { cmd } => server::run(cmd),
         Command::Hook => Ok(ExitCode::SUCCESS),
     }
 }

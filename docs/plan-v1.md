@@ -190,8 +190,8 @@ The full `docs/threat-model.md` is written in milestone B0, before any server co
 | # | Milestone | Done when |
 |---|---|---|
 | B0 | `docs/threat-model.md` and the license decision: **done 2026-12-04** (DECISIONS #104) | Approved |
-| B1 | Storage traits; SQLite unchanged; Postgres; S3-compatible blobs; `docs/storage.md`. **Done:** B1a traits (#105), B1b Postgres (#107), B1c S3-compatible blobs (#108) | The same suite passes on SQLite and Postgres |
-| B2 | `glassbox server`: local accounts, orgs, projects, roles (owner/admin/member), `Auth` trait (SSO-ready, not built), envelope encryption, row-level security, access log, retention | Tenant-isolation tests pass; org deletion destroys its key |
+| B1 | Storage traits; SQLite unchanged; Postgres; S3-compatible blobs; `docs/storage.md`. **Done** (B1a #105, B1b #107, B1c #108) | The same suite passes on SQLite and Postgres |
+| B2 | `glassbox server`: local accounts, orgs, projects, roles (owner/admin/member), `Auth` trait (SSO-ready, not built), envelope encryption, row-level security, access log, retention. **B2a done** (accounts, orgs, roles, projects, RLS visibility, access log: #109); next encryption at rest and retention | Tenant-isolation tests pass; org deletion destroys its key |
 | B3 | `glassbox login [--server URL]` / `logout`: browser device-authorization flow (RFC 8628), per-device credential | Login, revoke and logout tested end to end |
 | B4 | Sync: a client outbox with redaction before upload (fingerprints, never values); at-least-once delivery with idempotent ingest (dedupe keys); backoff; bounded local disk; per-device chain-continuity checks | Offline then online loses nothing; gaps and breaks are flagged |
 | B5 | Team UI: team security overview, org-wide search, filters by developer/project/agent/surface/control, team risk feed, causal chain | e2e against the compose stack |

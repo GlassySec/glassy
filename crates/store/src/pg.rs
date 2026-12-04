@@ -23,6 +23,7 @@ use crate::db::{Db, Dialect, Row, Value};
 use crate::{Error, ledger, read, search};
 
 const ORG_DDL: &str = include_str!("../migrations-pg/0001_org.sql");
+const VISIBILITY_DDL: &str = include_str!("../migrations-pg/0002_visibility.sql");
 /// Version of the per-org schema (`meta.pg_schema_version`).
 pub const PG_SCHEMA_VERSION: i64 = 1;
 
@@ -46,6 +47,22 @@ pub fn org_schema(org: &str) -> Result<String, Error> {
             "invalid organization id {org:?} (use a-z, 0-9 and _)"
         )))
     }
+}
+
+/// The database role team-mode readers of `org` run as.
+pub fn org_role(org: &str) -> Result<String, Error> {
+    Ok(format!("glassbox_{}", org_schema(org)?))
+}
+
+/// Who is reading, for team mode's visibility rules
+/// (`migrations-pg/0002_visibility.sql`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Viewer {
+    pub user_id: String,
+    /// Owners and admins see the whole organization.
+    pub see_all: bool,
+    /// Git repos of the projects the user belongs to.
+    pub repos: Vec<String>,
 }
 
 /// Translate shared (SQLite-dialect) SQL to Postgres:
@@ -113,6 +130,28 @@ impl PgDb {
         Ok(Self {
             client: RefCell::new(client),
         })
+    }
+
+    /// Connect as a team-mode reader: the org's own role, with `viewer`'s
+    /// visibility. Postgres enforces it (row-level security), so every
+    /// shared query is filtered without knowing about users.
+    pub fn connect_as(url: &str, org: &str, viewer: &Viewer) -> Result<Self, Error> {
+        let db = Self::connect(url, org)?;
+        {
+            let mut c = db.client.borrow_mut();
+            c.batch_execute(&format!("SET ROLE \"{}\"", org_role(org)?))?;
+            c.execute(
+                "SELECT set_config('glassbox.see_all', $1, false),
+                        set_config('glassbox.viewer', $2, false),
+                        set_config('glassbox.repos', $3, false)",
+                &[
+                    &if viewer.see_all { "on" } else { "off" },
+                    &viewer.user_id,
+                    &viewer.repos.join("\n"),
+                ],
+            )?;
+        }
+        Ok(db)
     }
 
     /// Run statements without results (DDL, maintenance).
@@ -226,6 +265,21 @@ pub fn create_org(url: &str, org: &str) -> Result<(), Error> {
         "CREATE SCHEMA \"{schema}\"; SET LOCAL search_path TO \"{schema}\";"
     ))?;
     tx.batch_execute(ORG_DDL)?;
+    tx.batch_execute(VISIBILITY_DDL)?;
+    // The role team-mode readers switch to: this schema only, read only,
+    // subject to the visibility policies.
+    let role = org_role(org)?;
+    let role_exists = tx
+        .query_opt("SELECT 1 FROM pg_roles WHERE rolname = $1", &[&role])?
+        .is_some();
+    if !role_exists {
+        tx.batch_execute(&format!("CREATE ROLE \"{role}\" NOLOGIN NOINHERIT"))?;
+    }
+    tx.batch_execute(&format!(
+        "GRANT USAGE ON SCHEMA \"{schema}\" TO \"{role}\";
+         GRANT SELECT ON ALL TABLES IN SCHEMA \"{schema}\" TO \"{role}\";
+         GRANT \"{role}\" TO CURRENT_USER;"
+    ))?;
     tx.execute(
         "INSERT INTO meta (key, value) VALUES ('pg_schema_version', $1)",
         &[&PG_SCHEMA_VERSION.to_string()],
@@ -239,6 +293,7 @@ pub fn drop_org(url: &str, org: &str) -> Result<(), Error> {
     let schema = org_schema(org)?;
     let mut client = Client::connect(url, NoTls)?;
     client.batch_execute(&format!("DROP SCHEMA IF EXISTS \"{schema}\" CASCADE"))?;
+    client.batch_execute(&format!("DROP ROLE IF EXISTS \"{}\"", org_role(org)?))?;
     Ok(())
 }
 
@@ -327,6 +382,7 @@ pub fn copy_from(src: &dyn Db, dst: &PgDb) -> Result<u64, Error> {
 pub struct PostgresBackend {
     url: String,
     org: String,
+    viewer: Option<Viewer>,
     blobs: Option<Arc<dyn BlobStore>>,
 }
 
@@ -339,7 +395,14 @@ impl PostgresBackend {
             url: url.to_owned(),
             org: org.to_owned(),
             blobs: None,
+            viewer: None,
         })
+    }
+
+    /// Readers see only what `viewer` may see (team mode).
+    pub fn for_viewer(mut self, viewer: Viewer) -> Self {
+        self.viewer = Some(viewer);
+        self
     }
 
     /// Read blobs missing from the database from `blobs` (e.g. [`crate::blobs::S3Blobs`]).
@@ -355,7 +418,10 @@ impl Backend for PostgresBackend {
     }
     fn reader(&self) -> Result<Box<dyn ReadStore>, Error> {
         Ok(Box::new(PgStore {
-            db: PgDb::connect(&self.url, &self.org)?,
+            db: match &self.viewer {
+                Some(v) => PgDb::connect_as(&self.url, &self.org, v)?,
+                None => PgDb::connect(&self.url, &self.org)?,
+            },
             blobs: self.blobs.clone(),
         }))
     }

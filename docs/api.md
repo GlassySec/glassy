@@ -79,3 +79,23 @@ To link to one event in the UI, use `/sessions/<session id>?event=<event id>`.
 - `html`: a single self-contained file with a hash-based CSP and no network access. A build without the web UI returns `503` and explains how to build it.
 
 The CLI (`glassbox export`) can also write JSON with each event's unredacted `raw_record` (`--no-redact`).
+
+## Team mode (`glassbox server`)
+
+The team server (`docs/team-server.md`) serves the same read endpoints. Each request is scoped to the signed-in user's selected organization and role, and anything outside it returns `404`. The differences:
+
+- **Sign-in:** `POST /api/v1/login` with `{"email", "password"}` sets the `glassbox_team` cookie (`HttpOnly; SameSite=Strict; Path=/`, plus `Secure` behind HTTPS) and returns `{user, orgs}`. With exactly one organization, it is selected. Wrong credentials return `401`, and repeated failures `429`.
+- **Other endpoints:**
+
+| Endpoint | Does |
+|---|---|
+| `POST /api/v1/logout` | Ends the sign-in (`204`). |
+| `GET /api/v1/me` | `{user, orgs: [{org_id, org_name, role}], org}`. |
+| `POST /api/v1/orgs/{org}/select` | Chooses the organization (`204`; `404` if not a member). Read endpoints return `409` until one is chosen. |
+| `GET /api/v1/access-log` | Owners and admins: `{entries: [{ts, user_id, action, target}]}`, newest first. Members get `403`. |
+
+- **Request rules:**
+  - `POST`s must be `Content-Type: application/json` with an `Origin` equal to the server's public URL, otherwise `403`.
+  - Any request with a different `Origin`, or with `Sec-Fetch-Site: cross-site`, gets `403`.
+  - The security headers are the same as in local mode.
+- **Logging:** every read and export is recorded in the organization's access log.

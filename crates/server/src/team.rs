@@ -1,0 +1,406 @@
+//! Team mode (`glassbox server`, V1 B2): the same read API and UI as local
+//! mode, for many users and organizations.
+//!
+//! - Users sign in with a password (`POST /api/v1/login`) and get an
+//!   `HttpOnly; SameSite=Strict` cookie (`Secure` behind HTTPS). Only a hash
+//!   of its token is stored.
+//! - Each request reads through a Postgres reader scoped to the user's
+//!   selected organization and role; Postgres enforces visibility
+//!   (`migrations-pg/0002_visibility.sql`), so the shared handlers need no
+//!   user logic.
+//! - Every view and export is written to the organization's append-only
+//!   access log, readable by owners and admins.
+//! - State-changing requests must be JSON from this server's own origin.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use axum::Router;
+use axum::extract::{Path as UrlPath, Request, State};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{get, post};
+use glassbox_store::blobs::BlobStore;
+use glassbox_store::pg::PostgresBackend;
+use glassbox_store::team::{Auth, Control, Role};
+use serde::Deserialize;
+use serde_json::json;
+
+use crate::{AppState, NoAccess, RequestBackend, api_routes, assets, security_headers};
+
+/// Cookie holding a team login token.
+pub const COOKIE: &str = "glassbox_team";
+/// How long a login lasts.
+pub const LOGIN_TTL: Duration = Duration::from_secs(12 * 3600);
+/// Failed logins allowed per email per window before refusing.
+const MAX_FAILURES: u32 = 5;
+const FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
+
+/// Team server settings.
+#[derive(Clone)]
+pub struct TeamConfig {
+    /// libpq-style Postgres connection string.
+    pub database_url: String,
+    /// The origin browsers use (`https://glassbox.example.com`). State-changing
+    /// requests must come from it; `https://` also marks cookies `Secure`.
+    pub public_origin: String,
+    /// Where blobs live when not in the database (S3-compatible).
+    pub blobs: Option<Arc<dyn BlobStore>>,
+}
+
+impl std::fmt::Debug for TeamConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // The database URL may carry a password.
+        f.debug_struct("TeamConfig")
+            .field("public_origin", &self.public_origin)
+            .finish_non_exhaustive()
+    }
+}
+
+struct TeamInner {
+    cfg: TeamConfig,
+    control: Arc<Control>,
+    auth: Arc<dyn Auth>,
+    failures: Mutex<HashMap<String, (u32, Instant)>>,
+}
+
+/// Shared team-mode state.
+#[derive(Clone)]
+pub struct TeamState(Arc<TeamInner>);
+
+impl TeamState {
+    /// Local password accounts from `control`.
+    pub fn new(cfg: TeamConfig, control: Arc<Control>) -> Self {
+        let auth: Arc<dyn Auth> = control.clone();
+        Self::with_auth(cfg, control, auth)
+    }
+
+    /// Any [`Auth`] implementation (e.g. SSO, later).
+    pub fn with_auth(cfg: TeamConfig, control: Arc<Control>, auth: Arc<dyn Auth>) -> Self {
+        Self(Arc::new(TeamInner {
+            cfg,
+            control,
+            auth,
+            failures: Mutex::new(HashMap::new()),
+        }))
+    }
+}
+
+/// The team-mode application.
+pub fn router(team: TeamState) -> std::io::Result<Router> {
+    // The shared handlers' server-wide backend refuses everything: reads
+    // only happen through the per-request scoped reader.
+    let app_state = AppState::with_backend(Arc::new(NoAccess), String::new(), 0)?;
+    let api = api_routes()
+        .layer(middleware::from_fn_with_state(team.clone(), scoped))
+        .with_state(app_state);
+    let account = Router::new()
+        .route("/api/v1/login", post(login))
+        .route("/api/v1/logout", post(logout))
+        .route("/api/v1/me", get(me))
+        .route("/api/v1/orgs/{org}/select", post(select_org))
+        .route("/api/v1/access-log", get(access_log))
+        .with_state(team.clone());
+    Ok(account
+        .merge(api)
+        .fallback(get(assets::serve))
+        .layer(middleware::from_fn_with_state(team, guard)))
+}
+
+fn json_error(status: StatusCode, msg: &str) -> Response {
+    (status, axum::Json(json!({ "error": msg }))).into_response()
+}
+
+fn cookie_token(headers: &HeaderMap) -> Option<String> {
+    headers
+        .get_all(header::COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .filter_map(|kv| kv.trim().split_once('='))
+        .find(|(k, _)| *k == COOKIE)
+        .map(|(_, v)| v.to_owned())
+        .filter(|v| v.len() == 64 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+}
+
+/// Run blocking control-plane work off the async runtime.
+async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T, glassbox_store::Error> + Send + 'static,
+) -> Result<T, Response> {
+    match tokio::task::spawn_blocking(f).await {
+        Ok(Ok(v)) => Ok(v),
+        Ok(Err(e)) => {
+            tracing::warn!(error = %e, "team request failed");
+            Err(json_error(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "server error",
+            ))
+        }
+        Err(_) => Err(json_error(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "server error",
+        )),
+    }
+}
+
+/// Cross-site and CSRF checks plus security headers, for every response.
+async fn guard(State(team): State<TeamState>, req: Request, next: Next) -> Response {
+    let h = req.headers();
+    let cross_site = h
+        .get("sec-fetch-site")
+        .is_some_and(|v| v.as_bytes() == b"cross-site");
+    let origin_ok = match h.get(header::ORIGIN).map(|o| o.to_str()) {
+        None => true,
+        Some(Ok(o)) => o == team.0.cfg.public_origin,
+        Some(Err(_)) => false,
+    };
+    let mut resp = if cross_site || !origin_ok {
+        json_error(StatusCode::FORBIDDEN, "cross-site request")
+    } else if *req.method() == Method::POST {
+        // Browsers can't send JSON cross-origin without a preflight, and the
+        // Origin of a POST is always sent by current browsers.
+        let is_json = h
+            .get(header::CONTENT_TYPE)
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| v.starts_with("application/json"));
+        if !is_json || h.get(header::ORIGIN).is_none() {
+            json_error(StatusCode::FORBIDDEN, "expected a same-origin JSON request")
+        } else {
+            next.run(req).await
+        }
+    } else if matches!(*req.method(), Method::GET | Method::HEAD) {
+        next.run(req).await
+    } else {
+        json_error(StatusCode::METHOD_NOT_ALLOWED, "method not allowed")
+    };
+    security_headers(resp.headers_mut());
+    resp
+}
+
+/// For the shared read API: require a login with a selected organization,
+/// give the request a reader scoped to it, and log the access.
+async fn scoped(State(team): State<TeamState>, mut req: Request, next: Next) -> Response {
+    let Some(token) = cookie_token(req.headers()) else {
+        return json_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    let path = req.uri().path().to_owned();
+    let t = team.clone();
+    let resolved = blocking(move || {
+        let ctl = &t.0.control;
+        let Some(login) = ctl.login(&token)? else {
+            return Ok(Err(StatusCode::UNAUTHORIZED));
+        };
+        let Some(org) = login.org_id else {
+            return Ok(Err(StatusCode::CONFLICT));
+        };
+        let Some(viewer) = ctl.viewer(&org, &login.user.id)? else {
+            return Ok(Err(StatusCode::FORBIDDEN));
+        };
+        if path != "/api/v1/meta" {
+            let action = if path.ends_with("/export") {
+                "export"
+            } else {
+                "view"
+            };
+            ctl.log_access(&org, &login.user.id, action, &path)?;
+        }
+        let mut backend = PostgresBackend::new(&t.0.cfg.database_url, &org)?.for_viewer(viewer);
+        if let Some(b) = &t.0.cfg.blobs {
+            backend = backend.with_blobs(b.clone());
+        }
+        Ok(Ok(backend))
+    })
+    .await;
+    match resolved {
+        Err(resp) => resp,
+        Ok(Err(StatusCode::UNAUTHORIZED)) => json_error(StatusCode::UNAUTHORIZED, "unauthorized"),
+        Ok(Err(StatusCode::CONFLICT)) => {
+            json_error(StatusCode::CONFLICT, "select an organization first")
+        }
+        Ok(Err(status)) => json_error(status, "forbidden"),
+        Ok(Ok(backend)) => {
+            req.extensions_mut()
+                .insert(RequestBackend(Arc::new(backend)));
+            next.run(req).await
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct LoginBody {
+    email: String,
+    password: String,
+}
+
+fn session_cookie(team: &TeamState, value: &str, max_age: u64) -> Option<HeaderValue> {
+    let secure = if team.0.cfg.public_origin.starts_with("https://") {
+        "; Secure"
+    } else {
+        ""
+    };
+    HeaderValue::from_str(&format!(
+        "{COOKIE}={value}; HttpOnly; SameSite=Strict; Path=/; Max-Age={max_age}{secure}"
+    ))
+    .ok()
+}
+
+fn too_many_failures(team: &TeamState, email: &str) -> bool {
+    let mut f = team.0.failures.lock().unwrap_or_else(|e| e.into_inner());
+    f.retain(|_, (_, since)| since.elapsed() < FAILURE_WINDOW);
+    f.get(email).is_some_and(|(n, _)| *n >= MAX_FAILURES)
+}
+
+fn record_failure(team: &TeamState, email: &str) {
+    let mut f = team.0.failures.lock().unwrap_or_else(|e| e.into_inner());
+    if f.len() > 100_000 {
+        f.clear();
+    }
+    let e = f.entry(email.to_owned()).or_insert((0, Instant::now()));
+    e.0 += 1;
+}
+
+async fn login(State(team): State<TeamState>, body: axum::Json<LoginBody>) -> Response {
+    let email = body.email.trim().to_lowercase();
+    if too_many_failures(&team, &email) {
+        return json_error(
+            StatusCode::TOO_MANY_REQUESTS,
+            "too many failed sign-ins; try again later",
+        );
+    }
+    let (t, password, em) = (team.clone(), body.password.clone(), email.clone());
+    let result = blocking(move || {
+        let Some(user) = t.0.auth.authenticate(&em, &password)? else {
+            return Ok(None);
+        };
+        let token =
+            t.0.control
+                .start_login(&user.id, LOGIN_TTL.as_millis() as i64)?;
+        let orgs = t.0.control.memberships(&user.id)?;
+        // With a single organization, select it right away.
+        if let [only] = orgs.as_slice() {
+            t.0.control.select_org(&token, &only.org_id)?;
+        }
+        Ok(Some((user, orgs, token)))
+    })
+    .await;
+    match result {
+        Err(resp) => resp,
+        Ok(None) => {
+            record_failure(&team, &email);
+            json_error(StatusCode::UNAUTHORIZED, "wrong email or password")
+        }
+        Ok(Some((user, orgs, token))) => {
+            let mut resp = axum::Json(json!({ "user": user, "orgs": orgs })).into_response();
+            if let Some(c) = session_cookie(&team, &token, LOGIN_TTL.as_secs()) {
+                resp.headers_mut().insert(header::SET_COOKIE, c);
+            }
+            resp
+        }
+    }
+}
+
+async fn logout(State(team): State<TeamState>, headers: HeaderMap) -> Response {
+    if let Some(token) = cookie_token(&headers) {
+        let t = team.clone();
+        if let Err(resp) = blocking(move || t.0.control.end_login(&token)).await {
+            return resp;
+        }
+    }
+    let mut resp = StatusCode::NO_CONTENT.into_response();
+    if let Some(c) = session_cookie(&team, "", 0) {
+        resp.headers_mut().insert(header::SET_COOKIE, c);
+    }
+    resp
+}
+
+async fn me(State(team): State<TeamState>, headers: HeaderMap) -> Response {
+    let Some(token) = cookie_token(&headers) else {
+        return json_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    let t = team.clone();
+    match blocking(move || {
+        let Some(login) = t.0.control.login(&token)? else {
+            return Ok(None);
+        };
+        let orgs = t.0.control.memberships(&login.user.id)?;
+        Ok(Some(
+            json!({ "user": login.user, "orgs": orgs, "org": login.org_id }),
+        ))
+    })
+    .await
+    {
+        Err(resp) => resp,
+        Ok(None) => json_error(StatusCode::UNAUTHORIZED, "unauthorized"),
+        Ok(Some(v)) => axum::Json(v).into_response(),
+    }
+}
+
+async fn select_org(
+    State(team): State<TeamState>,
+    headers: HeaderMap,
+    UrlPath(org): UrlPath<String>,
+) -> Response {
+    let Some(token) = cookie_token(&headers) else {
+        return json_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    let t = team.clone();
+    match blocking(move || {
+        if t.0.control.login(&token)?.is_none() {
+            return Ok(None);
+        }
+        t.0.control.select_org(&token, &org).map(Some)
+    })
+    .await
+    {
+        Err(resp) => resp,
+        Ok(None) => json_error(StatusCode::UNAUTHORIZED, "unauthorized"),
+        // Not a member: indistinguishable from a missing organization.
+        Ok(Some(false)) => json_error(StatusCode::NOT_FOUND, "not found"),
+        Ok(Some(true)) => StatusCode::NO_CONTENT.into_response(),
+    }
+}
+
+async fn access_log(State(team): State<TeamState>, headers: HeaderMap) -> Response {
+    let Some(token) = cookie_token(&headers) else {
+        return json_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    let t = team.clone();
+    match blocking(move || {
+        let ctl = &t.0.control;
+        let Some(login) = ctl.login(&token)? else {
+            return Ok(Err(StatusCode::UNAUTHORIZED));
+        };
+        let Some(org) = login.org_id else {
+            return Ok(Err(StatusCode::CONFLICT));
+        };
+        match ctl.role(&org, &login.user.id)? {
+            Some(Role::Owner | Role::Admin) => {}
+            _ => return Ok(Err(StatusCode::FORBIDDEN)),
+        }
+        ctl.log_access(&org, &login.user.id, "view", "/api/v1/access-log")?;
+        Ok(Ok(ctl.access_log(&org, 1000)?))
+    })
+    .await
+    {
+        Err(resp) => resp,
+        Ok(Err(status)) => json_error(status, "not allowed"),
+        Ok(Ok(entries)) => axum::Json(json!({ "entries": entries })).into_response(),
+    }
+}
+
+/// Serve team mode on `listen` until the process ends. Put a TLS-terminating
+/// proxy in front (`docs/team-server.md`); `public_origin` is its URL.
+pub fn serve(team: TeamState, listen: std::net::SocketAddr) -> std::io::Result<()> {
+    let app = router(team)?;
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_io()
+        .enable_time()
+        .build()?;
+    rt.block_on(async move {
+        let listener = tokio::net::TcpListener::bind(listen).await?;
+        tracing::info!(%listen, "team server listening");
+        axum::serve(listener, app).await
+    })
+}

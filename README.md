@@ -99,6 +99,7 @@ If `glassbox` isn't found afterwards, open a new terminal (it's installed to `~/
 | `doctor` | Diagnose setup problems. |
 | `demo` | Five synthetic sessions in a throwaway temp folder. Your data is never touched. |
 | `purge [--yes]` | Delete glassbox's own data after a typed confirmation. |
+| `server run\|add-user\|add-org\|add-member\|…` | Preview: run and administer a team server on Postgres ([docs/team-server.md](docs/team-server.md)). |
 
 Environment: `GLASSBOX_CLAUDE_DIR` (default `~/.claude`), `GLASSBOX_DATA_DIR`, `GLASSBOX_LOG`.
 
@@ -148,9 +149,13 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [ ] Redact session titles, project paths and branch names too.
 - [ ] Signed and notarized binaries for macOS and Windows; a demo GIF.
 
-**v1.0: self-hostable team server (Phase B, waiting on maintainer decisions)**
-- [ ] `glassbox server` (same binary) with Postgres and S3-compatible storage, organizations, projects and roles; `glassbox login` and client-side-redacted sync; a team security overview; Slack and webhook alerts; OTLP and webhook exports; retention; an access log; a Docker image and compose file.
-- [ ] Before any server code: the license decision ([docs/license-decision.md](docs/license-decision.md)) and the threat model.
+**v1.0: self-hostable team server (Phase B, in progress; preview in [docs/team-server.md](docs/team-server.md))**
+- [x] Decisions: Apache-2.0, raw records never sync, visibility rules, the [threat model](docs/threat-model.md).
+- [x] Storage: Postgres (one schema per organization) and S3-compatible blobs, behind the same interfaces as SQLite ([docs/storage.md](docs/storage.md)).
+- [x] `glassbox server`: accounts, organizations, roles, projects, per-user visibility enforced by Postgres, an append-only access log.
+- [ ] Encryption at rest with per-organization keys; retention.
+- [ ] `glassbox login` and client-side-redacted sync; a team security overview in the UI.
+- [ ] Slack and webhook alerts; OTLP and webhook exports; a Docker image and compose file.
 
 **Later**
 - [ ] External witnesses for the ledger (timestamping or transparency logs).
@@ -160,7 +165,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 

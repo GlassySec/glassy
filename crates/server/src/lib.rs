@@ -15,6 +15,7 @@
 mod assets;
 pub mod export;
 pub mod otlp;
+pub mod team;
 
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::path::{Path, PathBuf};
@@ -82,6 +83,43 @@ impl AppState {
     }
 }
 
+/// The storage one request reads. Team mode (`team`) puts one in the
+/// request's extensions, scoped to the signed-in user and organization;
+/// otherwise the server's own backend is used.
+#[derive(Clone)]
+pub struct RequestBackend(pub Arc<dyn Backend>);
+
+/// Extractor for a request's backend (see [`RequestBackend`]).
+struct Src(Arc<dyn Backend>);
+
+impl axum::extract::FromRequestParts<AppState> for Src {
+    type Rejection = std::convert::Infallible;
+
+    async fn from_request_parts(
+        parts: &mut axum::http::request::Parts,
+        state: &AppState,
+    ) -> Result<Self, Self::Rejection> {
+        Ok(Src(parts
+            .extensions
+            .get::<RequestBackend>()
+            .map_or_else(|| state.0.backend.clone(), |b| b.0.clone())))
+    }
+}
+
+/// A backend that refuses every read: the server-wide backend in team mode,
+/// so a request that wasn't given a scoped reader sees nothing.
+#[derive(Debug)]
+pub struct NoAccess;
+
+impl Backend for NoAccess {
+    fn kind(&self) -> &'static str {
+        "none"
+    }
+    fn reader(&self) -> Result<Box<dyn ReadStore>, glassbox_store::Error> {
+        Err(glassbox_store::Error::Db("no organization selected".into()))
+    }
+}
+
 /// 2×`bytes` hex characters from the OS CSPRNG.
 pub fn random_hex(bytes: usize) -> std::io::Result<String> {
     let mut buf = vec![0u8; bytes];
@@ -97,8 +135,17 @@ fn ct_eq(a: &str, b: &str) -> bool {
 
 /// The full application, for serving and for tests.
 pub fn router(state: AppState) -> Router {
-    Router::new()
+    api_routes()
         .route("/auth", get(auth))
+        .fallback(get(assets::serve))
+        .layer(middleware::from_fn_with_state(state.clone(), guard))
+        .with_state(state)
+}
+
+/// The read API (`/api/v1/…`), shared by local and team mode. Handlers read
+/// through the request's [`RequestBackend`] when one is set.
+pub fn api_routes() -> Router<AppState> {
+    Router::new()
         .route("/api/v1/meta", get(meta))
         .route("/api/v1/sessions", get(sessions))
         .route("/api/v1/sessions/{id}", get(session))
@@ -116,9 +163,6 @@ pub fn router(state: AppState) -> Router {
         .route("/api/v1/files/touches", get(file_touches))
         .route("/api/v1/stream", get(stream))
         .route("/api/{*rest}", get(api_not_found))
-        .fallback(get(assets::serve))
-        .layer(middleware::from_fn_with_state(state.clone(), guard))
-        .with_state(state)
 }
 
 fn security_headers(h: &mut HeaderMap) {
@@ -266,12 +310,11 @@ impl Page {
 }
 
 /// Run a read query on a fresh read-only connection off the async runtime.
-async fn with_db<T, F>(state: &AppState, f: F) -> Response
+async fn with_db<T, F>(backend: Arc<dyn Backend>, f: F) -> Response
 where
     T: serde::Serialize + Send + 'static,
     F: FnOnce(&dyn ReadStore) -> Result<Option<T>, glassbox_store::Error> + Send + 'static,
 {
-    let backend = state.0.backend.clone();
     let result = tokio::task::spawn_blocking(move || {
         let reader = backend.reader()?;
         f(reader.as_ref())
@@ -295,25 +338,25 @@ where
     }
 }
 
-async fn sessions(State(state): State<AppState>, Query(p): Query<Page>) -> Response {
+async fn sessions(Src(backend): Src, Query(p): Query<Page>) -> Response {
     let (limit, offset) = p.clamp(1_000, MAX_SESSIONS_PAGE);
-    with_db(&state, move |s| {
+    with_db(backend, move |s| {
         Ok(Some(json!({ "sessions": s.list_sessions(limit, offset)? })))
     })
     .await
 }
 
-async fn session(State(state): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
-    with_db(&state, move |s| s.get_session(&id)).await
+async fn session(Src(backend): Src, UrlPath(id): UrlPath<String>) -> Response {
+    with_db(backend, move |s| s.get_session(&id)).await
 }
 
 async fn events(
-    State(state): State<AppState>,
+    Src(backend): Src,
     UrlPath(id): UrlPath<String>,
     Query(p): Query<Page>,
 ) -> Response {
     let (limit, offset) = p.clamp(10_000, MAX_EVENTS_PAGE);
-    with_db(&state, move |s| s.session_events(&id, limit, offset)).await
+    with_db(backend, move |s| s.session_events(&id, limit, offset)).await
 }
 
 /// A running server.
@@ -435,7 +478,7 @@ struct SearchParams {
     offset: Option<i64>,
 }
 
-async fn search(State(state): State<AppState>, Query(p): Query<SearchParams>) -> Response {
+async fn search(Src(backend): Src, Query(p): Query<SearchParams>) -> Response {
     let parsed = match glassbox_store::search::parse(p.q.as_deref().unwrap_or("")) {
         Ok(q) => q,
         Err(e) => {
@@ -444,7 +487,10 @@ async fn search(State(state): State<AppState>, Query(p): Query<SearchParams>) ->
     };
     let limit = p.limit.unwrap_or(100).clamp(1, 1000);
     let offset = p.offset.unwrap_or(0).max(0);
-    with_db(&state, move |s| Ok(Some(s.search(&parsed, limit, offset)?))).await
+    with_db(backend, move |s| {
+        Ok(Some(s.search(&parsed, limit, offset)?))
+    })
+    .await
 }
 
 #[derive(Deserialize)]
@@ -468,14 +514,14 @@ fn severity_param(v: Option<&str>) -> Option<glassbox_core::Severity> {
     })
 }
 
-async fn risks(State(state): State<AppState>, Query(p): Query<RiskParams>) -> Response {
+async fn risks(Src(backend): Src, Query(p): Query<RiskParams>) -> Response {
     let (limit, offset) = Page {
         limit: p.limit,
         offset: p.offset,
     }
     .clamp(200, 5_000);
     let min = severity_param(p.min.as_deref());
-    with_db(&state, move |s| {
+    with_db(backend, move |s| {
         Ok(Some(json!({
             "items": s.risk_feed(p.rule.as_deref().filter(|r| !r.is_empty()),
                 min,
@@ -495,7 +541,7 @@ struct OverviewParams {
 }
 
 /// The security overview (home screen).
-async fn overview(State(state): State<AppState>, Query(p): Query<OverviewParams>) -> Response {
+async fn overview(Src(backend): Src, Query(p): Query<OverviewParams>) -> Response {
     let days = p.days.unwrap_or(30).clamp(0, 3650);
     let since = if days == 0 {
         0
@@ -506,13 +552,13 @@ async fn overview(State(state): State<AppState>, Query(p): Query<OverviewParams>
             .unwrap_or(0);
         now - days * 86_400_000
     };
-    with_db(&state, move |s| Ok(Some(s.overview(since)?))).await
+    with_db(backend, move |s| Ok(Some(s.overview(since)?))).await
 }
 
 /// Verify the tamper-evident ledger now (read-only; may take a while on
 /// large histories). Same checks as `glassbox verify`.
-async fn verify(State(state): State<AppState>) -> Response {
-    with_db(&state, |s| {
+async fn verify(Src(backend): Src) -> Response {
+    with_db(backend, |s| {
         let r = s.verify()?;
         Ok(Some(json!({
             "ok": r.problem.is_none(),
@@ -528,22 +574,22 @@ async fn verify(State(state): State<AppState>) -> Response {
 }
 
 /// The causal chain of one event: what led to it.
-async fn event_chain(State(state): State<AppState>, UrlPath(id): UrlPath<String>) -> Response {
-    with_db(&state, move |s| s.event_chain(&id)).await
+async fn event_chain(Src(backend): Src, UrlPath(id): UrlPath<String>) -> Response {
+    with_db(backend, move |s| s.event_chain(&id)).await
 }
 
 /// MCP servers and tools the agents used, and changes to them.
-async fn inventory(State(state): State<AppState>) -> Response {
-    with_db(&state, |s| Ok(Some(s.inventory()?))).await
+async fn inventory(Src(backend): Src) -> Response {
+    with_db(backend, |s| Ok(Some(s.inventory()?))).await
 }
 
-async fn risk_summary(State(state): State<AppState>) -> Response {
-    with_db(&state, |s| Ok(Some(json!({ "rules": s.risk_summary()? })))).await
+async fn risk_summary(Src(backend): Src) -> Response {
+    with_db(backend, |s| Ok(Some(json!({ "rules": s.risk_summary()? })))).await
 }
 
 /// The control catalog with finding counts, and the evidence disclaimer.
-async fn controls(State(state): State<AppState>) -> Response {
-    with_db(&state, |s| {
+async fn controls(Src(backend): Src) -> Response {
+    with_db(backend, |s| {
         let counts = s.control_summary()?;
         let frameworks: Vec<serde_json::Value> = glassbox_core::controls::catalog()
             .iter()
@@ -593,14 +639,14 @@ struct FilesParams {
     offset: Option<i64>,
 }
 
-async fn files(State(state): State<AppState>, Query(p): Query<FilesParams>) -> Response {
+async fn files(Src(backend): Src, Query(p): Query<FilesParams>) -> Response {
     let (limit, offset) = Page {
         limit: p.limit,
         offset: p.offset,
     }
     .clamp(500, 10_000);
     let recent = p.sort.as_deref() == Some("recent");
-    with_db(&state, move |s| {
+    with_db(backend, move |s| {
         Ok(Some(json!({
             "files": s.files(p.q.as_deref().filter(|q| !q.is_empty()), recent, limit, offset)?
         })))
@@ -608,7 +654,7 @@ async fn files(State(state): State<AppState>, Query(p): Query<FilesParams>) -> R
     .await
 }
 
-async fn file_touches(State(state): State<AppState>, Query(p): Query<FilesParams>) -> Response {
+async fn file_touches(Src(backend): Src, Query(p): Query<FilesParams>) -> Response {
     let Some(path) = p.path.filter(|x| !x.is_empty()) else {
         return (
             StatusCode::BAD_REQUEST,
@@ -617,7 +663,7 @@ async fn file_touches(State(state): State<AppState>, Query(p): Query<FilesParams
             .into_response();
     };
     let limit = p.limit.unwrap_or(500).clamp(1, 5_000);
-    with_db(&state, move |s| {
+    with_db(backend, move |s| {
         Ok(Some(json!({ "touches": s.file_touches(&path, limit)? })))
     })
     .await
@@ -630,9 +676,8 @@ const STREAM_POLL: std::time::Duration = std::time::Duration::from_secs(1);
 /// events, tags or sessions), so the UI can refetch. The importer may run in
 /// this process (`glassbox up`) or another one; polling a cheap change token
 /// covers both.
-async fn stream(State(state): State<AppState>) -> Response {
+async fn stream(Src(backend): Src) -> Response {
     use axum::response::sse::{Event, KeepAlive, Sse};
-    let backend = state.0.backend.clone();
     let events =
         futures_util::stream::unfold((backend, None::<String>), |(backend, last)| async move {
             loop {
@@ -670,7 +715,7 @@ struct ExportParams {
 
 /// Download a redacted export (`format=html|md|json`).
 async fn export_session(
-    State(state): State<AppState>,
+    Src(backend): Src,
     UrlPath(id): UrlPath<String>,
     Query(p): Query<ExportParams>,
 ) -> Response {
@@ -681,7 +726,6 @@ async fn export_session(
         )
             .into_response();
     };
-    let backend = state.0.backend.clone();
     let id2 = id.clone();
     let result = tokio::task::spawn_blocking(move || {
         let reader = backend.reader().map_err(export::ExportError::from)?;

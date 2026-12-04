@@ -16,6 +16,7 @@ The server is built with `AppState::with_backend(Arc<dyn Backend>, …)`; `AppSt
 |---|---|---|
 | **SQLite** (`SqliteBackend`, `Store`) | Done | Local installs (`glassbox up`), and small single-node team servers. |
 | **Postgres** (`pg::PostgresBackend`) | Done (B1b): reads, search, verification, blobs; one schema per organization | Team servers. Parity-tested against SQLite in CI and locally (`crates/store/tests/pg_parity.rs`). |
+| **Team visibility** (team mode) | Done (B2a): per-org role plus row-level security; see `docs/team-server.md` | Members see their own and their projects' sessions. |
 | **S3-compatible blobs** (`blobs::S3Blobs`: AWS S3, R2, MinIO) | Done (B1c): a `BlobStore` the Postgres backend falls back to | Team servers' blob store, keeping the database small. Tested against a signature-checking mock S3 server. |
 
 ## Contract for a new backend

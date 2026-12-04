@@ -1,0 +1,52 @@
+# Team server (preview)
+
+`glassbox server` runs glassbox for a team: one place where an organization's owners and admins can review every developer's agent activity, and members can review their own and their projects'. It's the same binary and the same read API as the local app. The local app is unchanged and never needs an account.
+
+**Status: in progress (V1 Phase B).**
+- **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, and an append-only access log.
+- **Not yet:**
+  - developers' laptops syncing to it (`glassbox login` and sync, B3–B4);
+  - a sign-in page and team views in the UI (B5);
+  - encryption at rest and retention (B2, next);
+  - alerts and exports (B6);
+  - a Docker image (B7).
+
+Until sync lands, a team server has no way to receive data, so this page is for developers and early testers.
+
+## Run it
+
+You need PostgreSQL 14 or later (17 is tested). The database user must be able to create schemas, roles and the `pg_trgm` extension.
+
+```bash
+export GLASSBOX_DATABASE_URL='host=localhost user=glassbox dbname=glassbox'   # libpq format; never a flag
+
+glassbox server add-org acme --name "Acme"
+glassbox server add-user --email dev@example.com --name "Dev"     # reads the password from stdin
+glassbox server add-member --org acme --email dev@example.com --role admin
+glassbox server run --listen 127.0.0.1:8080 --public-url https://glassbox.example.com
+```
+
+- **TLS:** put a TLS-terminating reverse proxy (Caddy, nginx, a cloud load balancer) in front, and pass its URL as `--public-url`. The server listens on plain HTTP and refuses state-changing requests from any other origin.
+- **Projects:** `add-project --org acme --id web --name Web --git-repo github.com/acme/web`, then `add-project-member`, lets a member see everyone's sessions in that repository.
+- **Access log:** `glassbox server access-log --org acme`, or `GET /api/v1/access-log` as an owner or admin.
+
+## Who sees what
+
+| Role | Sees |
+|---|---|
+| owner, admin | Every session in the organization, and the access log. |
+| member | Their own sessions, plus every session of projects they belong to. |
+
+- **Postgres enforces it.** Each organization has its own schema and its own database role. A request's reader switches to that role, which can read only that schema, can't write, and is subject to row-level-security policies (`crates/store/migrations-pg/0002_visibility.sql`). Sessions are filtered by owner and project, and events, findings, file touches, usage, secret sightings and quarantine follow their session. Anything outside a user's view looks like it doesn't exist (404).
+- **Org-wide data** that every member can see: the tool and MCP inventory, and the ledger verification verdict.
+- **The access log** records every API read (`view`) and export (`export`) with the user, time and path. It is append-only: the database refuses updates and deletes, and entries outlive a deleted organization.
+
+## Sign-in
+
+- **Passwords:** hashed with argon2id, 12 to 1024 characters.
+- **Cookie:** sign-in sets an `HttpOnly; SameSite=Strict` cookie (`Secure` with an `https` public URL) that lasts 12 hours. Only a SHA-256 of its token is stored. Signing out deletes it, and disabling a user ends all of their sign-ins.
+- **Throttling:** five failed sign-ins for an email within 15 minutes block further attempts for that email.
+- **Unknown emails** take as long to reject as wrong passwords.
+- **SSO:** sign-in goes through an `Auth` trait, so SSO can be added later (not in V1).
+
+See `docs/threat-model.md` for the full analysis and `docs/storage.md` for the storage design.

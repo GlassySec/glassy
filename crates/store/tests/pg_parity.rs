@@ -9,16 +9,14 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 use std::sync::{Arc, Mutex};
 
 use glassbox_ingest::{ClaudeCodeAdapter, CodexAdapter, GeminiAdapter};
 use glassbox_store::blobs;
+use glassbox_store::db::Db;
 use glassbox_store::pg::{self, PgDb, PostgresBackend};
 use glassbox_store::{Backend, DataDir, IngestWriter, ReadStore, Store, search};
 use serde_json::{Value, json};
-
-type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 /// An in-memory blob store, to test the Postgres backend's blob fallback.
 #[derive(Debug, Default)]
@@ -45,69 +43,9 @@ impl blobs::BlobStore for MemBlobs {
     }
 }
 
-struct Pg {
-    url: String,
-    dir: Option<(tempfile::TempDir, PathBuf)>,
-}
-
-impl Drop for Pg {
-    fn drop(&mut self) {
-        if let Some((d, bin)) = &self.dir {
-            let _ = Command::new(bin.join("pg_ctl"))
-                .args(["-D"])
-                .arg(d.path().join("data"))
-                .args(["stop", "-m", "immediate", "-w"])
-                .output();
-        }
-    }
-}
-
-fn start_pg() -> R<Option<Pg>> {
-    if let Ok(url) = std::env::var("GLASSBOX_TEST_PG_URL") {
-        return Ok(Some(Pg { url, dir: None }));
-    }
-    let bin = std::fs::read_dir("/usr/lib/postgresql")
-        .ok()
-        .into_iter()
-        .flatten()
-        .flatten()
-        .map(|e| e.path().join("bin"))
-        .find(|b| b.join("initdb").exists());
-    let Some(bin) = bin else {
-        if std::env::var("GLASSBOX_REQUIRE_PG").as_deref() == Ok("1") {
-            return Err("GLASSBOX_REQUIRE_PG=1 but no Postgres is available".into());
-        }
-        eprintln!("skipping: no Postgres (set GLASSBOX_TEST_PG_URL or install postgresql)");
-        return Ok(None);
-    };
-    let d = tempfile::tempdir()?;
-    let data = d.path().join("data");
-    let out = Command::new(bin.join("initdb"))
-        .arg("-D")
-        .arg(&data)
-        .args(["-U", "glassbox", "--auth=trust", "-E", "UTF8", "--locale=C"])
-        .output()?;
-    if !out.status.success() {
-        return Err(format!("initdb: {}", String::from_utf8_lossy(&out.stderr)).into());
-    }
-    let sock = d.path().to_string_lossy().into_owned();
-    let out = Command::new(bin.join("pg_ctl"))
-        .arg("-D")
-        .arg(&data)
-        .arg("-o")
-        .arg(format!("-k {sock} -c listen_addresses='' -p 5432"))
-        .arg("-l")
-        .arg(d.path().join("log"))
-        .args(["start", "-w"])
-        .output()?;
-    if !out.status.success() {
-        return Err(format!("pg_ctl: {}", String::from_utf8_lossy(&out.stderr)).into());
-    }
-    Ok(Some(Pg {
-        url: format!("host={sock} port=5432 user=glassbox dbname=postgres"),
-        dir: Some((d, bin)),
-    }))
-}
+#[path = "support/pg.rs"]
+mod support;
+use support::{R, start_pg};
 
 fn fixtures() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../ingest/tests/fixtures")
@@ -388,5 +326,228 @@ fn postgres_returns_what_sqlite_returns() -> R {
     );
     pg::drop_org(&pg.url, &other)?;
     pg::drop_org(&pg.url, &org)?;
+    Ok(())
+}
+
+/// Team-mode visibility (V1 B2): Postgres row-level security under the
+/// org's own role. Members see their own sessions and their projects';
+/// owners and admins see everything; readers can't write or leave the org.
+#[test]
+fn postgres_enforces_who_sees_what() -> R {
+    let Some(pg) = start_pg()? else {
+        return Ok(());
+    };
+    let tmp = tempfile::tempdir()?;
+    let sqlite = sqlite_store(tmp.path())?;
+    let org = format!("vis_{}", std::process::id());
+    let other = format!("{org}_b");
+    for o in [&org, &other] {
+        pg::drop_org(&pg.url, o)?;
+        pg::create_org(&pg.url, o)?;
+    }
+    pg::copy_from(sqlite.conn(), &PgDb::connect(&pg.url, &org)?)?;
+    pg::copy_from(sqlite.conn(), &PgDb::connect(&pg.url, &other)?)?;
+
+    // Assign owners: sess-risky is alice's; the rest are bob's, and one of
+    // bob's is in a shared project.
+    let all = sqlite.list_sessions(1000, 0)?;
+    let shared = all
+        .iter()
+        .map(|s| s.id.clone())
+        .find(|id| id != "sess-risky")
+        .ok_or("fixtures have several sessions")?;
+    let owner = PgDb::connect(&pg.url, &org)?;
+    owner.batch(
+        "UPDATE sessions SET user_id = CASE id WHEN 'sess-risky' THEN 'alice' ELSE 'bob' END",
+    )?;
+    owner.query(
+        "UPDATE sessions SET git_repo = 'example.test/acme/shared' WHERE id = ?1 RETURNING 1",
+        &[shared.clone().into()],
+    )?;
+
+    let viewer = |user: &str, see_all: bool, repos: &[&str]| pg::Viewer {
+        user_id: user.into(),
+        see_all,
+        repos: repos.iter().map(|r| r.to_string()).collect(),
+    };
+    let reader = |v: pg::Viewer| PostgresBackend::new(&pg.url, &org).map(|b| b.for_viewer(v));
+    let ids = |r: &dyn ReadStore| -> R<Vec<String>> {
+        Ok(r.list_sessions(1000, 0)?
+            .into_iter()
+            .map(|s| s.id)
+            .collect())
+    };
+
+    // Alice alone: only her session, everywhere.
+    let alice = reader(viewer("alice", false, &[]))?.reader()?;
+    assert_eq!(ids(alice.as_ref())?, vec!["sess-risky".to_owned()]);
+    assert!(alice.get_session(&shared)?.is_none());
+    assert!(alice.session_events(&shared, 100, 0)?.is_none());
+    let feed = alice.risk_feed(None, None, None, 500, 0)?;
+    assert!(!feed.is_empty() && feed.iter().all(|i| i.session_id == "sess-risky"));
+    let hits = alice.search(&search::parse("curl")?, 200, 0)?.hits;
+    assert!(!hits.is_empty() && hits.iter().all(|h| h.session_id == "sess-risky"));
+    let ov = alice.overview(0)?;
+    assert_eq!(ov.sessions, 1);
+    for f in alice.files(None, false, 500, 0)? {
+        for t in alice.file_touches(&f.path, 100)? {
+            assert_eq!(t.session_id, "sess-risky");
+        }
+    }
+
+    // With the shared project, alice also sees that one session.
+    let alice2 = reader(viewer("alice", false, &["example.test/acme/shared"]))?.reader()?;
+    let mut got = ids(alice2.as_ref())?;
+    got.sort();
+    let mut want = vec!["sess-risky".to_owned(), shared.clone()];
+    want.sort();
+    assert_eq!(got, want);
+
+    // An admin sees what the unscoped reader sees.
+    let admin = reader(viewer("carol", true, &[]))?.reader()?;
+    let unscoped = PostgresBackend::new(&pg.url, &org)?.reader()?;
+    same(
+        "admin sessions",
+        &admin.list_sessions(1000, 0)?,
+        &unscoped.list_sessions(1000, 0)?,
+    )?;
+    same(
+        "admin overview",
+        &admin.overview(0)?,
+        &unscoped.overview(0)?,
+    )?;
+
+    // A stranger sees nothing.
+    let nobody = reader(viewer("mallory", false, &[]))?.reader()?;
+    assert!(ids(nobody.as_ref())?.is_empty());
+    assert!(
+        nobody
+            .search(&search::parse("curl")?, 10, 0)?
+            .hits
+            .is_empty()
+    );
+    assert!(nobody.risk_feed(None, None, None, 10, 0)?.is_empty());
+
+    // The reader role can't write, and can't reach another org's schema.
+    let raw = PgDb::connect_as(&pg.url, &org, &viewer("alice", true, &[]))?;
+    assert!(
+        raw.batch("UPDATE sessions SET title = 'x'").is_err(),
+        "readers can't write"
+    );
+    let raw = PgDb::connect_as(&pg.url, &org, &viewer("alice", true, &[]))?;
+    let cross = raw.query(
+        &format!(
+            "SELECT count(*) FROM \"{}\".sessions",
+            pg::org_schema(&other)?
+        ),
+        &[],
+    );
+    assert!(cross.is_err(), "readers can't read another organization");
+
+    pg::drop_org(&pg.url, &other)?;
+    pg::drop_org(&pg.url, &org)?;
+    Ok(())
+}
+
+/// The team control plane (V1 B2): accounts, logins, roles, projects, the
+/// append-only access log, and organization deletion.
+#[test]
+fn control_plane_accounts_roles_and_access_log() -> R {
+    use glassbox_store::team::{Auth, Control, Role};
+    let Some(pg) = start_pg()? else {
+        return Ok(());
+    };
+    let ctl = Control::open(&pg.url)?;
+    let ctl = Control::open(&pg.url).map(|_| ctl)?; // opening twice is fine
+    let tag = std::process::id();
+    let org = format!("ctl_{tag}");
+    let pw = "a long enough password";
+
+    let alice = ctl.create_user(&format!("alice{tag}@example.test"), "Alice", pw)?;
+    let bob = ctl.create_user(&format!("Bob{tag}@Example.test"), "Bob", pw)?;
+    assert!(
+        ctl.create_user(&format!("bob{tag}@example.test"), "Dup", pw)
+            .is_err()
+    );
+    assert!(ctl.create_user("x@example.test", "Short", "short").is_err());
+
+    // Authentication: right password only; emails are case-insensitive.
+    assert_eq!(
+        ctl.authenticate(&format!("BOB{tag}@example.test"), pw)?
+            .map(|u| u.id),
+        Some(bob.id.clone())
+    );
+    assert!(ctl.authenticate(&bob.email, "wrong password!!")?.is_none());
+    assert!(ctl.authenticate("nobody@example.test", pw)?.is_none());
+
+    ctl.create_org(&org, "Acme")?;
+    assert!(ctl.create_org(&org, "Again").is_err());
+    ctl.add_member(&org, &alice.id, Role::Admin)?;
+    ctl.add_member(&org, &bob.id, Role::Member)?;
+    ctl.add_project(&org, "web", "Web", "example.test/acme/web")?;
+    ctl.add_project_member(&org, "web", &bob.id)?;
+
+    let v = ctl.viewer(&org, &bob.id)?.ok_or("bob is a member")?;
+    assert!(!v.see_all);
+    assert_eq!(v.repos, vec!["example.test/acme/web".to_owned()]);
+    assert!(
+        ctl.viewer(&org, &alice.id)?
+            .ok_or("alice is a member")?
+            .see_all
+    );
+    assert!(ctl.viewer(&org, "u_stranger")?.is_none());
+    assert_eq!(ctl.memberships(&bob.id)?.len(), 1);
+
+    // Logins: a token works until it's ended; only its hash is stored; an
+    // org can be selected only by a member.
+    let token = ctl.start_login(&bob.id, 60_000)?;
+    let login = ctl.login(&token)?.ok_or("valid login")?;
+    assert_eq!(
+        (login.user.id.as_str(), login.org_id),
+        (bob.id.as_str(), None)
+    );
+    assert!(!ctl.select_org(&token, "ctl_elsewhere")?);
+    assert!(ctl.select_org(&token, &org)?);
+    assert_eq!(ctl.login(&token)?.ok_or("login")?.org_id, Some(org.clone()));
+    let stored = PgDb::connect(&pg.url, &org)?.query(
+        "SELECT count(*) FROM glassbox_control.auth_sessions WHERE token_hash = ?1",
+        &[token.clone().into()],
+    )?;
+    assert_eq!(stored[0].int(0)?, 0, "the raw token is never stored");
+    assert!(ctl.login(&"0".repeat(64))?.is_none());
+    let expired = ctl.start_login(&bob.id, -1)?;
+    assert!(ctl.login(&expired)?.is_none());
+    ctl.end_login(&token)?;
+    assert!(ctl.login(&token)?.is_none());
+
+    // Disabling a user ends their logins and refuses their password.
+    let t2 = ctl.start_login(&bob.id, 60_000)?;
+    ctl.set_disabled(&bob.id, true)?;
+    assert!(ctl.login(&t2)?.is_none());
+    assert!(ctl.authenticate(&bob.email, pw)?.is_none());
+
+    // The access log is append-only.
+    ctl.log_access(&org, &alice.id, "view", "/api/v1/sessions")?;
+    ctl.log_access(&org, &alice.id, "export", "/api/v1/sessions/s1/export")?;
+    let log = ctl.access_log(&org, 10)?;
+    assert_eq!(log.len(), 2);
+    assert_eq!(log[0].action, "export");
+    let db = PgDb::connect(&pg.url, &org)?;
+    assert!(db.batch("DELETE FROM glassbox_control.access_log").is_err());
+    assert!(
+        db.batch("UPDATE glassbox_control.access_log SET action = 'x'")
+            .is_err()
+    );
+
+    // Deleting the org removes its data and memberships; the log stays.
+    ctl.delete_org(&org)?;
+    assert!(ctl.role(&org, &alice.id)?.is_none());
+    assert!(
+        PostgresBackend::new(&pg.url, &org)?
+            .reader()?
+            .list_sessions(1, 0)
+            .is_err()
+    );
+    assert_eq!(ctl.access_log(&org, 10)?.len(), 2);
     Ok(())
 }
