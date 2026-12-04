@@ -71,8 +71,10 @@ pii_patterns=(
 # Matches that are fine: placeholders, synthetic domains, the container user,
 # the noreply identities, and GitHub's own placeholder addresses.
 # Also the cargo-dist release bot (admin+bot@axo.dev) and the standard
-# Homebrew prefix (/home/linuxbrew), both in the generated release.yml.
-allow='(<you>|/home/dev\b|/home/\$|/Users/<|noreply@anthropic\.com|users\.noreply\.github\.com|@example\.(com|org)|@[a-z0-9.-]+\.(test|invalid|example)\b|@types/|@tanstack/|@eslint/|@vitejs/|@testing-library/|@tailwindcss/|@anthropic-ai/|git@github\.com|admin\+bot@axo\.dev|/home/linuxbrew\b)'
+# Homebrew prefix (/home/linuxbrew), both in the generated release.yml, and
+# GitHub's bot addresses (support@ and noreply@github.com) in Dependabot's
+# sign-off and as the committer of commits GitHub makes.
+allow='(<you>|/home/dev\b|/home/\$|/Users/<|noreply@anthropic\.com|users\.noreply\.github\.com|@example\.(com|org)|@[a-z0-9.-]+\.(test|invalid|example)\b|@types/|@tanstack/|@eslint/|@vitejs/|@testing-library/|@tailwindcss/|@anthropic-ai/|git@github\.com|admin\+bot@axo\.dev|(support|noreply)@github\.com|/home/linuxbrew\b)'
 
 personal_patterns=()
 if [ -f "$personal_file" ]; then
@@ -127,7 +129,9 @@ check_ident() { # $1 = label, $2 = "Name <email> epoch tz"
     email="$(printf '%s' "$ident" | sed -E 's/.*<([^>]*)>.*/\1/')"
     tz="$(printf '%s' "$ident" | awk '{print $NF}')"
     case "$email" in
-        *@users.noreply.github.com | noreply@anthropic.com) ;;
+        # noreply@github.com: GitHub's own committer identity on commits it
+        # makes (Dependabot branches, web merges); authors are still checked.
+        *@users.noreply.github.com | noreply@anthropic.com | noreply@github.com) ;;
         *) report "$label: email '$email' is not a noreply address (use the GitHub noreply address)" ;;
     esac
     [ "$tz" = "+0000" ] || report "$label: timezone $tz reveals location (commit with TZ=UTC)"
