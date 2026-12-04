@@ -189,7 +189,7 @@ The full `docs/threat-model.md` is written in milestone B0, before any server co
 
 | # | Milestone | Done when |
 |---|---|---|
-| B0 | `docs/threat-model.md` and the license decision → **stop for maintainer decisions** | Approved |
+| B0 | `docs/threat-model.md` (draft written 2026-12-04) and the license decision → **stop for maintainer decisions** | Approved |
 | B1 | Storage traits; SQLite unchanged; Postgres; S3-compatible blobs; `docs/storage.md` | The same suite passes on SQLite and Postgres |
 | B2 | `glassbox server`: local accounts, orgs, projects, roles (owner/admin/member), `Auth` trait (SSO-ready, not built), envelope encryption, row-level security, access log, retention | Tenant-isolation tests pass; org deletion destroys its key |
 | B3 | `glassbox login [--server URL]` / `logout`: browser device-authorization flow (RFC 8628), per-device credential | Login, revoke and logout tested end to end |
