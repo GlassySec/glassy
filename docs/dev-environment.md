@@ -15,6 +15,7 @@ Linux, macOS and Windows without Docker.
 | pnpm | 12.23.0 via corepack, pinned with a hash in `web/package.json` |
 | Claude Code | 2.1.332, auto-update disabled. Bump it in the Dockerfile. |
 | GitHub CLI | `gh` 2.106.0, sha256-verified. Not logged in by default (see "GitHub CLI" below). |
+| PostgreSQL | Debian's `postgresql` package, for testing the team server's Postgres backend. **Nothing runs by default:** tests start a throwaway server in a temp folder (binaries in `/usr/lib/postgresql/<version>/bin`). Installed at image build, so the firewall needs no change. |
 | User | `dev` (non-root, **no sudo**) |
 | Network | default-deny firewall with an allowlist (see below; off by default in Codespaces) |
 

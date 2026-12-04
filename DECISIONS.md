@@ -369,3 +369,5 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **Scoping belongs to the backend** (callers pass no scope, and out-of-scope items come back as `None`), so organization isolation in B2 lives in one place, under test. `raw_record_blobs` moved behind the interface; the team server returns none.
      - **Staging:** Postgres (B1b, tested in CI, since the dev container has no Postgres or Docker) and S3-compatible blobs (B1c) follow.
      - **No behavior change locally:** the full suite passes unchanged, plus a test with a scoped backend.
+
+106. **PostgreSQL in the dev container image, for local backend tests.** Postgres tests otherwise only ran in CI (a 15-minute round trip). Debian's `postgresql` package is installed at image build, before the firewall, so the allowlist doesn't change. No service runs: tests `initdb` and start a throwaway server in a temp directory as the non-root user and stop it afterwards. CI uses a Postgres service container, so product code and CI don't depend on the dev container. Takes effect after a container rebuild.

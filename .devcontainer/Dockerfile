@@ -37,6 +37,7 @@ RUN apt-get update \
  && apt-get install -y --no-install-recommends \
       build-essential pkg-config git ca-certificates curl xz-utils \
       iptables ipset iproute2 dnsutils aggregate jq procps less \
+      postgresql \
  && rm -rf /var/lib/apt/lists/*
 
 # Node.js (official tarball, sha256-verified).
