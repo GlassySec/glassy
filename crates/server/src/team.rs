@@ -664,7 +664,7 @@ async fn sync_upload(
         })?;
         let db = glassbox_store::pg::PgDb::connect(&t.0.cfg.database_url, &dev.org_id)?
             .with_cipher(cipher);
-        match glassbox_store::sync::ingest(&db, &batch, &dev.user_id) {
+        match glassbox_store::sync::ingest(&db, &batch, &dev.user_id, &dev.device_id) {
             Ok(stats) => Ok(Some(Ok((dev.org_id, stats)))),
             // Validation problems are the client's; report them.
             Err(glassbox_store::Error::Db(m)) if m.starts_with("sync:") => Ok(Some(Err(m))),

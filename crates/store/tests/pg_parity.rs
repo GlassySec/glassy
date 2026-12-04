@@ -874,7 +874,7 @@ fn sync_uploads_redacted_data_idempotently_and_owned() -> R {
         if batch.is_empty() {
             break;
         }
-        let stats = sync::ingest(&db, &batch, &alice.id)?;
+        let stats = sync::ingest(&db, &batch, &alice.id, "d_alice")?;
         assert_eq!(stats.refused, 0);
         batches.push(batch);
         cursor = next;
@@ -964,7 +964,7 @@ fn sync_uploads_redacted_data_idempotently_and_owned() -> R {
         .map(|t| count(t))
         .collect::<R<_>>()?;
     for b in &batches {
-        sync::ingest(&db, b, &alice.id)?;
+        sync::ingest(&db, b, &alice.id, "d_alice")?;
     }
     let after: Vec<i64> = ["sessions", "events", "risk_tags", "blobs"]
         .iter()
@@ -979,7 +979,7 @@ fn sync_uploads_redacted_data_idempotently_and_owned() -> R {
         for r in forged.tables.get_mut("sessions").into_iter().flatten() {
             r.insert("title".into(), json!("hijacked"));
         }
-        stats_total += sync::ingest(&db, &forged, &mallory.id)?.refused;
+        stats_total += sync::ingest(&db, &forged, &mallory.id, "d_mallory")?.refused;
     }
     assert!(stats_total > 0);
     let hijacked = db.query(
@@ -992,20 +992,23 @@ fn sync_uploads_redacted_data_idempotently_and_owned() -> R {
     let mut bad = Batch::default();
     bad.tables
         .insert("ledger".into(), vec![serde_json::Map::new()]);
-    assert!(sync::ingest(&db, &bad, &alice.id).is_err(), "unknown table");
+    assert!(
+        sync::ingest(&db, &bad, &alice.id, "d_alice").is_err(),
+        "unknown table"
+    );
     let mut bad = Batch::default();
     let mut row = serde_json::Map::new();
     row.insert("id; DROP TABLE events".into(), json!("x"));
     bad.tables.insert("sessions".into(), vec![row]);
     assert!(
-        sync::ingest(&db, &bad, &alice.id).is_err(),
+        sync::ingest(&db, &bad, &alice.id, "d_alice").is_err(),
         "unknown column"
     );
     let mut bad = Batch::default();
     bad.blobs
         .insert(glassbox_core::ids::sha256_hex(b"a"), "b".into());
     assert!(
-        sync::ingest(&db, &bad, &alice.id).is_err(),
+        sync::ingest(&db, &bad, &alice.id, "d_alice").is_err(),
         "blob hash mismatch"
     );
     let mut bad = Batch::default();
@@ -1013,9 +1016,114 @@ fn sync_uploads_redacted_data_idempotently_and_owned() -> R {
     row.insert("raw_blob".into(), json!("x"));
     bad.tables.insert("events".into(), vec![row]);
     assert!(
-        sync::ingest(&db, &bad, &alice.id).is_err(),
+        sync::ingest(&db, &bad, &alice.id, "d_alice").is_err(),
         "raw columns are never accepted"
     );
+    ctl.delete_org(&org)?;
+    Ok(())
+}
+
+/// Per-device chains (V1 B4): the server checks each device's ledger as it
+/// arrives and when verifying; gaps, rewrites, forged hashes and later
+/// edits in the server's database are all reported.
+#[test]
+fn device_chains_are_verified_per_device() -> R {
+    use glassbox_store::crypto::MasterKey;
+    use glassbox_store::ledger::Problem;
+    use glassbox_store::sync::{self, Batch, Cursor};
+    use glassbox_store::team::Control;
+    let Some(pg) = start_pg()? else {
+        return Ok(());
+    };
+    let tmp = tempfile::tempdir()?;
+    let sqlite = sqlite_store(tmp.path())?;
+    let ctl =
+        Control::open(&pg.url)?.with_master_key(MasterKey::from_hex(&MasterKey::generate_hex()?)?);
+    let org = format!("chain_{}", std::process::id());
+    ctl.create_org(&org, "Chains")?;
+    let cipher = ctl.org_cipher(&org)?.ok_or("org key")?;
+    let db = PgDb::connect(&pg.url, &org)?.with_cipher(cipher.clone());
+    let reader = || -> R<Box<dyn ReadStore>> {
+        Ok(PostgresBackend::new(&pg.url, &org)?
+            .with_cipher(cipher.clone())
+            .reader()?)
+    };
+
+    // Device A syncs everything: its chain verifies.
+    let mut cursor = Cursor::default();
+    let mut ledger = Vec::new();
+    loop {
+        let (batch, next) = sync::collect(sqlite.conn(), &cursor)?;
+        if batch.is_empty() {
+            break;
+        }
+        ledger.extend(batch.ledger.clone());
+        assert_eq!(sync::ingest(&db, &batch, "u_a", "d_a")?.chain_problems, 0);
+        cursor = next;
+    }
+    assert!(ledger.len() > 5);
+    let v = reader()?.verify()?;
+    assert_eq!(v.problem.map(|p| p.to_string()), None);
+    assert_eq!(v.records as usize, ledger.len());
+
+    let only = |rows: &[sync::LedgerRow]| Batch {
+        ledger: rows.to_vec(),
+        ..Default::default()
+    };
+    // Device B skips record 4: a gap.
+    let mut b = ledger[..3].to_vec();
+    b.extend(ledger[4..6].iter().cloned());
+    assert_eq!(
+        sync::ingest(&db, &only(&b), "u_b", "d_b")?.chain_problems,
+        1
+    );
+    match reader()?.verify()?.problem {
+        Some(Problem::Device {
+            device_id,
+            kind,
+            seq,
+            ..
+        }) => {
+            assert_eq!((device_id.as_str(), kind.as_str(), seq), ("d_b", "gap", 5));
+        }
+        other => return Err(format!("expected a gap, got {other:?}").into()),
+    }
+    // A rewritten record (consistent hash, different content) and a forged hash.
+    let mut rewritten = ledger[1].clone();
+    rewritten.record = rewritten.record.replace("\"source\"", "\"Source\"");
+    rewritten.hash = glassbox_core::ledger::chain_hash(&rewritten.record, &rewritten.prev_hash);
+    assert_eq!(
+        sync::ingest(&db, &only(&[rewritten]), "u_a", "d_a")?.chain_problems,
+        1
+    );
+    let mut forged = ledger[0].clone();
+    forged.hash = glassbox_core::ids::sha256_hex(b"forged");
+    assert_eq!(
+        sync::ingest(&db, &only(&[forged]), "u_c", "d_c")?.chain_problems,
+        1
+    );
+    let kinds = db.query("SELECT kind FROM device_chain_problems ORDER BY kind", &[])?;
+    let kinds: Vec<String> = kinds.iter().map(|r| r.text(0)).collect::<Result<_, _>>()?;
+    assert_eq!(kinds, vec!["bad_hash", "gap", "rewritten"]);
+    // The first copy is kept.
+    let kept = db
+        .query_one(
+            "SELECT hash FROM device_ledger WHERE device_id = 'd_a' AND seq = 2",
+            &[],
+        )?
+        .ok_or("row")?;
+    assert_eq!(kept.text(0)?, ledger[1].hash);
+
+    // With those cleared, an edit made directly in the database is caught.
+    db.batch(
+        "DELETE FROM device_chain_problems; DELETE FROM device_ledger WHERE device_id <> 'd_a'",
+    )?;
+    assert_eq!(reader()?.verify()?.problem.map(|p| p.to_string()), None);
+    db.batch("UPDATE device_ledger SET record = replace(record, '\"source\"', '\"sourcE\"') WHERE device_id = 'd_a' AND seq = 3")?;
+    match reader()?.verify()?.problem {
+        Some(Problem::Device { kind, seq, .. }) => assert_eq!((kind.as_str(), seq), ("altered", 3)),
+        other => return Err(format!("expected an alteration, got {other:?}").into()),
+    }
     ctl.delete_org(&org)?;
     Ok(())
 }

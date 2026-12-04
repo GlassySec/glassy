@@ -10,7 +10,8 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 - Encryption at rest of full content with per-organization keys (crypto-shredding on deletion), and per-organization retention.
 - `glassbox login` / `logout`: connect a computer with a browser approval (RFC 8628 device flow); revocable per-device tokens, stored hashed.
 - Sync: `glassbox sync`, and every 30 s while `glassbox up` runs after `glassbox login`. Redacted previews and redacted full outputs only (never raw records or secret values); the server decides who owns the data; idempotent, resumes after being offline.
-- Not yet: per-device chain verification on the server, the team UI, alerts and a Docker image.
+- Per-device chain verification: the server checks every synced ledger record and reports gaps, breaks, rewrites and later edits.
+- Not yet: the team UI, alerts and a Docker image.
 
 ## [0.2.0] - not released yet (draft)
 

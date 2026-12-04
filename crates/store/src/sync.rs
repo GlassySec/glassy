@@ -42,6 +42,9 @@ pub struct Cursor {
     pub sessions_updated_at: i64,
     /// Highest first/last-seen time of inventory rows sent.
     pub inventory_ts: i64,
+    /// Highest local ledger `seq` sent.
+    #[serde(default)]
+    pub ledger_seq: i64,
 }
 
 /// One upload: rows per table, and redacted full outputs by hash.
@@ -49,11 +52,26 @@ pub struct Cursor {
 pub struct Batch {
     pub tables: BTreeMap<String, Vec<Map<String, Json>>>,
     pub blobs: BTreeMap<String, String>,
+    /// This device's ledger records, in order (hashes and ids, no content).
+    #[serde(default)]
+    pub ledger: Vec<LedgerRow>,
+}
+
+/// One ledger record as the laptop chained it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LedgerRow {
+    pub seq: i64,
+    pub ts: i64,
+    pub source: String,
+    /// The canonical (JCS) record text that was hashed.
+    pub record: String,
+    pub prev_hash: String,
+    pub hash: String,
 }
 
 impl Batch {
     pub fn rows(&self) -> usize {
-        self.tables.values().map(Vec::len).sum()
+        self.tables.values().map(Vec::len).sum::<usize>() + self.ledger.len()
     }
     pub fn is_empty(&self) -> bool {
         self.rows() == 0
@@ -374,6 +392,24 @@ pub fn collect(conn: &Connection, cursor: &Cursor) -> Result<(Batch, Cursor), Er
         b.tables.insert(t.into(), r);
     }
     b.tables.retain(|_, v| !v.is_empty());
+
+    // The device's ledger, in order (verified by the server per device).
+    for r in Db::query(
+        conn,
+        "SELECT seq, ts, source, record, prev_hash, hash FROM ledger WHERE seq > ?1 ORDER BY seq LIMIT 2000",
+        &[cursor.ledger_seq.into()],
+    )? {
+        let row = LedgerRow {
+            seq: r.int(0)?,
+            ts: r.int(1)?,
+            source: r.text(2)?,
+            record: r.text(3)?,
+            prev_hash: r.text(4)?,
+            hash: r.text(5)?,
+        };
+        next.ledger_seq = next.ledger_seq.max(row.seq);
+        b.ledger.push(row);
+    }
     Ok((b, next))
 }
 
@@ -384,6 +420,10 @@ pub struct IngestStats {
     pub blobs: u64,
     /// Rows refused because they referred to another user's sessions.
     pub refused: u64,
+    /// Ledger records received.
+    pub ledger: u64,
+    /// Gaps, breaks or rewrites found in this device's chain.
+    pub chain_problems: u64,
 }
 
 /// Conflict handling per table: key columns and whether a resend updates
@@ -399,7 +439,12 @@ fn conflict(table: &str) -> (&'static str, bool) {
 
 /// Store a batch from `user_id`'s device in `db` (an org schema, opened with
 /// the org's key so blobs are encrypted). One transaction.
-pub fn ingest(db: &PgDb, batch: &Batch, user_id: &str) -> Result<IngestStats, Error> {
+pub fn ingest(
+    db: &PgDb,
+    batch: &Batch,
+    user_id: &str,
+    device_id: &str,
+) -> Result<IngestStats, Error> {
     if batch.rows() > MAX_BATCH_ROWS {
         return Err(Error::Db("sync: batch too large".into()));
     }
@@ -579,6 +624,8 @@ pub fn ingest(db: &PgDb, batch: &Batch, user_id: &str) -> Result<IngestStats, Er
                 stats.rows += 1;
             }
         }
+        stats.chain_problems += ingest_ledger(db, &batch.ledger, user_id, device_id)?;
+        stats.ledger += batch.ledger.len() as u64;
         Ok(())
     })();
     match result {
@@ -632,4 +679,105 @@ fn upsert(
         &values,
     )?;
     Ok(())
+}
+
+/// Check and store a device's ledger records. Each record must hash to its
+/// `hash` and link to the device's previous record (or start the chain).
+/// Problems are recorded, never silently fixed; the first copy of a record
+/// is kept. Returns the number of problems found.
+fn ingest_ledger(
+    db: &PgDb,
+    rows: &[LedgerRow],
+    user_id: &str,
+    device_id: &str,
+) -> Result<u64, Error> {
+    use glassbox_core::ledger::{GENESIS, chain_hash};
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0);
+    let mut problems = 0;
+    let mut problem = |seq: i64, kind: &str, detail: String| -> Result<(), Error> {
+        problems += 1;
+        db.query(
+            "INSERT INTO device_chain_problems (device_id, user_id, seq, kind, detail, at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING RETURNING 1",
+            &[
+                device_id.into(),
+                user_id.into(),
+                seq.into(),
+                kind.into(),
+                detail.into(),
+                now.into(),
+            ],
+        )?;
+        Ok(())
+    };
+    let mut sorted: Vec<&LedgerRow> = rows.iter().collect();
+    sorted.sort_by_key(|r| r.seq);
+    for r in sorted {
+        if r.seq < 1 || !crate::blobs::valid_hash(&r.hash) || r.record.len() > 1024 * 1024 {
+            return Err(Error::Db("sync: invalid ledger record".into()));
+        }
+        if chain_hash(&r.record, &r.prev_hash) != r.hash {
+            problem(
+                r.seq,
+                "bad_hash",
+                "the record doesn't hash to its stored hash".into(),
+            )?;
+            continue;
+        }
+        if let Some(existing) = db.query_one(
+            "SELECT hash FROM device_ledger WHERE device_id = ?1 AND seq = ?2",
+            &[device_id.into(), r.seq.into()],
+        )? {
+            if existing.text(0)? != r.hash {
+                problem(
+                    r.seq,
+                    "rewritten",
+                    "a record the server already has was sent with different content".into(),
+                )?;
+            }
+            continue;
+        }
+        let expected_prev = if r.seq == 1 {
+            Some(GENESIS.to_owned())
+        } else {
+            db.query_one(
+                "SELECT hash FROM device_ledger WHERE device_id = ?1 AND seq = ?2",
+                &[device_id.into(), (r.seq - 1).into()],
+            )?
+            .map(|x| x.text(0))
+            .transpose()?
+        };
+        match expected_prev {
+            None => problem(
+                r.seq,
+                "gap",
+                format!("records before {} were never received", r.seq),
+            )?,
+            Some(p) if p != r.prev_hash => problem(
+                r.seq,
+                "break",
+                "the record doesn't link to the previous one".into(),
+            )?,
+            Some(_) => {}
+        }
+        db.query(
+            "INSERT INTO device_ledger (device_id, user_id, seq, ts, source, record, prev_hash, hash, received_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9) ON CONFLICT DO NOTHING RETURNING 1",
+            &[
+                device_id.into(),
+                user_id.into(),
+                r.seq.into(),
+                r.ts.into(),
+                r.source.clone().into(),
+                r.record.clone().into(),
+                r.prev_hash.clone().into(),
+                r.hash.clone().into(),
+                now.into(),
+            ],
+        )?;
+    }
+    Ok(problems)
 }

@@ -218,6 +218,14 @@ pub enum Problem {
         records: u64,
     },
     NoPublicKey,
+    /// A synced device's chain (team server): a gap, a break, a rewrite
+    /// or a record that doesn't match its hash.
+    Device {
+        device_id: String,
+        seq: u64,
+        kind: String,
+        detail: String,
+    },
 }
 
 impl Problem {
@@ -229,6 +237,7 @@ impl Problem {
             Problem::BadCheckpoint { seq, .. } => Some(*seq),
             Problem::Truncated { records, .. } => Some(records + 1),
             Problem::NoPublicKey => None,
+            Problem::Device { seq, .. } => Some(*seq),
         }
     }
 }
@@ -259,6 +268,12 @@ impl std::fmt::Display for Problem {
             Problem::NoPublicKey => {
                 write!(f, "the checkpoint public key is missing from the database")
             }
+            Problem::Device {
+                device_id,
+                seq,
+                kind,
+                detail,
+            } => write!(f, "device {device_id}, record {seq} ({kind}): {detail}"),
         }
     }
 }

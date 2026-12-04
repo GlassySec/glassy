@@ -620,7 +620,11 @@ impl ReadStore for PgStore {
         read::change_token(&self.db)
     }
     fn verify(&self) -> Result<ledger::VerifyReport, Error> {
-        ledger::verify(&self.db)
+        // A team server verifies the chains its devices synced.
+        match verify_devices(&self.db)? {
+            Some(report) => Ok(report),
+            None => ledger::verify(&self.db),
+        }
     }
     fn read_blob(&self, hash: &str) -> Result<Option<Vec<u8>>, Error> {
         if let Some(b) = crate::ingest::read_blob(&self.db, hash)? {
@@ -636,6 +640,85 @@ impl ReadStore for PgStore {
     }
 }
 
+/// Verify every synced device chain visible to this reader (team server):
+/// recompute each stored record's hash and its link to the previous one,
+/// and report problems found when records arrived (gaps, breaks,
+/// rewrites). `None` when no device has synced a ledger yet.
+pub fn verify_devices(db: &PgDb) -> Result<Option<ledger::VerifyReport>, Error> {
+    use glassbox_core::ledger::{GENESIS, chain_hash};
+    let total = db
+        .query_one("SELECT count(*) FROM device_ledger", &[])?
+        .map(|r| r.int(0))
+        .transpose()?
+        .unwrap_or(0);
+    if total == 0 {
+        return Ok(None);
+    }
+    let mut report = ledger::VerifyReport {
+        records: total as u64,
+        ..Default::default()
+    };
+    let device_problem =
+        |device_id: String, seq: i64, kind: &str, detail: String| ledger::Problem::Device {
+            device_id,
+            seq: seq.max(0) as u64,
+            kind: kind.to_owned(),
+            detail,
+        };
+    // Problems recorded at sync time.
+    if let Some(r) = db.query_one(
+        "SELECT device_id, seq, kind, detail FROM device_chain_problems ORDER BY at, device_id, seq LIMIT 1",
+        &[],
+    )? {
+        report.problem = Some(device_problem(r.text(0)?, r.int(1)?, &r.text(2)?, r.text(3)?));
+        return Ok(Some(report));
+    }
+    // Recheck what is stored (catches edits made in the database since).
+    let (mut after_dev, mut after_seq) = (String::new(), 0_i64);
+    let (mut prev_dev, mut prev_seq, mut prev_hash) = (String::new(), 0_i64, String::new());
+    loop {
+        let rows = db.query(
+            "SELECT device_id, seq, record, prev_hash, hash FROM device_ledger
+             WHERE device_id > ?1 OR (device_id = ?1 AND seq > ?2)
+             ORDER BY device_id, seq LIMIT 5000",
+            &[after_dev.clone().into(), after_seq.into()],
+        )?;
+        let Some(last) = rows.last() else {
+            return Ok(Some(report));
+        };
+        (after_dev, after_seq) = (last.text(0)?, last.int(1)?);
+        for r in &rows {
+            let (dev, seq, record, prev, hash) =
+                (r.text(0)?, r.int(1)?, r.text(2)?, r.text(3)?, r.text(4)?);
+            let bad = if chain_hash(&record, &prev) != hash {
+                Some((
+                    "altered",
+                    "the stored record doesn't match its hash".to_owned(),
+                ))
+            } else if dev != prev_dev {
+                (seq != 1 || prev != GENESIS)
+                    .then(|| ("gap", format!("the chain starts at record {seq}")))
+            } else if seq != prev_seq + 1 {
+                Some((
+                    "gap",
+                    format!("records {}..{} are missing", prev_seq + 1, seq - 1),
+                ))
+            } else if prev != prev_hash {
+                Some((
+                    "break",
+                    "the record doesn't link to the previous one".to_owned(),
+                ))
+            } else {
+                None
+            };
+            if let Some((kind, detail)) = bad {
+                report.problem = Some(device_problem(dev, seq, kind, detail));
+                return Ok(Some(report));
+            }
+            (prev_dev, prev_seq, prev_hash) = (dev, seq, hash);
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

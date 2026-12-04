@@ -159,7 +159,8 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] Retention policies per organization.
 - [x] `glassbox login` / `logout` (browser device approval, revocable per-device tokens).
 - [x] Client-side-redacted sync (`glassbox sync`, and in the background while `glassbox up` runs).
-- [ ] Per-device chain verification on the server; a team security overview in the UI.
+- [x] Per-device chain verification on the server (gaps, breaks, rewrites and later edits are reported).
+- [ ] A team security overview in the UI.
 - [ ] Slack and webhook alerts; OTLP and webhook exports; a Docker image and compose file.
 
 **Later**

@@ -462,3 +462,18 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **Validation:** a fixed allowlist of tables and columns (so column names in SQL come only from the allowlist), at most 20,000 rows and 48 MB per batch, and blob hashes checked.
      - **Inventory changes** get a server-side id derived from their natural key, because local ids collide across devices.
      - **Next (part 2):** per-device ledger continuity, where the server verifies each laptop's hash chain and flags gaps.
+
+## V1, milestone B4 (part 2): per-device chains
+
+117. **The server verifies each device's ledger chain, at sync and at verify time.**
+     - **What syncs:** ledger records (canonical JSON with hashes, ids and the record's origin; never content), into `device_ledger` keyed by `(device_id, seq)`. The device id comes from the token.
+     - **At sync:**
+       - each record must hash to its `hash`;
+       - it must link to the device's previous record (or to GENESIS at seq 1);
+       - a record the server already has must not change.
+       Violations go to `device_chain_problems` (`bad_hash`, `gap`, `break`, `rewritten`); the first copy is kept and nothing is silently fixed.
+     - **At verify:** `PgStore::verify` reports the first recorded problem, then rechecks every stored record and link, which catches edits made in the server's database later (`altered`, `gap`, `break`). It falls back to the ordinary ledger check when no device has synced.
+     - **Visibility:** owners and admins see every device chain; members see their own (row-level security on `user_id`).
+     - **Limits:**
+       - signed checkpoints aren't verified server-side yet (each device's public key would need registering at login);
+       - a device can still withhold its newest records (the server only knows what it received), as the threat model states.

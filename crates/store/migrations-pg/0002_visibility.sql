@@ -60,3 +60,15 @@ CREATE POLICY visibility ON quarantine FOR SELECT USING (
 -- the ledger and checkpoints (verification needs the whole chain; the API
 -- exposes only the verdict), and blobs (addressed by hashes that only
 -- visible events reveal).
+
+-- Device chains: owners and admins see every device's; members their own.
+ALTER TABLE device_ledger ENABLE ROW LEVEL SECURITY;
+CREATE POLICY visibility ON device_ledger FOR SELECT USING (
+    current_setting('glassbox.see_all', true) = 'on'
+    OR user_id = current_setting('glassbox.viewer', true)
+);
+ALTER TABLE device_chain_problems ENABLE ROW LEVEL SECURITY;
+CREATE POLICY visibility ON device_chain_problems FOR SELECT USING (
+    current_setting('glassbox.see_all', true) = 'on'
+    OR user_id = current_setting('glassbox.viewer', true)
+);

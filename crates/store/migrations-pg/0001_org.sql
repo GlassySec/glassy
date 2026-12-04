@@ -229,3 +229,30 @@ CREATE TABLE pruned_blobs (
     hash      TEXT COLLATE "C" PRIMARY KEY,
     pruned_at BIGINT NOT NULL
 );
+
+-- Each device's tamper-evident ledger as synced (V1 B4). The server checks
+-- every record as it arrives: its hash, and its link to the device's
+-- previous record. Gaps, breaks and rewrites are recorded as problems, and
+-- the first copy of a record is kept.
+CREATE TABLE device_ledger (
+    device_id   TEXT COLLATE "C" NOT NULL,
+    user_id     TEXT COLLATE "C" NOT NULL,
+    seq         BIGINT NOT NULL,
+    ts          BIGINT NOT NULL,
+    source      TEXT COLLATE "C" NOT NULL,
+    record      TEXT COLLATE "C" NOT NULL,
+    prev_hash   TEXT COLLATE "C" NOT NULL,
+    hash        TEXT COLLATE "C" NOT NULL,
+    received_at BIGINT NOT NULL,
+    PRIMARY KEY (device_id, seq)
+);
+
+CREATE TABLE device_chain_problems (
+    device_id TEXT COLLATE "C" NOT NULL,
+    user_id   TEXT COLLATE "C" NOT NULL,
+    seq       BIGINT NOT NULL,
+    kind      TEXT COLLATE "C" NOT NULL,
+    detail    TEXT COLLATE "C" NOT NULL,
+    at        BIGINT NOT NULL,
+    PRIMARY KEY (device_id, seq, kind)
+);
