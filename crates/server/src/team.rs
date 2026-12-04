@@ -39,6 +39,7 @@ const DEVICE_CLIENT_PATHS: &[&str] = &[
     "/api/v1/device/code",
     "/api/v1/device/token",
     "/api/v1/device/logout",
+    "/api/v1/sync",
 ];
 /// Device logins that may be started per minute (server-wide).
 const MAX_DEVICE_STARTS_PER_MIN: u32 = 60;
@@ -120,6 +121,10 @@ pub fn router(team: TeamState) -> std::io::Result<Router> {
         .route("/api/v1/device/approve", post(device_approve))
         .route("/api/v1/devices", get(devices))
         .route("/api/v1/devices/{id}/revoke", post(revoke_device))
+        .route(
+            "/api/v1/sync",
+            post(sync_upload).layer(axum::extract::DefaultBodyLimit::max(MAX_SYNC_BODY)),
+        )
         .with_state(team.clone());
     Ok(account
         .merge(api)
@@ -629,5 +634,50 @@ async fn revoke_device(
         Err(resp) => resp,
         Ok(true) => StatusCode::NO_CONTENT.into_response(),
         Ok(false) => json_error(StatusCode::NOT_FOUND, "not found"),
+    }
+}
+
+// ---- sync (V1 B4) ----------------------------------------------------------
+
+/// Largest sync upload accepted.
+pub const MAX_SYNC_BODY: usize = 48 * 1024 * 1024;
+
+/// A laptop uploads a batch (`glassbox sync`). The device token decides
+/// the user and organization; nothing in the batch can choose them.
+async fn sync_upload(
+    State(team): State<TeamState>,
+    headers: HeaderMap,
+    body: axum::Json<glassbox_store::sync::Batch>,
+) -> Response {
+    let Some(token) = bearer(&headers) else {
+        return json_error(StatusCode::UNAUTHORIZED, "unauthorized");
+    };
+    let t = team.clone();
+    let batch = body.0;
+    match blocking(move || {
+        let ctl = &t.0.control;
+        let Some(dev) = ctl.device_login(&token)? else {
+            return Ok(None);
+        };
+        let cipher = ctl.org_cipher(&dev.org_id)?.ok_or_else(|| {
+            glassbox_store::Error::Db(format!("organization {} has no data key", dev.org_id))
+        })?;
+        let db = glassbox_store::pg::PgDb::connect(&t.0.cfg.database_url, &dev.org_id)?
+            .with_cipher(cipher);
+        match glassbox_store::sync::ingest(&db, &batch, &dev.user_id) {
+            Ok(stats) => Ok(Some(Ok((dev.org_id, stats)))),
+            // Validation problems are the client's; report them.
+            Err(glassbox_store::Error::Db(m)) if m.starts_with("sync:") => Ok(Some(Err(m))),
+            Err(e) => Err(e),
+        }
+    })
+    .await
+    {
+        Err(resp) => resp,
+        Ok(None) => json_error(StatusCode::UNAUTHORIZED, "unauthorized"),
+        Ok(Some(Err(m))) => json_error(StatusCode::BAD_REQUEST, &m),
+        Ok(Some(Ok((org, stats)))) => {
+            axum::Json(json!({ "org": org, "stats": stats })).into_response()
+        }
     }
 }

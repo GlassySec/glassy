@@ -124,6 +124,49 @@ fn login_approve_and_logout() -> R {
             .success()
     );
 
+    // Import synthetic sessions, then sync them (V1 B4).
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ingest/tests/fixtures/projects");
+    let none = tmp.path().join("absent");
+    let out = glassbox(&data)
+        .arg("import")
+        .arg("--path")
+        .arg(&fixtures)
+        .env("GLASSBOX_CLAUDE_DIR", none.join("claude"))
+        .env("CODEX_HOME", none.join("codex"))
+        .env("GEMINI_CLI_HOME", none.join("gemini"))
+        .env("CURSOR_CONFIG_DIR", none.join("cursor"))
+        .env("GLASSBOX_CURSOR_USER_DIR", none.join("cursor-user"))
+        .output()?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = glassbox(&data).arg("sync").output()?;
+    let printed = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        out.status.success(),
+        "{printed} {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(
+        printed.contains("Synced") && !printed.contains("Synced 0 rows"),
+        "{printed}"
+    );
+    let db = glassbox_store::pg::PgDb::connect(&pg.url, &org)?;
+    let owners = glassbox_store::db::Db::query(&db, "SELECT DISTINCT user_id FROM sessions", &[])?;
+    assert_eq!(owners.len(), 1);
+    assert_eq!(
+        owners[0].text(0)?,
+        user.id,
+        "the server decides who owns the data"
+    );
+    let n = glassbox_store::db::Db::query(&db, "SELECT count(*) FROM events", &[])?[0].int(0)?;
+    assert!(n > 0);
+    // Nothing new: the next sync sends nothing.
+    let out = glassbox(&data).arg("sync").output()?;
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Synced 0 rows"));
+
     // Logout revokes the token and removes the file.
     let out = glassbox(&data).arg("logout").output()?;
     assert!(
@@ -133,6 +176,12 @@ fn login_approve_and_logout() -> R {
     );
     assert!(ctl.device_login(&token)?.is_none());
     assert!(!saved.exists());
+    assert!(
+        !data.join("sync.json").exists(),
+        "logout forgets the sync position"
+    );
+    let out = glassbox(&data).arg("sync").output()?;
+    assert!(!out.status.success(), "sync needs a login");
     ctl.delete_org(&org)?;
     Ok(())
 }

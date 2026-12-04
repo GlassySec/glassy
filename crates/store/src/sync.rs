@@ -1,0 +1,635 @@
+//! Sync from a laptop to a team server (V1 B4).
+//!
+//! **Client** ([`collect`]): reads the local SQLite store from a saved
+//! [`Cursor`] and builds a [`Batch`]. Being offline loses nothing: the next
+//! run continues from the cursor.
+//! - Raw records never leave the laptop (DECISIONS #104).
+//! - Previews are already redacted.
+//! - Full tool outputs are redacted here, re-addressed by the hash of the
+//!   redacted text, and sent as text. Binary outputs aren't sent.
+//!
+//! **Server** ([`ingest`]): validates every table and column against an
+//! allowlist and the org schema, stamps sessions with the uploading user,
+//! and refuses rows aimed at another user's sessions. It checks each blob's
+//! hash, encrypts blobs with the org key, and upserts idempotently, so
+//! resending a batch is harmless (at-least-once delivery).
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+
+use glassbox_core::ids::sha256_hex;
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value as Json};
+
+use crate::db::{Db, Value};
+use crate::pg::{ENC_PREFIX, PgDb};
+use crate::{Error, search};
+
+/// Events per batch.
+pub const BATCH_EVENTS: i64 = 500;
+/// Largest full output sent (after redaction); larger ones keep only the
+/// preview.
+pub const MAX_SYNC_BLOB: usize = 4 * 1024 * 1024;
+/// Rows a server accepts in one batch.
+pub const MAX_BATCH_ROWS: usize = 20_000;
+
+/// Where the last sync stopped.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Cursor {
+    /// Highest local `events.rowid` sent.
+    pub events_rowid: i64,
+    /// Highest `sessions.updated_at` sent.
+    pub sessions_updated_at: i64,
+    /// Highest first/last-seen time of inventory rows sent.
+    pub inventory_ts: i64,
+}
+
+/// One upload: rows per table, and redacted full outputs by hash.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct Batch {
+    pub tables: BTreeMap<String, Vec<Map<String, Json>>>,
+    pub blobs: BTreeMap<String, String>,
+}
+
+impl Batch {
+    pub fn rows(&self) -> usize {
+        self.tables.values().map(Vec::len).sum()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.rows() == 0
+    }
+}
+
+/// Columns a laptop may send, per table (anything else is refused).
+const COLUMNS: &[(&str, &[&str])] = &[
+    (
+        "sessions",
+        &[
+            "id",
+            "agent",
+            "project_path",
+            "git_repo",
+            "git_branch",
+            "title",
+            "started_at",
+            "ended_at",
+            "models",
+            "input_tokens",
+            "output_tokens",
+            "cache_read_tokens",
+            "cache_creation_tokens",
+            "cost_usd",
+            "action_count",
+            "files_changed",
+            "risk_max",
+            "risk_counts",
+            "updated_at",
+        ],
+    ),
+    (
+        "events",
+        &[
+            "id",
+            "dedupe_key",
+            "session_id",
+            "parent_id",
+            "agent_id",
+            "seq",
+            "ts",
+            "kind",
+            "tool_name",
+            "tool_use_id",
+            "prompt_id",
+            "text_preview",
+            "input_preview",
+            "input_blob",
+            "output_preview",
+            "output_blob",
+            "output_bytes",
+            "output_truncated",
+            "exit_code",
+            "exit_code_origin",
+            "is_error",
+            "duration_ms",
+            "model",
+            "file_path",
+            "file_change",
+            "sources",
+            "risk_max",
+            "trace_id",
+            "span_id",
+            "parent_span_id",
+            "surface",
+            "context",
+        ],
+    ),
+    (
+        "risk_tags",
+        &[
+            "event_id",
+            "rule_id",
+            "severity",
+            "title",
+            "explanation",
+            "owasp_id",
+            "heuristic",
+            "controls",
+            "confidence",
+        ],
+    ),
+    (
+        "file_touches",
+        &["session_id", "event_id", "path", "op", "ts"],
+    ),
+    (
+        "message_usage",
+        &[
+            "session_id",
+            "message_id",
+            "input_tokens",
+            "output_tokens",
+            "cache_read_tokens",
+            "cache_creation_tokens",
+        ],
+    ),
+    (
+        "secret_sightings",
+        &[
+            "fingerprint",
+            "kind",
+            "event_id",
+            "session_id",
+            "direction",
+            "channel",
+            "ts",
+        ],
+    ),
+    (
+        "seen_entities",
+        &["kind", "value", "first_seen", "first_event_id"],
+    ),
+    (
+        "mcp_servers",
+        &[
+            "agent",
+            "server",
+            "version",
+            "first_seen",
+            "last_seen",
+            "first_event_id",
+        ],
+    ),
+    (
+        "tools",
+        &[
+            "agent",
+            "server",
+            "name",
+            "uses",
+            "description",
+            "description_hash",
+            "first_seen",
+            "last_seen",
+            "changed_at",
+            "first_event_id",
+        ],
+    ),
+    (
+        "inventory_changes",
+        &[
+            "ts",
+            "agent",
+            "server",
+            "tool",
+            "change",
+            "old_value",
+            "new_value",
+            "event_id",
+        ],
+    ),
+];
+
+fn columns(table: &str) -> Option<&'static [&'static str]> {
+    COLUMNS.iter().find(|(t, _)| *t == table).map(|(_, c)| *c)
+}
+
+fn to_json(v: &Value) -> Json {
+    match v {
+        Value::Null | Value::Blob(_) => Json::Null,
+        Value::Int(n) => Json::from(*n),
+        Value::Real(f) => serde_json::Number::from_f64(*f).map_or(Json::Null, Json::Number),
+        Value::Text(s) => Json::String(s.clone()),
+    }
+}
+
+fn from_json(v: &Json) -> Result<Value, Error> {
+    Ok(match v {
+        Json::Null => Value::Null,
+        Json::Bool(b) => Value::Int(i64::from(*b)),
+        Json::Number(n) => match n.as_i64() {
+            Some(i) => Value::Int(i),
+            None => Value::Real(n.as_f64().unwrap_or(0.0)),
+        },
+        Json::String(s) => Value::Text(s.clone()),
+        _ => return Err(Error::Db("sync: nested values are not allowed".into())),
+    })
+}
+
+/// Rows of `table` (allowlisted columns) matching `where_sql`.
+fn rows(
+    conn: &Connection,
+    table: &str,
+    where_sql: &str,
+    params: &[Value],
+) -> Result<Vec<Map<String, Json>>, Error> {
+    let cols = columns(table).ok_or_else(|| Error::Db(format!("sync: unknown table {table}")))?;
+    let sql = format!("SELECT {} FROM {table} {where_sql}", cols.join(", "));
+    Ok(Db::query(conn, &sql, params)?
+        .into_iter()
+        .map(|r| {
+            cols.iter()
+                .zip(r.0.iter())
+                .map(|(c, v)| ((*c).to_owned(), to_json(v)))
+                .collect()
+        })
+        .collect())
+}
+
+/// Redact a full output for upload: `Some((hash, text))`, or `None` if it's
+/// binary, too large, or missing.
+fn redacted_blob(conn: &Connection, hash: &str) -> Result<Option<(String, String)>, Error> {
+    let Some(bytes) = crate::ingest::read_blob(conn, hash)? else {
+        return Ok(None);
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
+        return Ok(None);
+    };
+    let red = glassbox_core::redact::redact(&text).into_owned();
+    if red.len() > MAX_SYNC_BLOB {
+        return Ok(None);
+    }
+    Ok(Some((sha256_hex(red.as_bytes()), red)))
+}
+
+/// The next batch after `cursor`, and the cursor to save once the server
+/// has accepted it.
+pub fn collect(conn: &Connection, cursor: &Cursor) -> Result<(Batch, Cursor), Error> {
+    let mut b = Batch::default();
+    let mut next = cursor.clone();
+
+    // Events, in local insertion order.
+    let ev_rows: Vec<(i64, String)> = Db::query(
+        conn,
+        "SELECT rowid, id FROM events WHERE rowid > ?1 ORDER BY rowid LIMIT ?2",
+        &[cursor.events_rowid.into(), BATCH_EVENTS.into()],
+    )?
+    .into_iter()
+    .map(|r| Ok((r.int(0)?, r.text(1)?)))
+    .collect::<Result<_, Error>>()?;
+    if let Some((last, _)) = ev_rows.last() {
+        next.events_rowid = *last;
+    }
+    let ids: Vec<Value> = ev_rows.iter().map(|(_, id)| id.clone().into()).collect();
+    let mut sessions: BTreeSet<String> = BTreeSet::new();
+    if !ids.is_empty() {
+        let inl = crate::db::placeholders(1, ids.len());
+        let mut events = rows(conn, "events", &format!("WHERE id IN ({inl})"), &ids)?;
+        for e in &mut events {
+            if let Some(s) = e.get("session_id").and_then(Json::as_str) {
+                sessions.insert(s.to_owned());
+            }
+            for col in ["input_blob", "output_blob"] {
+                let new = match e.get(col).and_then(Json::as_str) {
+                    Some(h) => match redacted_blob(conn, h)? {
+                        Some((hash, text)) => {
+                            b.blobs.insert(hash.clone(), text);
+                            Json::String(hash)
+                        }
+                        None => Json::Null,
+                    },
+                    None => Json::Null,
+                };
+                e.insert(col.to_owned(), new);
+            }
+        }
+        b.tables.insert("events".into(), events);
+        for t in ["risk_tags", "file_touches", "secret_sightings"] {
+            b.tables.insert(
+                t.into(),
+                rows(conn, t, &format!("WHERE event_id IN ({inl})"), &ids)?,
+            );
+        }
+    }
+
+    // Sessions: those the events belong to, and any updated since.
+    let updated: Vec<(String, i64)> = Db::query(
+        conn,
+        "SELECT id, updated_at FROM sessions WHERE updated_at > ?1 ORDER BY updated_at LIMIT 5000",
+        &[cursor.sessions_updated_at.into()],
+    )?
+    .into_iter()
+    .map(|r| Ok((r.text(0)?, r.int(1)?)))
+    .collect::<Result<_, Error>>()?;
+    if let Some(max) = updated.iter().map(|(_, t)| *t).max() {
+        next.sessions_updated_at = max;
+    }
+    sessions.extend(updated.into_iter().map(|(id, _)| id));
+    if !sessions.is_empty() {
+        let sids: Vec<Value> = sessions.iter().map(|s| s.clone().into()).collect();
+        let inl = crate::db::placeholders(1, sids.len());
+        b.tables.insert(
+            "sessions".into(),
+            rows(conn, "sessions", &format!("WHERE id IN ({inl})"), &sids)?,
+        );
+        b.tables.insert(
+            "message_usage".into(),
+            rows(
+                conn,
+                "message_usage",
+                &format!("WHERE session_id IN ({inl})"),
+                &sids,
+            )?,
+        );
+    }
+
+    // Inventory seen or changed since the last sync.
+    let since: Value = cursor.inventory_ts.into();
+    for (t, col) in [
+        ("seen_entities", "first_seen"),
+        ("mcp_servers", "last_seen"),
+        ("tools", "last_seen"),
+        ("inventory_changes", "ts"),
+    ] {
+        let r = rows(
+            conn,
+            t,
+            &format!("WHERE {col} > ?1 ORDER BY {col} LIMIT 5000"),
+            std::slice::from_ref(&since),
+        )?;
+        for row in &r {
+            if let Some(ts) = row.get(col).and_then(Json::as_i64) {
+                next.inventory_ts = next.inventory_ts.max(ts);
+            }
+        }
+        b.tables.insert(t.into(), r);
+    }
+    b.tables.retain(|_, v| !v.is_empty());
+    Ok((b, next))
+}
+
+/// What a server ingest stored.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct IngestStats {
+    pub rows: u64,
+    pub blobs: u64,
+    /// Rows refused because they referred to another user's sessions.
+    pub refused: u64,
+}
+
+/// Conflict handling per table: key columns and whether a resend updates
+/// the row (sessions and events change as an agent keeps working).
+fn conflict(table: &str) -> (&'static str, bool) {
+    match table {
+        "sessions" => ("id", true),
+        "events" => ("id", true),
+        "risk_tags" => ("event_id, rule_id", true),
+        _ => ("", false),
+    }
+}
+
+/// Store a batch from `user_id`'s device in `db` (an org schema, opened with
+/// the org's key so blobs are encrypted). One transaction.
+pub fn ingest(db: &PgDb, batch: &Batch, user_id: &str) -> Result<IngestStats, Error> {
+    if batch.rows() > MAX_BATCH_ROWS {
+        return Err(Error::Db("sync: batch too large".into()));
+    }
+    for (t, rows) in &batch.tables {
+        let cols = columns(t).ok_or_else(|| Error::Db(format!("sync: unknown table {t:?}")))?;
+        for r in rows {
+            if let Some(k) = r.keys().find(|k| !cols.contains(&k.as_str())) {
+                return Err(Error::Db(format!("sync: unknown column {t}.{k}")));
+            }
+        }
+    }
+    let mut stats = IngestStats::default();
+    db.batch("BEGIN")?;
+    let result = (|| -> Result<(), Error> {
+        // Blobs: content-addressed (checked), encrypted with the org key.
+        for (hash, text) in &batch.blobs {
+            if !crate::blobs::valid_hash(hash) || sha256_hex(text.as_bytes()) != *hash {
+                return Err(Error::Db("sync: a blob doesn't match its address".into()));
+            }
+            if text.len() > MAX_SYNC_BLOB {
+                return Err(Error::Db("sync: blob too large".into()));
+            }
+            let sealed = db.seal_blob(hash, text.as_bytes())?;
+            let inserted = db.query(
+                "INSERT INTO blobs (hash, codec, size, data) VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT DO NOTHING RETURNING 1",
+                &[
+                    hash.into(),
+                    format!("{ENC_PREFIX}raw").into(),
+                    (text.len() as i64).into(),
+                    Value::Blob(sealed),
+                ],
+            )?;
+            stats.blobs += inserted.len() as u64;
+        }
+
+        // Sessions: stamped with the uploader; never overwrite someone else's.
+        let mut owned: BTreeSet<String> = BTreeSet::new();
+        for r in batch.tables.get("sessions").into_iter().flatten() {
+            let mut r = r.clone();
+            r.insert("user_id".into(), Json::String(user_id.to_owned()));
+            upsert(
+                db,
+                "sessions",
+                &r,
+                Some("sessions.user_id = EXCLUDED.user_id"),
+            )?;
+        }
+        let wanted: BTreeSet<String> = batch
+            .tables
+            .iter()
+            .filter(|(t, _)| *t != "sessions")
+            .flat_map(|(_, rows)| rows.iter())
+            .filter_map(|r| {
+                r.get("session_id")
+                    .and_then(Json::as_str)
+                    .map(str::to_owned)
+            })
+            .chain(
+                batch
+                    .tables
+                    .get("sessions")
+                    .into_iter()
+                    .flatten()
+                    .filter_map(|r| r.get("id").and_then(Json::as_str).map(str::to_owned)),
+            )
+            .collect();
+        if !wanted.is_empty() {
+            let ids: Vec<Value> = wanted.iter().map(|s| s.clone().into()).collect();
+            let mut params = vec![Value::from(user_id)];
+            params.extend(ids);
+            let inl = crate::db::placeholders(2, wanted.len());
+            for r in db.query(
+                &format!("SELECT id FROM sessions WHERE user_id = ?1 AND id IN ({inl})"),
+                &params,
+            )? {
+                owned.insert(r.text(0)?);
+            }
+        }
+        stats.rows += batch.tables.get("sessions").map_or(0, Vec::len) as u64;
+
+        // Events in owned sessions only; remember which events are ours.
+        let mut our_events: BTreeSet<String> = BTreeSet::new();
+        for r in batch.tables.get("events").into_iter().flatten() {
+            let sid = r
+                .get("session_id")
+                .and_then(Json::as_str)
+                .unwrap_or_default();
+            let id = r.get("id").and_then(Json::as_str).unwrap_or_default();
+            if !owned.contains(sid) {
+                stats.refused += 1;
+                continue;
+            }
+            for col in ["input_blob", "output_blob"] {
+                if let Some(h) = r.get(col).and_then(Json::as_str)
+                    && !batch.blobs.contains_key(h)
+                    && db
+                        .query_one("SELECT 1 FROM blobs WHERE hash = ?1", &[h.into()])?
+                        .is_none()
+                {
+                    return Err(Error::Db(format!(
+                        "sync: event {id} refers to a missing blob"
+                    )));
+                }
+            }
+            let mut r = r.clone();
+            let get = |k: &str| r.get(k).and_then(Json::as_str).map(str::to_owned);
+            let body = search::search_body(&[
+                get("tool_name").as_deref(),
+                get("file_path").as_deref(),
+                get("text_preview").as_deref(),
+                get("input_preview").as_deref(),
+                get("output_preview").as_deref(),
+            ]);
+            r.insert("search_body".into(), Json::String(body));
+            upsert(
+                db,
+                "events",
+                &r,
+                Some("events.session_id = EXCLUDED.session_id"),
+            )?;
+            our_events.insert(id.to_owned());
+            stats.rows += 1;
+        }
+        // Events already stored in owned sessions (findings for older events).
+        let tag_events: BTreeSet<String> = batch
+            .tables
+            .get("risk_tags")
+            .into_iter()
+            .flatten()
+            .filter_map(|r| r.get("event_id").and_then(Json::as_str).map(str::to_owned))
+            .filter(|e| !our_events.contains(e))
+            .collect();
+        for e in tag_events {
+            if let Some(r) = db.query_one(
+                "SELECT session_id FROM events WHERE id = ?1",
+                &[e.clone().into()],
+            )? && owned.contains(&r.text(0)?)
+            {
+                our_events.insert(e);
+            }
+        }
+
+        for (t, rows) in &batch.tables {
+            if matches!(t.as_str(), "sessions" | "events") {
+                continue;
+            }
+            for r in rows {
+                let session_ok = r
+                    .get("session_id")
+                    .and_then(Json::as_str)
+                    .is_none_or(|s| owned.contains(s));
+                let event_ok = t == "inventory_changes"
+                    || t == "seen_entities"
+                    || t == "mcp_servers"
+                    || t == "tools"
+                    || r.get("event_id")
+                        .and_then(Json::as_str)
+                        .is_none_or(|e| our_events.contains(e));
+                if !(session_ok && event_ok) {
+                    stats.refused += 1;
+                    continue;
+                }
+                let mut r = r.clone();
+                if t == "inventory_changes" {
+                    // Local ids collide across devices; derive one from the
+                    // row's natural key instead.
+                    let key: Vec<String> = ["agent", "server", "tool", "change", "new_value"]
+                        .iter()
+                        .map(|k| r.get(*k).map(Json::to_string).unwrap_or_default())
+                        .collect();
+                    let h = sha256_hex(key.join("\u{1f}").as_bytes());
+                    let id = i64::from_str_radix(&h[..15], 16).unwrap_or(0);
+                    r.insert("id".into(), Json::from(id));
+                }
+                upsert(db, t, &r, None)?;
+                stats.rows += 1;
+            }
+        }
+        Ok(())
+    })();
+    match result {
+        Ok(()) => {
+            db.batch("COMMIT")?;
+            Ok(stats)
+        }
+        Err(e) => {
+            let _ = db.batch("ROLLBACK");
+            Err(e)
+        }
+    }
+}
+
+/// Insert one row; on conflict update (sessions, events, findings, when
+/// `guard` holds) or keep the existing row.
+fn upsert(
+    db: &PgDb,
+    table: &str,
+    row: &Map<String, Json>,
+    guard: Option<&str>,
+) -> Result<(), Error> {
+    let names: Vec<&String> = row.keys().collect();
+    let values = row.values().map(from_json).collect::<Result<Vec<_>, _>>()?;
+    let (key, update) = conflict(table);
+    let on_conflict = if update {
+        let keys: HashMap<&str, ()> = key.split(", ").map(|k| (k, ())).collect();
+        let sets: Vec<String> = names
+            .iter()
+            .filter(|n| !keys.contains_key(n.as_str()))
+            .map(|n| format!("{n} = EXCLUDED.{n}"))
+            .collect();
+        format!(
+            "ON CONFLICT ({key}) DO UPDATE SET {}{}",
+            sets.join(", "),
+            guard.map(|g| format!(" WHERE {g}")).unwrap_or_default()
+        )
+    } else {
+        "ON CONFLICT DO NOTHING".to_owned()
+    };
+    db.query(
+        &format!(
+            "INSERT INTO {table} ({}) VALUES ({}) {on_conflict} RETURNING 1",
+            names
+                .iter()
+                .map(|n| n.as_str())
+                .collect::<Vec<_>>()
+                .join(", "),
+            crate::db::placeholders(1, names.len())
+        ),
+        &values,
+    )?;
+    Ok(())
+}

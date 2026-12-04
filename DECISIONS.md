@@ -448,3 +448,17 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
      - **The server URL** must be HTTPS; HTTP only on localhost.
      - **The approval page** stands alone (no app shell or live updates), uses react-query, shows untrusted text as text, and tells users to approve only a code from their own terminal (the device-flow phishing caveat).
      - **Tests:** the real binary against a real server (login, approval, private file, refusing a second login, logout revocation), the HTTP flow in the team API test, and UI tests for the page.
+
+## V1, milestone B4 (part 1): sync
+
+116. **Laptops sync redacted data from a cursor over their own database; the server owns attribution.**
+     - **No separate outbox:** the local SQLite store is the outbox. `sync.json` holds a cursor (`events.rowid`, `sessions.updated_at`, the inventory's newest time), advanced only after the server accepts a batch. Offline loses nothing, a crash resends at most one batch, and the disk cost is a few bytes. Uploads are idempotent upserts (sessions and events update as agents keep working; everything else keeps the first copy).
+     - **Redaction on the laptop:**
+       - previews are already redacted;
+       - full outputs are redacted with the same rules and re-addressed by the hash of the redacted text, so the server can verify them;
+       - binary outputs, and outputs over 4 MB, keep only their preview;
+       - raw records and their columns are never sent, and the server refuses them anyway.
+     - **Attribution:** the device token decides the user and org. Sessions are stamped with the user, a session already owned by someone else is never updated, and rows (events, findings, touches, usage, sightings) aimed at another user's sessions are refused and counted. A member could still claim a session id first if they knew it in advance; agent session ids are random UUIDs.
+     - **Validation:** a fixed allowlist of tables and columns (so column names in SQL come only from the allowlist), at most 20,000 rows and 48 MB per batch, and blob hashes checked.
+     - **Inventory changes** get a server-side id derived from their natural key, because local ids collide across devices.
+     - **Next (part 2):** per-device ledger continuity, where the server verifies each laptop's hash chain and flags gaps.

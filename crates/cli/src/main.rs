@@ -134,6 +134,8 @@ enum Command {
     },
     /// Disconnect from the team server and revoke this computer's access.
     Logout,
+    /// Upload new activity to the team server now (redacted; raw records never leave).
+    Sync,
     /// Run or administer a team server (Postgres; set GLASSBOX_DATABASE_URL). See docs/team-server.md.
     Server {
         #[command(subcommand)]
@@ -223,6 +225,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Server { cmd } => server::run(cmd),
         Command::Login { server, name } => login::login(&server, name),
         Command::Logout => login::logout(),
+        Command::Sync => login::sync_cmd(),
         Command::Hook => Ok(ExitCode::SUCCESS),
     }
 }
@@ -956,6 +959,13 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
         println!("Also recording: {}.", found.join(", "));
     }
     import_all(&mut store, &mut adapter, &mut spool, &mut others)?;
+
+    // Team sync only after `glassbox login`; local use never contacts anyone.
+    if let Some(team) = login::spawn_background_sync(dir.db_path()) {
+        println!(
+            "Syncing redacted activity to {team} (raw records stay here; `glassbox logout` stops it)."
+        );
+    }
 
     let server = glassbox_server::start(&dir.db_path(), port)
         .with_context(|| format!("starting the local server on 127.0.0.1:{port}"))?;

@@ -118,3 +118,15 @@ Called by a signed-in browser (same-origin rules as above):
 | `POST /api/v1/device/approve` `{user_code, approve}` | Approves or denies it for the selected organization (`204`, or `404` if unknown, expired or used). Logged in the access log. |
 | `GET /api/v1/devices` | The user's devices: `{devices: [{id, org_id, name, created_at, last_seen_at, revoked_at}]}`. |
 | `POST /api/v1/devices/{id}/revoke` | Revokes one of the user's own devices (`204`, otherwise `404`). |
+
+### Sync (`glassbox sync`)
+
+`POST /api/v1/sync` with `Authorization: Bearer <device token>` and a JSON batch `{tables: {<table>: [rows]}, blobs: {<sha256>: <redacted text>}}`, up to 48 MB.
+- **Allowed:** tables and columns are fixed allowlists (`crates/store/src/sync.rs`). Raw-record columns are never accepted.
+- **Ownership:** the device token decides the user and organization. Sessions are stamped with that user; rows for other users' sessions are refused and counted.
+- **Blobs** must hash to their key, and are encrypted with the organization's key.
+- **Answers:**
+  - `200 {org, stats: {rows, blobs, refused}}`;
+  - `400 {error}` for an invalid batch;
+  - `401` if the token is revoked or the user lost access.
+- **Idempotent:** resending a batch changes nothing.

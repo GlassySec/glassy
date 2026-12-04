@@ -815,3 +815,207 @@ fn device_login_issues_one_revocable_token() -> R {
     ctl.delete_org(&org)?;
     Ok(())
 }
+
+/// Sync (V1 B4): a laptop's store uploaded in batches matches what the
+/// laptop shows; nothing raw and no secret value reaches the server; resends
+/// are harmless; one user can't write into another's sessions.
+#[test]
+fn sync_uploads_redacted_data_idempotently_and_owned() -> R {
+    use glassbox_store::crypto::MasterKey;
+    use glassbox_store::sync::{self, Batch, Cursor};
+    use glassbox_store::team::{Control, Role};
+    let Some(pg) = start_pg()? else {
+        return Ok(());
+    };
+    let tmp = tempfile::tempdir()?;
+    // A session whose long tool output (beyond the preview) holds a secret.
+    let projects = tmp.path().join("big");
+    let dir = projects.join("-tmp-big");
+    std::fs::create_dir_all(&dir)?;
+    let key = ["ghp_", "Zr4Tq9Wm2Lx7Vn3Kb8Hd1Fs6Jc5Gy0PeAa12"].concat();
+    let long = format!(
+        "{}\nGITHUB_TOKEN={key}\n{}",
+        "line of build output\n".repeat(400),
+        "done\n".repeat(50)
+    );
+    let lines = [
+        json!({"type": "user", "uuid": "b1", "sessionId": "sess-big", "timestamp": "2026-03-02T09:00:00Z", "cwd": "/tmp/big", "message": {"role": "user", "content": "build it"}}),
+        json!({"type": "assistant", "uuid": "b2", "sessionId": "sess-big", "timestamp": "2026-03-02T09:00:01Z", "cwd": "/tmp/big", "message": {"id": "m1", "role": "assistant", "model": "m", "content": [{"type": "tool_use", "id": "t1", "name": "Bash", "input": {"command": "make"}}]}}),
+        json!({"type": "user", "uuid": "b3", "sessionId": "sess-big", "timestamp": "2026-03-02T09:00:02Z", "cwd": "/tmp/big", "message": {"role": "user", "content": [{"type": "tool_result", "tool_use_id": "t1", "content": long}]}}),
+    ];
+    std::fs::write(
+        dir.join("sess-big.jsonl"),
+        lines.iter().map(|l| format!("{l}\n")).collect::<String>(),
+    )?;
+    let mut sqlite = sqlite_store(tmp.path())?;
+    {
+        let mut w = IngestWriter::new(&mut sqlite);
+        ClaudeCodeAdapter::new(&projects).poll(&mut w)?;
+    }
+
+    let ctl =
+        Control::open(&pg.url)?.with_master_key(MasterKey::from_hex(&MasterKey::generate_hex()?)?);
+    let tag = std::process::id();
+    let org = format!("sync_{tag}");
+    ctl.create_org(&org, "Sync")?;
+    let pw = "a long enough password";
+    let alice = ctl.create_user(&format!("as{tag}@example.test"), "A", pw)?;
+    let mallory = ctl.create_user(&format!("ms{tag}@example.test"), "M", pw)?;
+    ctl.add_member(&org, &alice.id, Role::Member)?;
+    ctl.add_member(&org, &mallory.id, Role::Member)?;
+    let cipher = ctl.org_cipher(&org)?.ok_or("org key")?;
+    let db = PgDb::connect(&pg.url, &org)?.with_cipher(cipher.clone());
+
+    // Upload everything in batches.
+    let mut cursor = Cursor::default();
+    let mut batches = Vec::new();
+    loop {
+        let (batch, next) = sync::collect(sqlite.conn(), &cursor)?;
+        if batch.is_empty() {
+            break;
+        }
+        let stats = sync::ingest(&db, &batch, &alice.id)?;
+        assert_eq!(stats.refused, 0);
+        batches.push(batch);
+        cursor = next;
+    }
+    assert!(!batches.is_empty());
+
+    // The server shows what the laptop shows.
+    let server = PostgresBackend::new(&pg.url, &org)?
+        .with_cipher(cipher.clone())
+        .reader()?;
+    let s: &dyn ReadStore = &sqlite;
+    let ids = |v: Vec<glassbox_store::read::SessionSummary>| {
+        v.into_iter().map(|x| x.id).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        ids(server.list_sessions(1000, 0)?),
+        ids(s.list_sessions(1000, 0)?)
+    );
+    let feed = |v: Vec<glassbox_store::read::RiskItem>| {
+        v.into_iter()
+            .map(|x| (x.event_id, x.risk.rule_id))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        feed(server.risk_feed(None, None, None, 1000, 0)?),
+        feed(s.risk_feed(None, None, None, 1000, 0)?)
+    );
+    for sess in s.list_sessions(1000, 0)? {
+        let a = s.session_events(&sess.id, 10_000, 0)?.ok_or("local")?;
+        let b = server
+            .session_events(&sess.id, 10_000, 0)?
+            .ok_or("server")?;
+        let prev = |p: &glassbox_store::read::EventPage| {
+            p.events
+                .iter()
+                .map(|e| (e.id.clone(), e.output.as_ref().map(|o| o.preview.clone())))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(prev(&a), prev(&b), "{}", sess.id);
+    }
+    let hits = |r: glassbox_store::search::Results| {
+        r.hits.into_iter().map(|h| h.event_id).collect::<Vec<_>>()
+    };
+    assert_eq!(
+        hits(server.search(&search::parse("curl")?, 200, 0)?),
+        hits(s.search(&search::parse("curl")?, 200, 0)?)
+    );
+    let users = db.query("SELECT DISTINCT user_id FROM sessions", &[])?;
+    assert_eq!(users.len(), 1);
+    assert_eq!(
+        users[0].text(0)?,
+        alice.id,
+        "sessions belong to the uploader"
+    );
+
+    // Nothing raw, no secret value, blobs encrypted; the full output arrived redacted.
+    let raw = db.query(
+        "SELECT count(*) FROM events WHERE raw_blob IS NOT NULL OR raw_origin IS NOT NULL",
+        &[],
+    )?;
+    assert_eq!(raw[0].int(0)?, 0);
+    for r in db.query("SELECT codec, data FROM blobs", &[])? {
+        assert!(r.text(0)?.starts_with("enc-"));
+        let data = r.opt_blob(1)?.unwrap_or_default();
+        assert!(!data.windows(key.len()).any(|w| w == key.as_bytes()));
+    }
+    let big = db
+        .query_one("SELECT output_blob FROM events WHERE session_id = 'sess-big' AND output_blob IS NOT NULL", &[])?
+        .ok_or("the long output was uploaded")?
+        .text(0)?;
+    let text = String::from_utf8(server.read_blob(&big)?.ok_or("blob")?)?;
+    assert!(
+        text.contains("line of build output") && !text.contains(&key),
+        "redacted full output"
+    );
+    let all: String = batches
+        .iter()
+        .map(|b| serde_json::to_string(b).unwrap_or_default())
+        .collect();
+    assert!(!all.contains(&key), "no secret value is ever sent");
+
+    // Resending everything changes nothing.
+    let count =
+        |t: &str| -> R<i64> { Ok(db.query(&format!("SELECT count(*) FROM {t}"), &[])?[0].int(0)?) };
+    let before: Vec<i64> = ["sessions", "events", "risk_tags", "blobs"]
+        .iter()
+        .map(|t| count(t))
+        .collect::<R<_>>()?;
+    for b in &batches {
+        sync::ingest(&db, b, &alice.id)?;
+    }
+    let after: Vec<i64> = ["sessions", "events", "risk_tags", "blobs"]
+        .iter()
+        .map(|t| count(t))
+        .collect::<R<_>>()?;
+    assert_eq!(before, after);
+
+    // Another user can't take over or write into alice's sessions.
+    let mut stats_total = 0;
+    for b in &batches {
+        let mut forged = b.clone();
+        for r in forged.tables.get_mut("sessions").into_iter().flatten() {
+            r.insert("title".into(), json!("hijacked"));
+        }
+        stats_total += sync::ingest(&db, &forged, &mallory.id)?.refused;
+    }
+    assert!(stats_total > 0);
+    let hijacked = db.query(
+        "SELECT count(*) FROM sessions WHERE title = 'hijacked' OR user_id <> ?1",
+        &[alice.id.clone().into()],
+    )?;
+    assert_eq!(hijacked[0].int(0)?, 0);
+
+    // Malformed batches are refused.
+    let mut bad = Batch::default();
+    bad.tables
+        .insert("ledger".into(), vec![serde_json::Map::new()]);
+    assert!(sync::ingest(&db, &bad, &alice.id).is_err(), "unknown table");
+    let mut bad = Batch::default();
+    let mut row = serde_json::Map::new();
+    row.insert("id; DROP TABLE events".into(), json!("x"));
+    bad.tables.insert("sessions".into(), vec![row]);
+    assert!(
+        sync::ingest(&db, &bad, &alice.id).is_err(),
+        "unknown column"
+    );
+    let mut bad = Batch::default();
+    bad.blobs
+        .insert(glassbox_core::ids::sha256_hex(b"a"), "b".into());
+    assert!(
+        sync::ingest(&db, &bad, &alice.id).is_err(),
+        "blob hash mismatch"
+    );
+    let mut bad = Batch::default();
+    let mut row = serde_json::Map::new();
+    row.insert("raw_blob".into(), json!("x"));
+    bad.tables.insert("events".into(), vec![row]);
+    assert!(
+        sync::ingest(&db, &bad, &alice.id).is_err(),
+        "raw columns are never accepted"
+    );
+    ctl.delete_org(&org)?;
+    Ok(())
+}

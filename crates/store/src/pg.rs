@@ -161,6 +161,15 @@ impl PgDb {
         Ok(db)
     }
 
+    /// Encrypt a blob for storage with this org's key (required: the team
+    /// server never stores content unencrypted).
+    pub fn seal_blob(&self, hash: &str, plain: &[u8]) -> Result<Vec<u8>, Error> {
+        match &self.cipher {
+            Some(c) => c.seal("blob", hash, plain),
+            None => Err(Error::Db("no organization key on this connection".into())),
+        }
+    }
+
     /// Encrypt blobs written through this connection and decrypt those read.
     pub fn with_cipher(mut self, cipher: Arc<OrgCipher>) -> Self {
         self.cipher = Some(cipher);

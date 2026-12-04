@@ -209,6 +209,128 @@ pub fn logout() -> anyhow::Result<ExitCode> {
         ),
     }
     std::fs::remove_file(file()?)?;
+    // A later login (maybe as someone else) starts its sync from scratch.
+    let _ = std::fs::remove_file(cursor_file()?);
     println!("Logged out.");
     Ok(ExitCode::SUCCESS)
+}
+
+// ---- sync (V1 B4) ------------------------------------------------------------
+
+use glassbox_store::sync::{self, Cursor};
+
+/// Where this laptop's sync stopped, per server and organization.
+fn cursor_file() -> anyhow::Result<PathBuf> {
+    Ok(DataDir::resolve()?.root().join("sync.json"))
+}
+
+fn load_cursor(saved: &Saved) -> Cursor {
+    let Ok(text) = std::fs::read_to_string(cursor_file().unwrap_or_default()) else {
+        return Cursor::default();
+    };
+    let v: Value = serde_json::from_str(&text).unwrap_or(Value::Null);
+    // A cursor for another server or org doesn't apply.
+    if v["server"] != saved.server.as_str() || v["org"] != saved.org.as_str() {
+        return Cursor::default();
+    }
+    serde_json::from_value(v["cursor"].clone()).unwrap_or_default()
+}
+
+fn save_cursor(saved: &Saved, cursor: &Cursor) -> anyhow::Result<()> {
+    let path = cursor_file()?;
+    let body = json!({ "server": saved.server, "org": saved.org, "cursor": cursor });
+    let tmp = path.with_extension("json.tmp");
+    std::fs::write(&tmp, format!("{body:#}\n"))?;
+    std::fs::rename(&tmp, &path)?;
+    Ok(())
+}
+
+/// Totals of one sync run.
+#[derive(Debug, Default)]
+pub struct SyncTotals {
+    pub batches: u64,
+    pub rows: u64,
+    pub blobs: u64,
+}
+
+/// Upload everything new since the last sync. Each accepted batch moves
+/// the saved cursor, so an interrupted run resumes where it stopped.
+pub fn sync_once(db_path: &std::path::Path) -> anyhow::Result<Option<SyncTotals>> {
+    let Some(saved) = load()? else {
+        return Ok(None);
+    };
+    if !db_path.exists() {
+        return Ok(Some(SyncTotals::default()));
+    }
+    let store = glassbox_store::Store::open_read_only(db_path)?;
+    let agent = agent();
+    let mut cursor = load_cursor(&saved);
+    let mut totals = SyncTotals::default();
+    loop {
+        let (batch, next) = sync::collect(store.conn(), &cursor)?;
+        if batch.is_empty() {
+            if next != cursor {
+                save_cursor(&saved, &next)?;
+            }
+            return Ok(Some(totals));
+        }
+        let (status, v) = post(
+            &agent,
+            &format!("{}/api/v1/sync", saved.server),
+            &serde_json::to_value(&batch)?,
+            Some(&saved.token),
+        )?;
+        match status {
+            200 => {}
+            401 => bail!(
+                "this computer's access was revoked; run `glassbox logout`, then `glassbox login`"
+            ),
+            400 => bail!(
+                "the server refused a batch: {}",
+                v["error"].as_str().unwrap_or("invalid")
+            ),
+            s => bail!("sync failed (HTTP {s}); it will resume from the same point next time"),
+        }
+        totals.batches += 1;
+        totals.rows += v["stats"]["rows"].as_u64().unwrap_or(0);
+        totals.blobs += v["stats"]["blobs"].as_u64().unwrap_or(0);
+        cursor = next;
+        save_cursor(&saved, &cursor)?;
+    }
+}
+
+pub fn sync_cmd() -> anyhow::Result<ExitCode> {
+    let dir = DataDir::resolve()?;
+    match sync_once(&dir.db_path())? {
+        None => bail!("not logged in to a team server; run `glassbox login <server>` first"),
+        Some(t) => {
+            println!(
+                "Synced {} rows and {} full outputs in {} batches (redacted; raw records stay on this computer).",
+                t.rows, t.blobs, t.batches
+            );
+            Ok(ExitCode::SUCCESS)
+        }
+    }
+}
+
+/// While `glassbox up` runs: sync every 30 s, backing off after failures.
+pub fn spawn_background_sync(db_path: PathBuf) -> Option<String> {
+    let saved = load().ok().flatten()?;
+    let server = saved.server.clone();
+    let _ = std::thread::Builder::new()
+        .name("glassbox-sync".into())
+        .spawn(move || {
+            let mut wait = Duration::from_secs(30);
+            loop {
+                match sync_once(&db_path) {
+                    Ok(_) => wait = Duration::from_secs(30),
+                    Err(e) => {
+                        tracing::warn!(error = %format!("{e:#}"), "team sync failed; will retry");
+                        wait = (wait * 2).min(Duration::from_secs(15 * 60));
+                    }
+                }
+                std::thread::sleep(wait);
+            }
+        });
+    Some(server)
 }

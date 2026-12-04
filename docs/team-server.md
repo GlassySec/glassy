@@ -3,14 +3,13 @@
 `glassbox server` runs glassbox for a team: one place where an organization's owners and admins can review every developer's agent activity, and members can review their own and their projects'. It's the same binary and the same read API as the local app. The local app is unchanged and never needs an account.
 
 **Status: in progress (V1 Phase B).**
-- **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, an append-only access log, encryption at rest of full content, and retention, and `glassbox login` (laptops connect with a browser approval).
+- **Works today:** accounts, organizations, roles, projects, sign-in, per-user visibility enforced by Postgres, an append-only access log, encryption at rest of full content, and retention, `glassbox login` (laptops connect with a browser approval), and sync of redacted activity.
 - **Not yet:**
-  - developers' laptops syncing to it (B4; `glassbox login` already connects them);
   - a sign-in page and team views in the UI (B5);
   - alerts and exports (B6);
   - a Docker image (B7).
 
-Until sync lands, a team server has no way to receive data, so this page is for developers and early testers.
+The team UI (B5) isn't built yet, so for now you read synced data through the API; this page is for developers and early testers.
 
 ## Run it
 
@@ -87,4 +86,22 @@ This is the OAuth 2.0 device authorization flow (RFC 8628), the one the GitHub C
 3. **What the approver sees:** the computer's name defaults to `glassbox on <os>`, so your hostname isn't revealed (use `--name` to set one).
 4. **URLs:** the server must be `https://`; `http://` is accepted only for `localhost`.
 
-Logging in uploads nothing yet: sync arrives in B4.
+After logging in, `glassbox up` syncs in the background (see below).
+
+## Sync
+
+After `glassbox login`, `glassbox up` uploads new activity every 30 seconds, backing off after failures (it says so when it starts). `glassbox sync` uploads immediately.
+
+- **What leaves the laptop:**
+  - sessions, events with their **redacted** previews, findings, file touches, token usage, secret **fingerprints** (never values), and the tool and MCP inventory;
+  - **full tool outputs, redacted on the laptop first**, re-addressed by the hash of the redacted text, and encrypted by the server with the organization's key. Binary outputs and outputs over 4 MB keep only their preview.
+- **What never leaves:** raw transcript records, and anything outside the database (your files, the signing key, the hook spool).
+- **Ownership:** the server attributes every uploaded session to the account that approved the device. A laptop can't choose the owner, and rows aimed at someone else's sessions are refused.
+- **Delivery:**
+  - Sync reads straight from the local database from a saved position (`sync.json`), so being offline loses nothing; the next run continues.
+  - Uploads are idempotent, so a resend after a network error is harmless.
+  - Only the request's validation errors are reported to the laptop; anything else is retried.
+- **Stopping:** `glassbox logout` stops syncing, revokes the device and forgets the sync position.
+- **Not yet:**
+  - per-device ledger continuity (the server verifying each laptop's hash chain and flagging gaps);
+  - deleting data from the server when it's deleted on the laptop (retention on the server does that).
