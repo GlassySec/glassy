@@ -246,7 +246,7 @@ fn appended_lines_are_picked_up_incrementally() -> R {
     let mut env = setup()?;
     import(&mut env)?;
     let before = env.store.event_count()?;
-    let file = env.root.join("-tmp-demo/sess-messy.jsonl");
+    let file = env.root.join("-tmp-demo").join("sess-messy.jsonl");
     let mut f = std::fs::OpenOptions::new().append(true).open(&file)?;
     f.write_all(b"ten\"}],\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n")?;
     drop(f);
