@@ -817,6 +817,35 @@ fn record_receipt(
             ])?;
             Ok(false)
         }
+        Receipt::Approval(a) => {
+            conn.prepare_cached(
+                "INSERT OR IGNORE INTO approvals (id, approval_id, ts, step, agent, session_id,
+                   decision_id, summary, why, verdict, scope, channel, answerer, answer_ms,
+                   suspicious, signed, receipt_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
+            )?
+            .execute(params![
+                a.id,
+                a.approval,
+                a.time,
+                a.step,
+                a.agent,
+                a.session,
+                (!a.decision.is_empty()).then_some(&a.decision),
+                glassbox_core::redact::redact(&a.summary),
+                (!a.why.is_empty()).then(|| glassbox_core::redact::redact(&a.why)),
+                a.verdict.map(|v| v.as_str()),
+                a.scope.map(|s| s.as_str()),
+                (!a.channel.is_empty()).then_some(&a.channel),
+                (!a.answerer.is_empty()).then_some(&a.answerer),
+                a.answer_ms,
+                a.suspicious,
+                a.sig.is_some(),
+                receipt_hash,
+            ])?;
+            // Answers are what matter most: sign the head right after one.
+            Ok(a.step == "answered")
+        }
     }
 }
 #[cfg(test)]

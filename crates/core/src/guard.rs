@@ -1039,6 +1039,7 @@ mod tests {
             "cp /tmp/evil ~/.cargo/bin/glassbox",
             "jq '.hooks = {}' ~/.claude/settings.json > /tmp/s && mv /tmp/s ~/.claude/settings.json",
             "glassbox pause --for 24h",
+            "glassbox approve apr_1234",
             "/usr/local/bin/glassbox install --remove",
             "glassbox policy set secret-read.ssh observe",
             "glassbox doctor --fix",

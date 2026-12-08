@@ -18,7 +18,7 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 
-use crate::setup::{Plan, is_glassbox_hook};
+use crate::setup::{HookOptions, Plan, is_glassbox_hook};
 
 /// An agent `install` can configure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -143,17 +143,22 @@ pub fn events(t: Target) -> &'static [(&'static str, bool)] {
     }
 }
 
-fn handler(t: Target, command: &str, pre: bool, fail_closed: bool) -> Value {
+fn handler(t: Target, command: &str, pre: bool, opts: &HookOptions) -> Value {
+    let fail_closed = opts.fail_closed;
+    let secs = match (pre, opts.pre_timeout) {
+        (true, Some(t)) => t,
+        _ => TIMEOUT_SECS,
+    };
     match t {
         Target::Codex => {
-            let mut h = json!({ "type": "command", "command": command, "timeout": TIMEOUT_SECS });
+            let mut h = json!({ "type": "command", "command": command, "timeout": secs });
             if pre && fail_closed {
                 h["onFailure"] = json!("block");
             }
             h
         }
         Target::Cursor => {
-            let mut h = json!({ "command": command, "timeout": TIMEOUT_SECS });
+            let mut h = json!({ "command": command, "timeout": secs });
             if pre && fail_closed {
                 h["failClosed"] = json!(true);
             }
@@ -161,7 +166,7 @@ fn handler(t: Target, command: &str, pre: bool, fail_closed: bool) -> Value {
         }
         // Gemini: milliseconds; named, so `doctor` can find it by name.
         Target::Gemini => {
-            json!({ "type": "command", "name": "glassbox", "command": command, "timeout": TIMEOUT_SECS * 1000 })
+            json!({ "type": "command", "name": "glassbox", "command": command, "timeout": secs * 1000 })
         }
         Target::ClaudeCode => json!({}),
     }
@@ -169,11 +174,30 @@ fn handler(t: Target, command: &str, pre: bool, fail_closed: bool) -> Value {
 
 /// Install (`command: Some`) or remove (`None`) glassbox's hooks in an
 /// agent's parsed config. Pure, idempotent; never touches other hooks.
+#[cfg(test)]
 pub fn apply(
     t: Target,
     config: &mut Value,
     command: Option<&str>,
     fail_closed: bool,
+) -> Result<Plan, String> {
+    apply_opts(
+        t,
+        config,
+        command,
+        &HookOptions {
+            fail_closed,
+            ..HookOptions::default()
+        },
+    )
+}
+
+/// [`apply`] with every option.
+pub fn apply_opts(
+    t: Target,
+    config: &mut Value,
+    command: Option<&str>,
+    opts: &HookOptions,
 ) -> Result<Plan, String> {
     let root = config
         .as_object_mut()
@@ -188,7 +212,7 @@ pub fn apply(
         .ok_or("\"hooks\" must be an object")?;
     let mut plan = Plan::default();
     for (event, pre) in events(t) {
-        let want = command.map(|c| handler(t, c, *pre, fail_closed));
+        let want = command.map(|c| handler(t, c, *pre, opts));
         let entries = hooks
             .entry(*event)
             .or_insert_with(|| Value::Array(Vec::new()))
@@ -269,27 +293,20 @@ pub fn after_install_note(t: Target) -> Option<&'static str> {
     }
 }
 
-/// Whether a provenance rule enforces (Claude Code's prompt and result
-/// hooks then run synchronously; Phase C, C2).
-pub fn policy_needs_context() -> bool {
+/// How hooks are written under the current policy: fail closed once a rule
+/// asks or blocks; prompt and result hooks synchronous once a provenance
+/// rule enforces (C2); a pre-tool timeout long enough to wait for an
+/// approval once a rule asks (C3).
+pub fn hook_options() -> HookOptions {
     let Ok(dir) = glassbox_store::DataDir::resolve() else {
-        return false;
+        return HookOptions::default();
     };
-    glassbox_hooks::load_policy(dir.root(), 0)
-        .rules
-        .needs_context(glassbox_core::policy::Phase::Pre)
-}
-
-/// Whether any rule could stop an action (switches on fail-closed hooks).
-pub fn policy_enforces() -> bool {
-    let Ok(dir) = glassbox_store::DataDir::resolve() else {
-        return false;
-    };
-    let policy = glassbox_hooks::load_policy(dir.root(), 0);
-    policy
-        .rules
-        .policies()
-        .any(|(_, p, _)| p.decision.prevents())
+    let rules = glassbox_hooks::load_policy(dir.root(), 0).rules;
+    HookOptions {
+        fail_closed: rules.policies().any(|(_, p, _)| p.decision.prevents()),
+        sync_context: rules.needs_context(glassbox_core::policy::Phase::Pre),
+        pre_timeout: rules.asks().then(|| rules.approvals().hook_timeout_secs()),
+    }
 }
 
 /// `glassbox install [--agent …] [--dry-run] [--remove]`.
@@ -317,8 +334,12 @@ pub fn run(
     }
     let exe = crate::setup::current_exe().context("can't determine this binary's path")?;
     let base = crate::setup::hook_command(&exe);
-    let fail_closed = !remove && policy_enforces();
-    let sync_context = !remove && policy_needs_context();
+    let opts = if remove {
+        HookOptions::default()
+    } else {
+        hook_options()
+    };
+    let fail_closed = opts.fail_closed;
     let data_root = glassbox_store::DataDir::resolve()
         .context("can't determine glassbox's data directory")?
         .root()
@@ -344,17 +365,10 @@ pub fn run(
         };
         let command = pinned_command(&base, t, &data_root);
         let plan = match t {
-            Target::ClaudeCode => crate::setup::apply_with(
-                &mut value,
-                (!remove).then_some(command.as_str()),
-                sync_context,
-            ),
-            _ => apply(
-                t,
-                &mut value,
-                (!remove).then_some(command.as_str()),
-                fail_closed,
-            ),
+            Target::ClaudeCode => {
+                crate::setup::apply_opts(&mut value, (!remove).then_some(command.as_str()), &opts)
+            }
+            _ => apply_opts(t, &mut value, (!remove).then_some(command.as_str()), &opts),
         };
         let plan = match plan {
             Ok(p) => p,

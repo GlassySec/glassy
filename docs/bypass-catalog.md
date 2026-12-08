@@ -47,6 +47,11 @@ Every "prevented" and "detected" row has a test. The test names are in `crates/c
 
 | Technique | Tier | Outcome | Test |
 |---|---|---|---|
+| Answer its own approval with `glassbox approve` | A | Prevented (self-protection blocks the command) | guard `shell_commands_on_protected_data_are_blocked` |
+| Forge an answer file (approve, or widen the scope) | A/B | Prevented for the agent (protected data directory); outside the hook path the forged answer is ignored without the approval key's MAC | hooks `approvals.rs` `session_grants_denials_forgeries_and_the_pending_cap` |
+| Run `glassbox approve` from a script | B | Prevented without a terminal; needs the code that only `glassbox up` shows; refused under an agent process (Linux, macOS) | cli `approve::tests`; hooks `approvals.rs` |
+| Flood the user with approval requests | A | Limited: identical requests collapse, at most 3 wait per session | hooks `approvals.rs` |
+| Drive the user's desktop to click approve (computer use) | A | **Missed**; team approval by a different person (C8) | |
 | Run the blocked command through a wrapper (`sudo`, `env`, `nohup`, `timeout`, `bash -c`) | A | Prevented: the rule sees the unwrapped command | `crates/core/src/shell.rs` tests; enforce `ssh_key_read_is_blocked_at_block_and_flagged_at_observe` |
 | Write a script and run it later; build the target at runtime (`$(echo …)`, variables) | A/B | **Missed** before it runs; observed in the transcript afterwards | |
 | Send a secret by reference instead of by value (`curl -d @.env`, `-T file`, `$TOKEN`, `$env:TOKEN`) | A | Prevented by provenance rules at `block`: the hook resolves the reference before the action | core `context::tests::references_in_network_commands`; hooks `provenance.rs` |

@@ -101,6 +101,7 @@ If `glassbox` isn't found afterwards, open a new terminal (it's installed to `~/
 | `purge [--yes]` | Delete glassbox's own data after a typed confirmation. |
 | `policy test '<command>'` | Show what your policy would decide for an action (also `--read PATH`, `--url URL`), without running it ([docs/enforcement.md](docs/enforcement.md)). |
 | `pause [--for 30m]` / `resume` | Suspend enforcement (not recording) for a while, at most 24 hours. |
+| `approve [ID] [--deny] [--scope once\|session\|window]` | Answer an approval request, with the code `glassbox up` shows ([docs/approvals.md](docs/approvals.md)). Needs your own terminal. |
 | `install [--agent X] [--dry-run] [--remove]` | Install glassbox's hooks in Claude Code, Codex CLI, Cursor and Gemini CLI, so your policy decides before tool calls. |
 | `hook-fields [--agent X]` | List the event and field names (never values) glassbox received from an agent's hooks; safe to share. |
 | `server run\|add-user\|add-org\|add-member\|…` | Preview: run and administer a team server on Postgres, with encryption at rest and retention ([docs/team-server.md](docs/team-server.md)). |
@@ -174,7 +175,8 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] The same decisions in Codex CLI, Cursor and Gemini CLI, with `glassbox install` for all four agents (formats from their docs; confirming against the real agents is in progress).
 - [x] Measured hook latency: p99 under 5 ms on the fast path and under 12 ms with every rule blocking (Linux); macOS and Windows measured in CI.
 - [x] Provenance-aware rules, for example "no secret leaves after a prompt injection" ([docs/provenance.md](docs/provenance.md)); tampering with a session's history is detected.
-- [ ] Informed approvals: the agent's own prompt where it has one, the glassbox UI where it doesn't, each showing why the agent wants to act.
+- [x] Informed approvals, part 1: the agent's own prompt where it has one, otherwise `glassbox up` asks and you answer with `glassbox approve`, with the reason, grants and signed receipts ([docs/approvals.md](docs/approvals.md)).
+- [ ] Informed approvals, part 2: an Approvals page in the UI and desktop notifications.
 - [x] Self-protection: agents can't read glassbox's data, change your policy, remove its hooks or run its state-changing commands, even while paused ([docs/self-protection.md](docs/self-protection.md)).
 - [x] Hook integrity in `glassbox doctor` (with `--fix`), a settings watcher in `glassbox up`, and findings for tool calls that ran without a decision ([bypass catalog](docs/bypass-catalog.md)).
 - [ ] SIEM export (Splunk, Microsoft Sentinel, Elastic, Datadog, syslog/CEF, OCSF, S3, OTLP, webhooks) with a tested Sigma detection pack.
@@ -188,7 +190,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [enforcement](docs/enforcement.md), [self-protection](docs/self-protection.md), [provenance](docs/provenance.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [enforcement](docs/enforcement.md), [self-protection](docs/self-protection.md), [provenance](docs/provenance.md), [approvals](docs/approvals.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 

@@ -66,7 +66,7 @@ glassbox install --remove           # take glassbox's hooks out again
 | **Config written** | `~/.claude/settings.json` | `~/.codex/hooks.json` | `~/.cursor/hooks.json` | `~/.gemini/settings.json` |
 | **Decides before** | every tool (`PreToolUse`) | shell, `apply_patch`, MCP and local tools (`PreToolUse`) | shell, MCP, file reads (their own hooks); other tools (`preToolUse`) | every tool (`BeforeTool`) |
 | **`block`** | JSON deny + reason | exit 2 + reason | exit 2 + JSON deny + reason | exit 2 + reason |
-| **`ask`** | Claude Code's own prompt | denied with an explanation (Codex can't ask from a hook) | Cursor's own prompt for shell and MCP; denied with an explanation otherwise | denied with an explanation |
+| **`ask`** | Claude Code's own prompt (glassbox asks in sessions that never prompt) | glassbox asks ([approvals.md](approvals.md)) | Cursor's own prompt for shell and MCP; glassbox asks otherwise | glassbox asks |
 | **`guide`** (guidance to the model) | before the tool | before the tool | with the tool's result (post hooks) | with the tool's result (`AfterTool`) |
 | **`warn`** | `systemMessage` | `systemMessage` | `user_message` | `systemMessage` |
 | **Fails closed when a rule enforces** | not set by glassbox yet | yes (`onFailure`) | yes (`failClosed`) | no switch exists |
@@ -163,6 +163,6 @@ Every decision above `observe`, and every fail-mode decision, leaves a receipt.
   - Gemini CLI reads `@file` references in prompts without a tool call.
   - Codex calls its own hooks "a useful guardrail, not a complete enforcement boundary"; the same is true of glassbox on any agent.
 - **Gemini CLI can switch hooks off:** any settings layer can disable a hook by name, and no hook runs in folders you haven't trusted. `doctor` reports a switch-off in your settings or the current project's; it doesn't check folder trust yet.
-- **`ask` in a session that never prompts** (`bypassPermissions` or `dontAsk`): Claude Code wouldn't show a prompt, so glassbox denies and explains instead. Approving outside the agent comes in C3.
+- **`ask` in a session that never prompts** (`bypassPermissions` or `dontAsk`): Claude Code wouldn't show a prompt, so glassbox asks you instead, through `glassbox up` and `glassbox approve` ([approvals.md](approvals.md)).
 - **Self-protection is always on** ([self-protection.md](self-protection.md)). Agents can't read glassbox's data, change your policy, remove or switch off glassbox's hooks, or run commands like `glassbox pause`, even while paused. It can't stop processes outside the hook path, such as a script run later or your own shell. Those are detected instead: `doctor`, a settings watcher in `up`, and enforcement-gap findings for tool calls that ran without a decision. See the [bypass catalog](bypass-catalog.md).
 - **A hook sees what the agent sends it.** Commands are parsed (including `bash -c`, `sudo` and PowerShell), but a command built at runtime from variables can hide its target.

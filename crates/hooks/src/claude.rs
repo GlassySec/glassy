@@ -62,7 +62,7 @@ fn hook_name(phase: Phase) -> &'static str {
 
 /// Permission modes in which Claude Code doesn't prompt, so a native `ask`
 /// would silently allow: deny instead (out-of-band approval comes in C3).
-fn never_prompts(payload: &[u8]) -> bool {
+pub(crate) fn never_prompts(payload: &[u8]) -> bool {
     serde_json::from_slice::<Value>(payload)
         .ok()
         .and_then(|v| {

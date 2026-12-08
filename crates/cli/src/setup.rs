@@ -96,13 +96,49 @@ pub fn apply(settings: &mut Value, command: Option<&str>) -> Result<Plan, String
     apply_with(settings, command, false)
 }
 
+/// How glassbox's hooks are written, from the policy (Phase C).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct HookOptions {
+    /// Pre-tool hooks fail closed where the agent supports it (a rule
+    /// asks or blocks).
+    pub fail_closed: bool,
+    /// Prompt and result hooks run synchronously (a provenance rule
+    /// enforces).
+    pub sync_context: bool,
+    /// Pre-tool hook timeout in seconds, long enough to wait for an
+    /// approval (a rule asks); `None`: the default.
+    pub pre_timeout: Option<u64>,
+}
+
 /// [`apply`], with prompt and result hooks synchronous when provenance
 /// rules enforce (see [`is_async_with`]).
+#[cfg(test)]
 pub fn apply_with(
     settings: &mut Value,
     command: Option<&str>,
     sync_context: bool,
 ) -> Result<Plan, String> {
+    apply_opts(
+        settings,
+        command,
+        &HookOptions {
+            sync_context,
+            ..HookOptions::default()
+        },
+    )
+}
+
+/// [`apply`] with every option.
+pub fn apply_opts(
+    settings: &mut Value,
+    command: Option<&str>,
+    opts: &HookOptions,
+) -> Result<Plan, String> {
+    let sync_context = opts.sync_context;
+    let timeout = |event: &str| match (event, opts.pre_timeout) {
+        ("PreToolUse", Some(t)) => t,
+        _ => HOOK_TIMEOUT_SECS,
+    };
     let root = settings
         .as_object_mut()
         .ok_or("settings.json must contain a JSON object")?;
@@ -139,7 +175,8 @@ pub fn apply_with(
                 let keep = Some(cmd) == command
                     && !current_kept
                     && h.get("async").and_then(Value::as_bool).unwrap_or(false)
-                        == is_async_with(event, sync_context);
+                        == is_async_with(event, sync_context)
+                    && h.get("timeout").and_then(Value::as_u64) == Some(timeout(event));
                 current_kept |= keep;
                 keep
             });
@@ -156,7 +193,7 @@ pub fn apply_with(
                     "hooks": [{
                         "type": "command",
                         "command": cmd,
-                        "timeout": HOOK_TIMEOUT_SECS,
+                        "timeout": timeout(event),
                         "async": is_async_with(event, sync_context),
                     }]
                 });

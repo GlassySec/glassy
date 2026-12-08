@@ -785,3 +785,23 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
      - **The hero rule** `exfil.secret-after-injection` (critical; ASI01 and ASI02) observes by default, per D1; the C6 developer-safe preset will block it. `glassbox demo` has a sixth session showing it.
      - **References resolved before the action:** `@file`, `-T`/`--upload-file`, `< file`, `$VAR`/`${VAR}`/`%VAR%`/`$env:VAR`, in network commands only. Files are read up to 1 MiB, relative to the action's working directory. Variables come from the hook's environment, which is the agent's.
      - **Not in C2:** context from transcripts for agents whose post hooks carry no output (none of the four supported needs it, pending `hook-fields` confirmation); `policy test` with a session (the simulator, C6, replays history).
+
+## Phase C, milestone C3a: informed approvals, part 1
+
+144. **Approvals through glassbox when the agent can't prompt: MAC-signed requests and answers in the data directory, an inline wait while `glassbox up` runs, grants, `glassbox approve` at a terminal, and a signed receipt for every step** (as designed in the plan's "Approvals (C3)"; `docs/approvals.md`). C3 is split: **C3b** adds the UI Approvals page (the first state-changing local endpoint), desktop notifications, native-prompt outcome inference and `ask_via`.
+     - **Channels.**
+       - Native first, as before: Claude Code unless the session never prompts; Cursor for shell and MCP. An earlier glassbox grant answers before any native prompt.
+       - Otherwise glassbox asks, but only while `glassbox up` runs. Its heartbeat file (`state/up.json`, refreshed every 5 s, fresh for 30 s) is the signal. Without it, the action is denied at once with how to approve next time, rather than making the agent wait for nobody.
+     - **Answers need the code.** `glassbox approve` requires an interactive terminal and refuses under a known agent ancestor (Linux `/proc`, macOS `ps`; Windows not yet).
+       - It asks for the request's 6-digit code, which only `up` prints (and, in C3b, the UI and the notification).
+       - A request created while nobody was shown it can't be answered, which is why asking requires `up`.
+     - **Files.**
+       - `approvals/<id>.request.json` and `<id>.answer.json`, each MAC'd with `keys/approval.key`, and `<id>.used` for a consumed `once`.
+       - Key creation is now atomic for every private key (written under a temporary name, then hard-linked into place), since the hook and the CLI can race.
+     - **Grants are answers.** Rather than a separate grant store, an approved answer covers retries according to its scope: an unused `once` for the same action and session, `session`, or `window` until its end. A late approval is just an answer to the still-open request. A denial stops retries of the same action in that session until the request expires.
+     - **The action key** is the SHA-256 of kind, tool and target: the whitespace-collapsed command, the path, the URL, or the canonical input. It never carries a secret in clear.
+     - **Why** is the strictest matched rule's title and explanation, without its evidence. For provenance rules it carries the context detail (C2). It never includes agent-written text beyond the redacted, separately shown action.
+     - **Rendering.** An approval renders as a `warn` with "Approved by … through glassbox"; a denial or time-out renders as a block, with the agent message from the plan.
+     - **Receipts.** `Receipt::Approval` (signed with the checkpoint key) has the steps `requested`, `answered`, `used`, `timed_out` and `refused`. They're stored in a new `approvals` table (migration 0012), and a checkpoint is forced after an answer.
+     - **Hook options.** `install`/`setup` now derive `HookOptions` from the policy: fail-closed (D2), synchronous context hooks (D6), and a pre-tool timeout of the inline wait plus 30 s once any rule asks. `doctor` compares against the same options.
+     - **`[approvals]` in `rules.toml`:** `inline_wait_secs` (60), `request_ttl_secs` (900), `max_window_hours` (24), `max_pending_per_session` (3), per D8.

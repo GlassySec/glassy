@@ -35,8 +35,8 @@ struct PauseFile {
     mac: String,
 }
 
-fn key_path(root: &Path) -> PathBuf {
-    root.join("keys").join("state.key")
+fn key_path(root: &Path, name: &str) -> PathBuf {
+    root.join("keys").join(name)
 }
 
 fn pause_path(root: &Path) -> PathBuf {
@@ -45,7 +45,13 @@ fn pause_path(root: &Path) -> PathBuf {
 
 /// The state MAC key, created (owner-only) on first use.
 pub(crate) fn state_key(root: &Path, create: bool) -> Result<Option<[u8; 32]>, HookError> {
-    let path = key_path(root);
+    private_key(root, "state.key", create)
+}
+
+/// A 32-byte private key in `<data dir>/keys/<name>`, created (owner-only)
+/// on first use when `create`.
+pub fn private_key(root: &Path, name: &str, create: bool) -> Result<Option<[u8; 32]>, HookError> {
+    let path = key_path(root, name);
     if !path.exists() {
         if !create {
             return Ok(None);
@@ -53,6 +59,10 @@ pub(crate) fn state_key(root: &Path, create: bool) -> Result<Option<[u8; 32]>, H
         let dir = root.join("keys");
         std::fs::create_dir_all(&dir)?;
         glassbox_store::paths::restrict_dir(&dir)?;
+        // Write a complete key under a temporary name, then link it into
+        // place: linking fails if another process got there first, and nobody
+        // ever reads a half-written key.
+        let tmp = dir.join(format!("{name}.{}.tmp", random_hex(6)?));
         let mut opts = std::fs::OpenOptions::new();
         opts.write(true).create_new(true);
         #[cfg(unix)]
@@ -60,10 +70,19 @@ pub(crate) fn state_key(root: &Path, create: bool) -> Result<Option<[u8; 32]>, H
             use std::os::unix::fs::OpenOptionsExt;
             opts.mode(0o600);
         }
-        let mut f = opts.open(&path)?;
+        let mut f = opts.open(&tmp)?;
         #[cfg(windows)]
-        glassbox_store::paths::restrict_file(&path)?;
+        glassbox_store::paths::restrict_file(&tmp)?;
         std::io::Write::write_all(&mut f, random_hex(32)?.as_bytes())?;
+        drop(f);
+        match std::fs::hard_link(&tmp, &path) {
+            Ok(()) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            // No hard links on this file system: rename, unless it appeared.
+            Err(_) if !path.exists() => std::fs::rename(&tmp, &path)?,
+            Err(_) => {}
+        }
+        let _ = std::fs::remove_file(&tmp);
     }
     let text = std::fs::read_to_string(&path)?;
     let bytes = hex::decode(text.trim()).map_err(|_| HookError::BadState("state key"))?;

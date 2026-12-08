@@ -318,6 +318,56 @@ pub struct IntegrityReceipt {
 pub enum Receipt {
     Decision(Box<DecisionReceipt>),
     Integrity(IntegrityReceipt),
+    Approval(Box<ApprovalReceipt>),
+}
+
+/// One step in an approval's life (Phase C, C3): `requested` (the hook
+/// asked), `answered` (a person answered), `used` (an approval let an
+/// action through), `timed_out` (the hook stopped waiting and denied),
+/// `refused` (no way to ask: glassbox isn't running, or too many pending).
+/// Signed like `ask` and `block` decisions.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApprovalReceipt {
+    pub id: String,
+    /// The approval request (`apr_…`); empty for `refused`.
+    pub approval: String,
+    pub time: i64,
+    pub step: String,
+    pub agent: String,
+    pub session: String,
+    /// The decision receipt that asked.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub decision: String,
+    /// The action, redacted and truncated.
+    pub summary: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub why: String,
+    /// `approved` or `denied` (answered and used).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub verdict: Option<crate::approval::Verdict>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope: Option<crate::approval::Scope>,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub channel: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub answerer: String,
+    /// From request to answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer_ms: Option<i64>,
+    #[serde(default)]
+    pub suspicious: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sig: Option<ReceiptSig>,
+}
+
+impl ApprovalReceipt {
+    /// The canonical bytes the signature covers (the receipt without `sig`).
+    pub fn signed_bytes(&self) -> Option<String> {
+        let mut unsigned = self.clone();
+        unsigned.sig = None;
+        let v = serde_json::to_value(Receipt::Approval(Box::new(unsigned))).ok()?;
+        crate::jcs::canonicalize(&v).ok()
+    }
 }
 
 impl Receipt {

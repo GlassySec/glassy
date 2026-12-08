@@ -129,8 +129,7 @@ pub fn state_of(
     t: Target,
     config: &Path,
     command: &str,
-    fail_closed: bool,
-    sync_context: bool,
+    opts: &setup::HookOptions,
     cwd: Option<&Path>,
 ) -> HookState {
     let value = match setup::read_settings(config) {
@@ -153,8 +152,8 @@ pub fn state_of(
         .collect();
     let mut wanted = value.clone();
     let plan = match t {
-        Target::ClaudeCode => setup::apply_with(&mut wanted, Some(command), sync_context),
-        _ => install::apply(t, &mut wanted, Some(command), fail_closed),
+        Target::ClaudeCode => setup::apply_opts(&mut wanted, Some(command), opts),
+        _ => install::apply_opts(t, &mut wanted, Some(command), opts),
     };
     let stale = plan.map(|p| p.replaced).unwrap_or_default();
     HookState::Installed {
@@ -251,7 +250,7 @@ fn watch_tick_with(
             continue;
         };
         // The command doesn't matter here: only presence and switches do.
-        let state = state_of(t, &config, "", false, false, cwd);
+        let state = state_of(t, &config, "", &setup::HookOptions::default(), cwd);
         let intact = state.intact();
         if intact == was_intact {
             continue;
@@ -305,14 +304,26 @@ mod tests {
         let cfg = tmp.path().join("claude/settings.json");
         let cmd = "\"/opt/glassbox\" hook --data-dir \"/tmp/demo-data\"";
         assert_eq!(
-            state_of(Target::ClaudeCode, &cfg, cmd, false, false, None),
+            state_of(
+                Target::ClaudeCode,
+                &cfg,
+                cmd,
+                &setup::HookOptions::default(),
+                None
+            ),
             HookState::NotInstalled
         );
 
         let mut v = serde_json::json!({});
         setup::apply(&mut v, Some(cmd))?;
         write(&cfg, &v);
-        let s = state_of(Target::ClaudeCode, &cfg, cmd, false, false, None);
+        let s = state_of(
+            Target::ClaudeCode,
+            &cfg,
+            cmd,
+            &setup::HookOptions::default(),
+            None,
+        );
         assert!(s.intact(), "{s:?}");
         assert!(matches!(&s, HookState::Installed { stale, .. } if stale.is_empty()));
 
@@ -321,8 +332,7 @@ mod tests {
             Target::ClaudeCode,
             &cfg,
             "\"/usr/bin/glassbox\" hook",
-            false,
-            false,
+            &setup::HookOptions::default(),
             None,
         );
         assert!(s.intact());
@@ -334,7 +344,13 @@ mod tests {
             h.remove("PreToolUse");
         }
         write(&cfg, &gone);
-        let s = state_of(Target::ClaudeCode, &cfg, cmd, false, false, None);
+        let s = state_of(
+            Target::ClaudeCode,
+            &cfg,
+            cmd,
+            &setup::HookOptions::default(),
+            None,
+        );
         assert!(!s.intact());
         assert!(s.problem().contains("PreToolUse"), "{}", s.problem());
 
@@ -345,7 +361,13 @@ mod tests {
             &project.join(".claude/settings.local.json"),
             &serde_json::json!({"disableAllHooks": true}),
         );
-        let s = state_of(Target::ClaudeCode, &cfg, cmd, false, false, Some(&project));
+        let s = state_of(
+            Target::ClaudeCode,
+            &cfg,
+            cmd,
+            &setup::HookOptions::default(),
+            Some(&project),
+        );
         assert!(!s.intact());
         assert!(s.problem().contains("disableAllHooks"), "{}", s.problem());
 
@@ -354,13 +376,31 @@ mod tests {
         let mut c = serde_json::json!({});
         install::apply(Target::Codex, &mut c, Some(cmd), false)?;
         write(&codex, &c);
-        assert!(state_of(Target::Codex, &codex, cmd, false, false, None).intact());
+        assert!(
+            state_of(
+                Target::Codex,
+                &codex,
+                cmd,
+                &setup::HookOptions::default(),
+                None
+            )
+            .intact()
+        );
         std::fs::write(
             tmp.path().join("codex/config.toml"),
             "[features]\nhooks = false\n",
         )
         .map_err(|e| e.to_string())?;
-        assert!(!state_of(Target::Codex, &codex, cmd, false, false, None).intact());
+        assert!(
+            !state_of(
+                Target::Codex,
+                &codex,
+                cmd,
+                &setup::HookOptions::default(),
+                None
+            )
+            .intact()
+        );
 
         // Gemini: glassbox disabled by name.
         let gem = tmp.path().join("gemini/settings.json");
@@ -368,7 +408,16 @@ mod tests {
         install::apply(Target::Gemini, &mut g, Some(cmd), false)?;
         g["hooksConfig"] = serde_json::json!({"disabled": ["glassbox"]});
         write(&gem, &g);
-        assert!(!state_of(Target::Gemini, &gem, cmd, false, false, None).intact());
+        assert!(
+            !state_of(
+                Target::Gemini,
+                &gem,
+                cmd,
+                &setup::HookOptions::default(),
+                None
+            )
+            .intact()
+        );
         Ok(())
     }
 

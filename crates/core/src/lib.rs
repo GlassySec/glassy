@@ -4,6 +4,7 @@
 //! This crate is pure logic: no I/O, no clock reads in hot paths, no network.
 #![forbid(unsafe_code)]
 
+pub mod approval;
 pub mod chain;
 pub mod context;
 pub mod controls;

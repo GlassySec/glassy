@@ -591,3 +591,17 @@ pub fn nothing_to_decide(agent: AgentKind, payload: &Value) -> Reply {
         Reply::default()
     }
 }
+
+/// Whether the agent will show its own approval prompt for this call
+/// (Phase C, C3): Claude Code unless the session never prompts, Cursor for
+/// shell and MCP. Elsewhere glassbox asks.
+pub fn native_ask(agent: AgentKind, value: &Value, payload: &[u8]) -> bool {
+    match agent {
+        AgentKind::ClaudeCode => !crate::claude::never_prompts(payload),
+        AgentKind::Cursor => matches!(
+            value.get("hook_event_name").and_then(Value::as_str),
+            Some("beforeShellExecution" | "beforeMCPExecution")
+        ),
+        _ => false,
+    }
+}

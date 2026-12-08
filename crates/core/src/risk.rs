@@ -214,6 +214,9 @@ struct RuleFile {
     /// entries extend the built-in lists.
     #[serde(default)]
     secret_destinations: std::collections::BTreeMap<String, Vec<String>>,
+    /// Approval timings and limits (Phase C, C3).
+    #[serde(default)]
+    approvals: Option<crate::approval::Settings>,
 }
 
 #[derive(Debug)]
@@ -288,6 +291,7 @@ pub struct RuleSet {
     fingerprint: String,
     fail: FailPolicy,
     destinations: Destinations,
+    approvals: crate::approval::Settings,
 }
 
 /// Expected hosts per secret kind.
@@ -454,7 +458,7 @@ impl RuleSet {
             Some(src) => parse(src, "rules.toml")?,
             None => RuleFile::default(),
         };
-        if !builtin.decisions.is_empty() || builtin.fail.is_some() {
+        if !builtin.decisions.is_empty() || builtin.fail.is_some() || builtin.approvals.is_some() {
             return Err(RulesError(
                 "built-in rules: [decisions] and [fail] belong in rules.toml".into(),
             ));
@@ -542,6 +546,7 @@ impl RuleSet {
             fingerprint,
             fail: user_file.fail.unwrap_or_default(),
             destinations,
+            approvals: user_file.approvals.unwrap_or_default(),
         })
     }
 
@@ -579,6 +584,19 @@ impl RuleSet {
                 )
                 .is_some()
             })
+    }
+
+    /// Approval timings and limits.
+    pub fn approvals(&self) -> crate::approval::Settings {
+        self.approvals
+    }
+
+    /// Whether any rule asks (pre-tool hooks then need a timeout long enough
+    /// to wait for an answer).
+    pub fn asks(&self) -> bool {
+        self.rules
+            .iter()
+            .any(|r| r.policy.decision == Decision::Ask)
     }
 
     /// Whether any rule has provenance conditions.

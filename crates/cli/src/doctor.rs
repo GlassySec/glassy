@@ -276,8 +276,7 @@ pub fn integrity_checks(
     out: &mut Vec<Check>,
 ) -> Vec<Target> {
     let recorded = integrity::load(root);
-    let fail_closed = install::policy_enforces();
-    let sync_context = install::policy_needs_context();
+    let opts = install::hook_options();
     let mut fix = Vec::new();
     for t in Target::ALL {
         let default = install::config_file(t);
@@ -292,7 +291,7 @@ pub fn integrity_checks(
         let watched = is_default && recorded.contains_key(t.name());
         let cmd = integrity::install_command(t, exe, root);
         let label = t.label();
-        match integrity::state_of(t, &cfg, &cmd, fail_closed, sync_context, cwd) {
+        match integrity::state_of(t, &cfg, &cmd, &opts, cwd) {
             HookState::NotInstalled if watched => {
                 out.push(fail(
                     format!(

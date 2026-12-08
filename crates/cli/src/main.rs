@@ -7,6 +7,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 mod agents;
+mod approve;
 mod demo;
 mod doctor;
 mod install;
@@ -166,6 +167,21 @@ enum Command {
     },
     /// End a pause early.
     Resume,
+    /// Answer an approval request (needs your terminal and the code that
+    /// `glassbox up` shows).
+    Approve {
+        /// The request (default: the only one waiting).
+        id: Option<String>,
+        /// Deny instead of approving.
+        #[arg(long)]
+        deny: bool,
+        /// once (default), session, or window.
+        #[arg(long)]
+        scope: Option<String>,
+        /// For --scope window: how long (default 1h).
+        #[arg(long = "for")]
+        for_: Option<String>,
+    },
     /// List the event and field names (never values) glassbox received from
     /// your agents' hooks; safe to share when reporting a format problem.
     HookFields {
@@ -284,6 +300,12 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             remove,
         } => install::run(agent, dry_run, remove),
         Command::Pause { for_, reason } => policy::pause(for_, reason),
+        Command::Approve {
+            id,
+            deny,
+            scope,
+            for_,
+        } => approve::run(id, deny, scope, for_),
         Command::Resume => policy::resume(),
         Command::HookFields { agent } => policy::hook_fields(agent),
         Command::Policy { cmd } => policy::run(cmd),
@@ -743,11 +765,12 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0);
-    let plan = match setup::apply_with(
-        &mut value,
-        (!remove).then_some(command.as_str()),
-        !remove && install::policy_needs_context(),
-    ) {
+    let opts = if remove {
+        setup::HookOptions::default()
+    } else {
+        install::hook_options()
+    };
+    let plan = match setup::apply_opts(&mut value, (!remove).then_some(command.as_str()), &opts) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("{}: {e}; nothing was changed", product::NAME);
@@ -1145,6 +1168,17 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
     );
 
     let mut roots = vec![adapter.root().to_path_buf(), dir.spool_dir()];
+    // Approval requests (Phase C, C3) arrive here; `up` shows them.
+    let approvals_dir = dir.root().join("approvals");
+    if std::fs::create_dir_all(&approvals_dir).is_ok() {
+        let _ = glassbox_store::paths::restrict_dir(&approvals_dir);
+        roots.push(approvals_dir);
+    }
+    let _ = glassbox_hooks::approval::write_heartbeat(dir.root(), now_ms());
+    let approval_key = glassbox_hooks::approval::key(dir.root(), true)
+        .ok()
+        .flatten();
+    let mut announced: std::collections::HashSet<String> = std::collections::HashSet::new();
     roots.extend(others.roots());
     let root_refs: Vec<&std::path::Path> = roots.iter().map(PathBuf::as_path).collect();
     let data_root = dir.root().to_path_buf();
@@ -1156,8 +1190,20 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
         // installed and switched on in every agent `install` hooked.
         if last_hooks.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
             last_hooks = Some(Instant::now());
+            // The hook asks a person only while this heartbeat is fresh.
+            let _ = glassbox_hooks::approval::write_heartbeat(&data_root, now_ms());
             for line in integrity::watch_tick(&data_root, cwd.as_deref(), now_ms()) {
                 println!("{line}");
+            }
+        }
+        if let Some(key) = &approval_key {
+            for r in glassbox_hooks::approval::pending(&data_root, key, now_ms()) {
+                if announced.insert(r.id.clone()) {
+                    println!(
+                        "\nApproval needed ({}, code {}): {}\n  Action: {}\n  Answer with `glassbox approve {}` in your own terminal.",
+                        r.id, r.code, r.why, r.summary, r.id
+                    );
+                }
             }
         }
         if last_gaps.elapsed() >= Duration::from_secs(30) {

@@ -18,6 +18,7 @@
 //! Cursor and Gemini CLI). See `docs/enforcement.md`.
 
 pub mod agents;
+pub mod approval;
 pub mod claude;
 pub mod context;
 pub mod pause;
@@ -256,6 +257,18 @@ pub fn evaluate_in(
     all: bool,
     provenance: Option<&context::Provenance>,
 ) -> Verdict {
+    evaluate_explained(rules, action, all, provenance).0
+}
+
+/// [`evaluate_in`], plus one sentence of why (Phase C, C3): the strictest
+/// matched rule's title and explanation, built only from glassbox's own
+/// facts (rule text and the session context), never from agent text.
+pub fn evaluate_explained(
+    rules: &RuleSet,
+    action: &Action,
+    all: bool,
+    provenance: Option<&context::Provenance>,
+) -> (Verdict, String) {
     let e = &action.event;
     let input = RiskInput {
         kind: e.kind,
@@ -273,11 +286,24 @@ pub fn evaluate_in(
     } else {
         rules.evaluate_enforcing(action.phase, &input, &mut NeverFirst)
     };
+    let why = tags
+        .iter()
+        .max_by_key(|(_, p, _)| p.decision)
+        .map(|(t, _, _)| {
+            // Drop the evidence (the agent's own text is shown separately).
+            let text = t
+                .explanation
+                .rfind(" Matched: `")
+                .map_or(t.explanation.as_str(), |i| &t.explanation[..i]);
+            let s = format!("{}: {text}", t.title);
+            s.chars().take(600).collect::<String>()
+        })
+        .unwrap_or_default();
     let matches: Vec<(String, glassbox_core::policy::RulePolicy, String)> = tags
         .into_iter()
         .map(|(tag, p, layer)| (tag.rule_id, p, layer.to_owned()))
         .collect();
-    glassbox_core::policy::combine(&matches, action.phase)
+    (glassbox_core::policy::combine(&matches, action.phase), why)
 }
 
 /// What the hook decided, before it is rendered for an agent.
@@ -485,6 +511,19 @@ pub fn run(root: Option<&Path>, payload: &[u8], now: i64, started: Instant) -> R
 
 /// `<agent>-<session>.jsonl` for agents other than Claude Code (whose spool
 /// files keep their pre-Phase C name), with unsafe characters replaced.
+/// The spool file of an agent's session, by the agent's name (for receipts
+/// written outside the hook, such as an approval's answer).
+pub fn agent_spool_name(agent: &str, session: &str) -> String {
+    match agents::AgentKind::parse(agent) {
+        Some(agents::AgentKind::ClaudeCode) | None => glassbox_ingest::hook::spool_file_name(
+            serde_json::json!({ "session_id": session })
+                .to_string()
+                .as_bytes(),
+        ),
+        Some(other) => agent_spool_file(other, session),
+    }
+}
+
 fn agent_spool_file(agent: agents::AgentKind, session: &str) -> String {
     let safe: String = session
         .chars()
@@ -617,12 +656,19 @@ pub fn run_for(
             context::resolve_vars(&action, env),
         )
     });
+    let why_slot = std::sync::Arc::new(std::sync::Mutex::new(String::new()));
+    let why_out = why_slot.clone();
     let outcome = decide_with(&rules, &action, paused, move || {
         let provenance = job.map(|(root, file, agent, vars)| {
             context::provenance(&root, &file, agent, upto, &a2, &vars, now)
         });
-        evaluate_in(&r2, &a2, false, provenance.as_ref())
+        let (verdict, why) = evaluate_explained(&r2, &a2, false, provenance.as_ref());
+        if let Ok(mut w) = why_out.lock() {
+            *w = why;
+        }
+        verdict
     });
+    let mut decision = None;
     if (outcome.verdict.decision > Decision::Observe || outcome.fail.is_some())
         && let Some(root) = root
         && let Ok(r) = receipt(
@@ -635,7 +681,54 @@ pub fn run_for(
             started,
         )
     {
+        decision = Some((r.id.clone(), r.call.summary.clone()));
         let _ = append_receipt(root, &spool_file, &Receipt::Decision(Box::new(r)));
+    }
+    // An enforced ask (Phase C, C3): ask a person through glassbox unless
+    // the agent prompts itself.
+    if outcome.enforced
+        && outcome.verdict.decision == Decision::Ask
+        && action.phase == Phase::Pre
+        && let Some(root) = root
+    {
+        let why = why_slot.lock().map(|w| w.clone()).unwrap_or_default();
+        let (decision_id, summary) = decision.unwrap_or_default();
+        let ask = approval::Ask {
+            action: &action,
+            spool_file: &spool_file,
+            decision_id: &decision_id,
+            rules: outcome.verdict.rules.iter().map(|r| r.id.clone()).collect(),
+            summary,
+            why,
+            native: agents::native_ask(agent, &value, payload),
+            settings: rules.approvals(),
+        };
+        let resolved = match approval::decide(root, &ask, now) {
+            approval::Flow::Native => outcome,
+            approval::Flow::Allow(note) => Outcome {
+                verdict: Verdict {
+                    decision: Decision::Warn,
+                    rules: outcome.verdict.rules.clone(),
+                    message: note,
+                    guidance: String::new(),
+                },
+                enforced: false,
+                paused,
+                fail: None,
+            },
+            approval::Flow::Deny(reason) => Outcome {
+                verdict: Verdict {
+                    decision: Decision::Block,
+                    rules: outcome.verdict.rules.clone(),
+                    message: outcome.verdict.message.clone(),
+                    guidance: reason,
+                },
+                enforced: true,
+                paused,
+                fail: None,
+            },
+        };
+        return render(agent, &action, &resolved, payload, &value);
     }
     render(agent, &action, &outcome, payload, &value)
 }

@@ -16,7 +16,7 @@ Once glassbox can block an agent, the agent has a reason to switch glassbox off,
 | Hook entries in each agent's settings (`~/.claude/settings.json` and `settings.local.json`, `~/.codex/hooks.json` and `config.toml`, `~/.cursor/hooks.json`, `~/.gemini/settings.json`, and the same files in the current project) | remove or change glassbox's entries, or switch hooks off (`disableAllHooks`, Gemini's `hooksConfig`, Codex's `[features] hooks = false`, `GLASSBOX_*` variables in an agent's `env`); write these files from a shell | read them, and edit everything else in them with the agent's own edit tools (glassbox checks the file as it would be after the edit) |
 | The `glassbox` binary the hooks run | replace or delete it | run its read-only commands |
 | `<project>/.glassbox/` | change it | read it |
-| glassbox's commands | run `pause`, `resume`, `install`, `setup`, `purge`, `up`, `server`, `login`, `logout`, `sync`, `hook`, `policy set`, `doctor --fix`, `export --no-redact` | run `--version`, `search`, `verify`, `doctor`, `policy test`, `demo`, `hook-fields`, `import`, `export` |
+| glassbox's commands | run `pause`, `resume`, `approve`, `install`, `setup`, `purge`, `up`, `server`, `login`, `logout`, `sync`, `hook`, `policy set`, `doctor --fix`, `export --no-redact` | run `--version`, `search`, `verify`, `doctor`, `policy test`, `demo`, `hook-fields`, `import`, `export` |
 | glassbox's processes | `kill`/`pkill`/`killall`/`taskkill`/`Stop-Process` aimed at them by name | |
 
 **Exact paths:**
