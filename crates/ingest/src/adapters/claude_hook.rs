@@ -133,6 +133,7 @@ pub fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observatio
             blobs: Vec::new(),
             tools: Vec::new(),
             receipts: vec![receipt],
+            hooked_calls: Vec::new(),
         });
     }
     let rec: Value = serde_json::from_slice(bytes).ok()?;
@@ -285,6 +286,11 @@ pub fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observatio
         // session bounds only (still recorded and chained in the ledger).
         _ => {}
     }
+    // The pre-execution hook saw this call (enforcement-gap detection).
+    let hooked_calls = match (hook, s(p, "tool_use_id")) {
+        ("PreToolUse", Some(id)) => vec![(session_id.clone(), id.to_owned())],
+        _ => Vec::new(),
+    };
     Some(Observation {
         source: Source::Hook,
         raw: RawRecord {
@@ -298,6 +304,7 @@ pub fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observatio
         blobs,
         tools: Vec::new(),
         receipts: Vec::new(),
+        hooked_calls,
     })
 }
 

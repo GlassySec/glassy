@@ -396,3 +396,72 @@ fn hook_fields_never_prints_values() -> R {
     }
     Ok(())
 }
+
+/// C4b: `doctor` reports a hook removed behind glassbox's back, and a
+/// switch-off; `doctor --fix` puts the hook back; `install` recorded it.
+#[test]
+fn doctor_reports_a_removed_hook_and_fix_restores_it() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    let codex = tmp.path().join("homes/codex");
+    let claude = tmp.path().join("homes/claude");
+    std::fs::create_dir_all(&codex)?;
+    std::fs::create_dir_all(&claude)?;
+    let run = |args: &[&str]| {
+        glassbox(&data)
+            .env("CLAUDE_CONFIG_DIR", &claude)
+            .env("CODEX_HOME", &codex)
+            .current_dir(tmp.path())
+            .args(args)
+            .output()
+    };
+    let out = run(&["install", "--agent", "codex"])?;
+    assert!(out.status.success());
+    let report = String::from_utf8_lossy(&run(&["doctor"])?.stdout).into_owned();
+    assert!(report.contains("Codex CLI: hooks intact"), "{report}");
+
+    // Something outside the hook path removes the pre-tool hook.
+    let path = codex.join("hooks.json");
+    let mut cfg: Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
+    if let Some(h) = cfg["hooks"].as_object_mut() {
+        h.remove("PreToolUse");
+    }
+    std::fs::write(&path, cfg.to_string())?;
+    let out = run(&["doctor"])?;
+    let report = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(!out.status.success());
+    assert!(
+        report.contains("[FAIL] Codex CLI: glassbox's hook is missing for PreToolUse"),
+        "{report}"
+    );
+    assert!(report.contains("doctor --fix"), "{report}");
+
+    let out = run(&["doctor", "--fix"])?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let report = String::from_utf8_lossy(&run(&["doctor"])?.stdout).into_owned();
+    assert!(report.contains("Codex CLI: hooks intact"), "{report}");
+
+    // A switch-off is reported, and never "fixed" behind the user's back.
+    std::fs::write(codex.join("config.toml"), "[features]\nhooks = false\n")?;
+    let report = String::from_utf8_lossy(&run(&["doctor"])?.stdout).into_owned();
+    assert!(
+        report.contains("Codex CLI: hooks are switched off: `features.hooks` is false"),
+        "{report}"
+    );
+
+    // The install was recorded (starts gap tracking) and chained on import.
+    assert!(run(&["import"])?.status.success());
+    let kinds = sql(
+        &data,
+        "SELECT kind, agent FROM integrity_events ORDER BY ts",
+    )?;
+    assert_eq!(
+        kinds,
+        [vec!["hook_installed".to_owned(), "codex".to_owned()]]
+    );
+    Ok(())
+}

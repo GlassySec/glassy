@@ -1,6 +1,6 @@
 # Status and handoff
 
-_Last updated: 2026-12-08: **Phase C is in progress. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `glassbox install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `glassbox hook-fields`. C1c (latency, DECISIONS #140) is done on Linux, with macOS and Windows measured in CI. C4a (self-protection guard, DECISIONS #141) is done; C4b (hook integrity in `doctor`, settings watcher, enforcement gaps) is next.**_
+_Last updated: 2026-12-08: **Phase C is in progress. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `glassbox install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `glassbox hook-fields`. C1c (latency, DECISIONS #140) is done on Linux, with macOS and Windows measured in CI. C4 (self-protection, DECISIONS #141 and #142) is done: the guard (C4a), and hook integrity in `doctor`, the settings watcher and enforcement gaps (C4b). C2 (provenance) is next.**_
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For Phase C, start with the next section.
 
 ## Resume here: Phase C (state at end of 2026-12-07)
@@ -14,7 +14,9 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
     - **Still open:** confirming those three formats against the real agents. The maintainer runs `glassbox install`, uses each agent briefly, and shares the output of `glassbox hook-fields` (field names only, never values).
   - **C1c is done on Linux** (DECISIONS #140): hook p99 is 4.8 ms on the fast path and at most about 11 ms with every rule blocking. CI measures macOS and Windows.
   - **C4a is done** (DECISIONS #141): agents can't read glassbox's data, change policy or hooks, or run its state-changing commands, even while paused (`docs/self-protection.md`).
-  - **Next: C4b** (hook integrity in `doctor` and `--fix`, the settings watcher, enforcement-gap findings). Fix anything `hook-fields` shows as different when the maintainer reports.
+  - **C4b is done** (DECISIONS #142): `doctor` checks every agent's hooks (`--fix` reinstalls), `up` watches them and records `integrity.hook_removed`, and Claude Code tool calls that ran without reaching the hook are `integrity.enforcement_gap` findings. Every known technique is in `docs/bypass-catalog.md` with its outcome and test.
+  - **Found on the way:** the spool append spun until its deadline on Windows (about 2 s per hook call); fixed in its own commit.
+  - **Next: C2** (provenance). Fix anything `hook-fields` shows as different when the maintainer reports.
 - **V1 Phases A and B are done** (see "Earlier handoff" below). Nothing in Phase C changes them yet.
 - **Read in this order:**
   1. `docs/plan-phase-c.md`, the design. Its last three sections ("Milestones", "Decisions (adopted 2026-12-07)", "What Phase C does not do") are the short version.
@@ -46,7 +48,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
 | 1 | C1a decision engine and Claude Code protocol, receipts, fail modes, `pause`, `policy test` | L | **done** (DECISIONS #138, `docs/enforcement.md`) |
 | 2 | C1b Codex, Cursor and Gemini CLI protocols, caller identification, `install` for all four | L | **code done** (#139); confirming the formats against the real agents waits on the maintainer (`glassbox hook-fields`) |
 | 3 | C1c hook latency benchmark and fast path | M | **done on Linux** (#140: p99 4.8 ms fast path, ≤11 ms all rules blocking); macOS and Windows numbers from the CI `bench` job |
-| 4 | C4 self-protection | L | **C4a done** (#141: the guard, edit simulation, unwrapping, path forms, `--data-dir`); C4b next: `doctor` integrity and `--fix`, settings watcher, enforcement gaps |
+| 4 | C4 self-protection | L | **Done** (#141 guard, edit simulation, unwrapping, path forms, `--data-dir`; #142 `doctor` integrity and `--fix`, settings watcher, enforcement gaps, bypass catalog) |
 | 5 | C2 provenance (session context, named conditions) | M | not started |
 | 6 | C3 informed approvals | L | not started |
 | 7 | C6 simulator and presets | M | not started |
@@ -84,17 +86,12 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
    - **Its done-when:** `crates/cli/tests/enforce.rs`, the real binary blocking `cat ~/.ssh/id_rsa` at `block`, allowing and flagging it at `observe`, with the decision in the ledger.
    - **Golden protocol tests:** `crates/hooks/tests/claude.rs`.
 2. **Changing a decision is still possible.** Append a new DECISIONS entry before the milestone that depends on it starts. Don't edit #124–#138, because DECISIONS is append-only. Then update the plan to match.
-3. **C1b's code is done, C1c is done on Linux, and C4 (self-protection) is next.** It needs the dev container; check `GLASSBOX_IN_CONTAINER` first.
+3. **C1b's code is done, C1c and C4 are done, and C2 (provenance) is next.** It needs the dev container; check `GLASSBOX_IN_CONTAINER` first.
    - **Where C1b lives:** protocols in `crates/hooks/src/agents.rs`, the runtime in `run_for`, `install` in `crates/cli/src/install.rs`, and `hook-fields` in `crates/cli/src/policy.rs`.
    - **Its tests:** `crates/hooks/tests/agents.rs` (golden), and `crates/cli/tests/enforce.rs` (install, then the real binary as each agent's hook).
    - **When the maintainer shares `hook-fields` output:** adjust the parsers (`codex_action`, `cursor_action`, `gemini_action`) and add golden cases built from the reported field names, never from raw payloads.
    - **C1c (DECISIONS #140):** `crates/cli/examples/bench_hook.rs` and the CI `bench` job. The Linux numbers are in `docs/enforcement.md`; copy the macOS and Windows numbers there from the first green `bench` run.
-   - **C4 builds** (see the plan's "Self-protection" section):
-     - `core::guard`: protected paths and commands, compiled in and evaluated before rules, with no off switch;
-     - command unwrapping (POSIX, PowerShell, cmd) and Windows path forms;
-     - `doctor` reporting each agent's hook integrity, with `--fix`;
-     - enforcement-gap findings (a transcript tool call with no receipt);
-     - its threat model and bypass catalog.
+   - **C4 (DECISIONS #141, #142):** the guard is `crates/core/src/guard.rs` and `crates/hooks/src/protect.rs`; integrity is `crates/cli/src/integrity.rs` (used by `doctor`, `install` and `up`); gaps are `crates/store/src/gaps.rs`. Deferred: Claude Code's `ConfigChange` hook (confirm its payload first), Gemini folder trust in `doctor`, and gaps for the other agents once `hook-fields` confirms their call ids.
 4. **Then the remaining milestones**, in the order above. Each one ends with the usual `CLAUDE.md` workflow: checks, docs, README, this file, and a commit.
 5. **Some steps need the maintainer** (accounts and services glassbox doesn't have):
    - in C1b, one session per agent (Codex, Cursor, Gemini CLI) to capture synthetic hook payloads, and later one for Copilot CLI in C5;

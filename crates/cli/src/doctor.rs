@@ -4,6 +4,8 @@ use std::path::Path;
 
 use glassbox_store::{DataDir, Store};
 
+use crate::install::{self, Target};
+use crate::integrity::{self, HookState};
 use crate::setup;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -183,6 +185,18 @@ fn transcript_checks(out: &mut Vec<Check>) {
     }
 }
 
+/// The program a hook command runs: the quoted first word, or the first
+/// word.
+fn hook_program(cmd: &str) -> String {
+    let cmd = cmd.trim();
+    match cmd.strip_prefix('"') {
+        Some(rest) => rest.split('"').next().unwrap_or("").to_owned(),
+        None => cmd.split_whitespace().next().unwrap_or("").to_owned(),
+    }
+}
+
+/// Claude Code's hook commands point at a binary that exists. (Whether
+/// every event is hooked, and switched on, is `integrity_checks`.)
 fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
     let Some(path) = settings else {
         out.push(warn(
@@ -201,67 +215,46 @@ fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
             return;
         }
     };
-    let mut commands: Vec<String> = Vec::new();
-    let mut missing: Vec<&str> = Vec::new();
-    for (event, _) in setup::EVENTS {
-        let found: Vec<String> = value["hooks"][event]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .flat_map(|e| e["hooks"].as_array().into_iter().flatten())
-            .filter_map(|h| h["command"].as_str())
-            .filter(|c| setup::is_glassbox_hook(c))
-            .map(str::to_owned)
-            .collect();
-        if found.is_empty() {
-            missing.push(event);
-        }
-        commands.extend(found);
-    }
+    let mut commands: Vec<String> = setup::EVENTS
+        .iter()
+        .flat_map(|(event, _)| {
+            value["hooks"][event]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .flat_map(|e| e["hooks"].as_array().into_iter().flatten())
+                .filter_map(|h| h["command"].as_str())
+                .filter(|c| setup::is_glassbox_hook(c))
+                .map(str::to_owned)
+                .collect::<Vec<_>>()
+        })
+        .collect();
     if commands.is_empty() {
         out.push(warn(
             format!("The glassbox hook isn't installed ({})", path.display()),
-            "Optional: `glassbox setup claude-code` makes live updates faster. Transcripts are imported either way.",
+            "Optional: `glassbox install` (or `glassbox setup claude-code`) makes live updates faster and lets policy decide before tool calls. Transcripts are imported either way.",
         ));
         return;
     }
-    if missing.is_empty() {
-        out.push(ok(format!(
-            "Hook installed for all {} events in {}",
-            setup::EVENTS.len(),
-            path.display()
-        )));
-    } else {
-        out.push(warn(
-            format!("Hook missing for: {}", missing.join(", ")),
-            "Run `glassbox setup claude-code` again.",
-        ));
-    }
     commands.sort();
     commands.dedup();
-    let current = setup::hook_command(exe);
     for cmd in commands {
-        let prog = cmd
-            .trim()
-            .trim_end_matches(" hook")
-            .trim()
-            .trim_matches('"')
-            .to_owned();
+        let prog = hook_program(&cmd);
         let prog_path = Path::new(&prog);
         if !prog_path.is_absolute() {
             out.push(warn(
                 format!("Hook command {cmd:?} relies on PATH"),
-                "Run `glassbox setup claude-code` to pin the full path.",
+                "Run `glassbox install` to pin the full path.",
             ));
         } else if !is_executable(prog_path) {
             out.push(fail(
                 format!("Hook points to {prog}, which doesn't exist or isn't executable"),
-                "Run `glassbox setup claude-code` to point it at this binary.",
+                "Run `glassbox doctor --fix` to point it at this binary.",
             ));
-        } else if cmd != current {
+        } else if setup::simplify(prog_path) != setup::simplify(exe) {
             out.push(warn(
                 format!("Hook runs {prog}, not this binary ({})", exe.display()),
-                "Run `glassbox setup claude-code` from the copy you want to use.",
+                "Run `glassbox install` from the copy you want to use.",
             ));
         } else {
             out.push(ok(format!(
@@ -270,6 +263,102 @@ fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
             )));
         }
     }
+}
+
+/// Hook integrity per agent (Phase C, C4b): every event hooked, nothing
+/// switching hooks off, entries as `install` would write them. Returns the
+/// agents `doctor --fix` reinstalls.
+pub fn integrity_checks(
+    root: &Path,
+    exe: &Path,
+    cwd: Option<&Path>,
+    claude_settings: Option<&Path>,
+    out: &mut Vec<Check>,
+) -> Vec<Target> {
+    let recorded = integrity::load(root);
+    let fail_closed = install::policy_enforces();
+    let mut fix = Vec::new();
+    for t in Target::ALL {
+        let default = install::config_file(t);
+        let Some(cfg) = (match t {
+            Target::ClaudeCode => claude_settings.map(Path::to_path_buf).or(default.clone()),
+            _ => default.clone(),
+        }) else {
+            continue;
+        };
+        // Only the default file is recorded by `install` and watched.
+        let is_default = default.as_deref() == Some(cfg.as_path());
+        let watched = is_default && recorded.contains_key(t.name());
+        let cmd = integrity::install_command(t, exe, root);
+        let label = t.label();
+        match integrity::state_of(t, &cfg, &cmd, fail_closed, cwd) {
+            HookState::NotInstalled if watched => {
+                out.push(fail(
+                    format!(
+                        "{label}: glassbox's hooks were removed from {}",
+                        cfg.display()
+                    ),
+                    "Run `glassbox doctor --fix` (or `glassbox install`).",
+                ));
+                fix.push(t);
+            }
+            HookState::NotInstalled => {}
+            HookState::Unreadable(e) => out.push(fail(
+                format!("{label}: {e}"),
+                "Fix the file (a backup may exist next to it), then `glassbox doctor --fix`.",
+            )),
+            HookState::Installed {
+                missing,
+                stale,
+                off,
+            } => {
+                let mut fine = true;
+                if !missing.is_empty() {
+                    fine = false;
+                    out.push(fail(
+                        format!(
+                            "{label}: glassbox's hook is missing for {} ({})",
+                            missing.join(", "),
+                            cfg.display()
+                        ),
+                        "Run `glassbox doctor --fix`.",
+                    ));
+                    fix.push(t);
+                }
+                if let Some((why, file)) = off {
+                    fine = false;
+                    out.push(fail(
+                        format!(
+                            "{label}: hooks are switched off: {why} in {}",
+                            file.display()
+                        ),
+                        "Remove that setting (glassbox never changes it for you).",
+                    ));
+                }
+                if !stale.is_empty() && missing.is_empty() {
+                    fine = false;
+                    out.push(warn(
+                        format!(
+                            "{label}: hook entries differ from what `glassbox install` writes now ({})",
+                            stale.join(", ")
+                        ),
+                        "Run `glassbox doctor --fix` (another binary, an older install, or a policy that now blocks).",
+                    ));
+                    fix.push(t);
+                }
+                if fine {
+                    out.push(ok(format!("{label}: hooks intact ({})", cfg.display())));
+                }
+                if is_default && !watched && fine {
+                    out.push(warn(
+                        format!("{label}: hooks aren't watched yet (installed by an older glassbox)"),
+                        "Run `glassbox install` once to start watching them for removal (and, in Claude Code, for tool calls that skip them).",
+                    ));
+                }
+            }
+        }
+    }
+    fix
 }
 
 fn spool_checks(dir: &DataDir, out: &mut Vec<Check>) {
@@ -302,7 +391,6 @@ fn spool_checks(dir: &DataDir, out: &mut Vec<Check>) {
     }
 }
 
-/// Run every check.
 /// Other agents whose history glassbox will read (informational).
 fn other_agent_checks(out: &mut Vec<Check>) {
     let names = crate::agents::OtherAgents::detect().names();
@@ -314,15 +402,23 @@ fn other_agent_checks(out: &mut Vec<Check>) {
     }));
 }
 
-pub fn run(dir: &DataDir, settings: Option<&Path>, exe: &Path, now: i64) -> Vec<Check> {
+/// Run every check. Returns the checks and the agents `--fix` would reinstall.
+pub fn run(
+    dir: &DataDir,
+    settings: Option<&Path>,
+    exe: &Path,
+    now: i64,
+    cwd: Option<&Path>,
+) -> (Vec<Check>, Vec<Target>) {
     let mut out = Vec::new();
     data_dir_checks(dir, &mut out);
     database_checks(dir, now, &mut out);
     transcript_checks(&mut out);
     other_agent_checks(&mut out);
     hook_checks(settings, exe, &mut out);
+    let fix = integrity_checks(dir.root(), exe, cwd, settings, &mut out);
     spool_checks(dir, &mut out);
-    out
+    (out, fix)
 }
 
 #[cfg(test)]
@@ -363,7 +459,7 @@ mod tests {
         std::fs::write(&settings, s.to_string())?;
         let mut out = Vec::new();
         hook_checks(Some(&settings), &exe, &mut out);
-        assert_eq!(status(&out), [Status::Ok, Status::Ok]);
+        assert_eq!(status(&out), [Status::Ok]);
 
         let mut s = serde_json::json!({});
         // Absolute on every OS (a bare `/…` path isn't absolute on Windows).
@@ -372,7 +468,15 @@ mod tests {
         std::fs::write(&settings, s.to_string())?;
         let mut out = Vec::new();
         hook_checks(Some(&settings), &exe, &mut out);
-        assert_eq!(status(&out), [Status::Ok, Status::Fail]);
+        assert_eq!(status(&out), [Status::Fail]);
         Ok(())
+    }
+    #[test]
+    fn hook_program_reads_quoted_and_pinned_commands() {
+        assert_eq!(
+            hook_program("\"/opt/glass box/glassbox\" hook --data-dir \"/tmp/d\""),
+            "/opt/glass box/glassbox"
+        );
+        assert_eq!(hook_program("glassbox hook --agent codex"), "glassbox");
     }
 }

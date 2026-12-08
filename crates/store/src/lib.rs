@@ -7,6 +7,7 @@ pub mod blobs;
 pub mod crypto;
 pub mod db;
 mod enrich;
+pub mod gaps;
 pub mod ingest;
 mod inventory;
 pub mod ledger;
@@ -209,6 +210,16 @@ impl Store {
         Ok(self
             .conn
             .query_row("SELECT count(*) FROM events", [], |r| r.get(0))?)
+    }
+
+    /// Flag tool calls that ran without a pre-execution decision while
+    /// glassbox's hooks were installed (Phase C, C4b; see `gaps`). Run after
+    /// each import pass. Returns the number of new findings.
+    pub fn check_enforcement_gaps(&mut self, now: i64) -> Result<u64, Error> {
+        let tx = self.conn.transaction()?;
+        let n = gaps::check(&tx, now, gaps::GRACE_MS)?;
+        tx.commit()?;
+        Ok(n)
     }
 
     /// Events that failed schema validation at ingest (event model v2).

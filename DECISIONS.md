@@ -726,3 +726,33 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
        - `doctor` hook integrity and `--fix`, the settings watcher in `up`, and enforcement-gap findings from transcripts;
        - resolving symlinks in operands' existing prefix (only the data directory itself is canonicalized);
        - interpreter one-liners (`python -c`).
+
+## Phase C, milestone C4b: hook integrity, the settings watcher, enforcement gaps
+
+142. **The detection side of self-protection: `doctor` hook integrity with `--fix`, a settings watcher in `up`, and enforcement-gap findings from transcripts.** These cover what the guard (#141) can't stop: same-user processes outside the hook path (tier B). The full list is `docs/bypass-catalog.md`.
+     - **Integrity means "`install` would change nothing", plus no switch-off.**
+       - `doctor` applies `install`'s own pure `apply` to a copy of each agent's config. Events with no glassbox hook are **missing** (fail); entries that differ from what `install` writes now are **stale** (warn: another binary, an older install, or fail-closed now due).
+       - Switch-offs are found with the guard's `switch_off` (now public, plus a TOML form for Codex's `config.toml`) in the user's settings and the current project's.
+       - `doctor --fix` reruns `install` for missing or stale agents only. It **never removes a switch-off**: that's the user's own setting, so doctor reports the file and the key.
+     - **`install`/`setup` record what they installed.**
+       - `<data dir>/hooks-installed.json` holds, per agent, whether its hooks were intact when last checked. It lives in the protected data directory.
+       - The first install records a `hook_installed` integrity event; `--remove` records `hook_uninstalled`. These open and close the interval in which gaps count, and they're chained in the ledger.
+       - `setup claude-code` now pins `--data-dir` too, like `install`. Only the default settings file is recorded (a `--settings` test file isn't watched).
+     - **The watcher** runs in `up`'s existing poll loop, at most every 5 s, only for agents `install` recorded.
+       - It checks presence and switch-offs, not staleness: an outdated entry still runs.
+       - On a change it records `hook_removed` or `hook_restored`, once per transition, and prints a line.
+       - The planned high-severity finding for a removed hook waits for an integrity view in the UI and SIEM (C7a). The event is in the ledger and `integrity_events` now.
+     - **Enforcement gaps, Claude Code only.**
+       - The importer records each `PreToolUse` the hook spooled in `hooked_calls` (migration 0011).
+       - After each import pass (and every 30 s in `up`), transcript tool calls are judged if they meet all of these: inside an install interval, not failed (an error result means it never ran), older than a 60 s grace period, and not in `hooked_calls`.
+       - Such a call is an `integrity.enforcement_gap` finding (high) when the session has other hooked calls. It's one `integrity.unhooked_session` finding (medium, on the first such call) when the hook saw nothing from the session, which is typically a session started before the install.
+       - A rowid watermark judges each event once. Calls still in their grace period hold it back. A rules retag (which clears findings) resets it.
+       - **Other agents later:** their hook payloads aren't yet confirmed to carry the transcript's call ids (the maintainer's `hook-fields` step), so judging them now would produce false gaps.
+     - **Deferred:**
+       - Claude Code's `ConfigChange` hook (refusing a reload that drops glassbox), until its payload is checked against the real agent;
+       - Gemini folder-trust checks in `doctor`;
+       - the full several-hundred-case self-protection corpus. The guard's table tests plus the catalog's per-row tests cover every listed technique.
+     - **Found while waiting for CI: the hook's spool append spun until its deadline on Windows,** about 2 s per hook call.
+       - Cause: an append-only handle lacks the access `LockFileEx` needs.
+       - Fix: open with read access too, and retry only on `WouldBlock` (separate commit, with a regression test).
+       - This, not `icacls`, was the real cause of the earlier Windows timing failure (#140).

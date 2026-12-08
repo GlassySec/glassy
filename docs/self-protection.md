@@ -45,8 +45,17 @@ Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, 
 | Who | Outcome |
 |---|---|
 | **The agent, through tools the hook sees** | **Prevented**, within the parser's reach (above). |
-| **Same-user processes outside the hook path:** a script the agent wrote and ran later, a background process, an agent without hooks, your own shell | **Not prevented.** Detection follows in milestone C4b: hook-integrity checks in `glassbox doctor`, a settings watcher, and findings for tool calls that ran without a decision. The ledger and the team server's chain checks already show tampering with records. |
+| **Same-user processes outside the hook path:** a script the agent wrote and ran later, a background process, an agent without hooks, your own shell | **Not prevented, but detected** (see "Detection" below). The ledger and the team server's chain checks show tampering with records. |
 | **Root or an administrator** | Nothing on the machine. Managed installs (root-owned policy and hooks, milestone C8) raise the bar for developers who aren't administrators. |
+
+## Detection: when something gets around the hook
+
+- **`glassbox doctor`** checks every agent's hooks: each event still hooked, nothing switching hooks off (in the user's settings and the current project's), entries as `install` would write them now. **`glassbox doctor --fix`** reinstalls missing or outdated hooks. It never removes a switch-off for you; it tells you where it is.
+- **The settings watcher** in `glassbox up` repeats that check about every 5 seconds for every agent `install` hooked. A hook that disappears, or a switch-off that appears, records an `integrity.hook_removed` event (and `hook_restored` when it's back), chained in the ledger like a decision.
+- **Enforcement gaps** (Claude Code): `install` records when the hooks went in. From then on, every tool call in a transcript that ran (no error result) should have reached the hook first. One that didn't is an `integrity.enforcement_gap` finding on that exact call; a session the hook never saw gets one `integrity.unhooked_session` finding (for example, a session started before the install, since agents load hooks at startup). Calls get a minute's grace for the hook's record to arrive.
+- **Installs from before this version** aren't watched or tracked until you run `glassbox install` once; `doctor` says so.
+
+The full list of known techniques, with the outcome and test for each, is the [bypass catalog](bypass-catalog.md).
 
 ### Known gaps
 

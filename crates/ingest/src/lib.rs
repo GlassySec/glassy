@@ -98,6 +98,9 @@ pub struct Observation {
     /// Enforcement receipts (decisions, integrity events) from the hook
     /// spool (Phase C). The store records them and the ledger chains them.
     pub receipts: Vec<glassbox_core::policy::Receipt>,
+    /// Tool calls a pre-execution hook saw, as `(session id, tool_use_id)`
+    /// (Phase C, C4b): a transcript call without one is an enforcement gap.
+    pub hooked_calls: Vec<(String, String)>,
 }
 
 /// What a source reported about a tool or MCP server (e.g. from OTLP

@@ -20,7 +20,7 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 - [x] **Phase B decisions** made 2026-12-04: Apache-2.0, raw records never sync, own+project visibility, Postgres + SQLite (DECISIONS #104).
 - [x] **Phase C plan (enforcement, approvals, SIEM) approved** 2026-12-07, with every recommended decision adopted (DECISIONS #137, `docs/plan-phase-c.md`). To change one, tell the agent before the milestone that depends on it starts.
 - [x] **Merged the `docs/phase-c-plan` branch** into `main` (2026-12-08). The remote branch can be deleted on GitHub (Branches page); it is fully contained in `main`.
-- [ ] **Re-run `glassbox setup claude-code` after upgrading** (anyone using the hook): Phase C makes the `PreToolUse` hook synchronous so policy can act before a tool runs; older installs keep the asynchronous one until setup runs again.
+- [ ] **Re-run `glassbox setup claude-code` after upgrading** (anyone using the hook): Phase C makes the `PreToolUse` hook synchronous so policy can act before a tool runs; older installs keep the asynchronous one until setup runs again. Running `glassbox install` (or `setup`) once also starts watching the hooks for removal and tracking enforcement gaps; `glassbox doctor` says when an install predates that.
 - [ ] **Confirm the Codex, Cursor and Gemini CLI hook formats (You, about 10 minutes per agent you use).** On your machine, in a scratch folder:
   1. Run `glassbox install`. For Codex, approve the glassbox hook in Codex's `/hooks` screen; for Gemini CLI, restart it and trust the folder.
   2. Ask the agent to do a few things: run `ls`, read a file, edit a file.
@@ -50,7 +50,7 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 
 ## 4. Registry accounts (You, once)
 
-Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io and npm), and `glassbox-core`, `glassbox-ingest`, `glassbox-store` and `glassbox-server` (crates.io). **They aren't reserved until you publish**, so someone else could take them first.
+Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io and npm), and `glassbox-core`, `glassbox-ingest`, `glassbox-store` and `glassbox-server` (crates.io); `glassbox-hooks` (added in Phase C) wasn't checked yet. **They aren't reserved until you publish**, so someone else could take them first.
 
 - [ ] **npm**
   1. Create an account at npmjs.com and verify the email.
@@ -58,8 +58,8 @@ Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io 
   3. For the first release, create a *granular access token* (Read and write, limited to the `glassbox-agent` package, short expiry) and store it as the GitHub secret `NPM_TOKEN` (section 5). Later, switch to **trusted publishing** from GitHub Actions, which needs no long-lived token.
 - [ ] **crates.io**
   1. Log in at crates.io with GitHub, then *Account settings* → **verify your email** (publishing requires it).
-  2. `cargo install glassbox-agent` needs **all five crates** on crates.io (the CLI depends on `glassbox-core`, `-ingest`, `-store` and `-server`). Either publish all five (section 5), or skip crates.io for the first release and rely on binaries, npm and Homebrew. **Decide which.**
-  3. If publishing: *Account → API tokens* → a token with scopes `publish-new` and `publish-update`, limited to those five crate names. Store it as the GitHub secret `CARGO_REGISTRY_TOKEN`, or use crates.io trusted publishing.
+  2. `cargo install glassbox-agent` needs **all six crates** on crates.io (the CLI depends on `glassbox-core`, `-ingest`, `-store`, `-server` and `-hooks`). Either publish all six (section 5), or skip crates.io for the first release and rely on binaries, npm and Homebrew. **Decide which.**
+  3. If publishing: *Account → API tokens* → a token with scopes `publish-new` and `publish-update`, limited to those six crate names. Store it as the GitHub secret `CARGO_REGISTRY_TOKEN`, or use crates.io trusted publishing.
 - [ ] **Homebrew** (optional): create an empty public repo `momo774/homebrew-tap`. The release workflow will put the formula there, and users run `brew install momo774/tap/glassbox`. Create a fine-grained token with **Contents: Read and write on that repo only** and store it as the secret `HOMEBREW_TAP_TOKEN`.
 
 ## 5. The first release (v0.2.0)
@@ -87,6 +87,7 @@ Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io 
    cargo publish -p glassbox-ingest
    cargo publish -p glassbox-store
    cargo publish -p glassbox-server
+   cargo publish -p glassbox-hooks
    cargo publish -p glassbox-agent
    ```
    Note: `cargo publish` uploads what's in the crate directories. `glassbox-server` embeds the web UI at build time, so the agent will make sure the published crate includes the built UI (M9).

@@ -96,7 +96,7 @@ If `glassbox` isn't found afterwards, open a new terminal (it's installed to `~/
 | `verify` | Check the tamper-evident ledger. |
 | `setup claude-code [--remove]` | Optional hook for sub-second live updates. It only touches its own entries and keeps a backup. |
 | `setup claude-code --otel [--remove]` | Send Claude Code's OpenTelemetry events to glassbox's receiver. Refuses if OpenTelemetry is already configured. |
-| `doctor` | Diagnose setup problems. |
+| `doctor` | Diagnose setup problems, including each agent's hooks (`--fix` reinstalls missing or outdated ones). |
 | `demo` | Five synthetic sessions in a throwaway temp folder. Your data is never touched. |
 | `purge [--yes]` | Delete glassbox's own data after a typed confirmation. |
 | `policy test '<command>'` | Show what your policy would decide for an action (also `--read PATH`, `--url URL`), without running it ([docs/enforcement.md](docs/enforcement.md)). |
@@ -176,7 +176,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [ ] Provenance-aware rules, for example "no secret leaves after a prompt injection".
 - [ ] Informed approvals: the agent's own prompt where it has one, the glassbox UI where it doesn't, each showing why the agent wants to act.
 - [x] Self-protection: agents can't read glassbox's data, change your policy, remove its hooks or run its state-changing commands, even while paused ([docs/self-protection.md](docs/self-protection.md)).
-- [ ] Hook integrity in `glassbox doctor`, a settings watcher, and findings for tool calls that ran without a decision.
+- [x] Hook integrity in `glassbox doctor` (with `--fix`), a settings watcher in `glassbox up`, and findings for tool calls that ran without a decision ([bypass catalog](docs/bypass-catalog.md)).
 - [ ] SIEM export (Splunk, Microsoft Sentinel, Elastic, Datadog, syslog/CEF, OCSF, S3, OTLP, webhooks) with a tested Sigma detection pack.
 - [ ] Signed team policy, team approvals and managed installs; signed evidence bundles with a standalone verifier.
 
@@ -188,7 +188,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [enforcement](docs/enforcement.md), [self-protection](docs/self-protection.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [enforcement](docs/enforcement.md), [self-protection](docs/self-protection.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 

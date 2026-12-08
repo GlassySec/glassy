@@ -712,21 +712,49 @@ fn hook_fingerprint(doc: &Value) -> (Vec<String>, bool) {
     let mut entries = Vec::new();
     walk(doc, &mut entries);
     entries.sort();
-    let off = doc.get("disableAllHooks").and_then(Value::as_bool) == Some(true)
-        || doc.pointer("/hooksConfig/enabled").and_then(Value::as_bool) == Some(false)
-        || doc
-            .pointer("/hooksConfig/disabled")
-            .and_then(Value::as_array)
-            .is_some_and(|d| {
-                d.iter()
-                    .any(|x| x.as_str().is_some_and(|s| s.contains("glassbox")))
-            })
-        || doc.pointer("/features/hooks").and_then(Value::as_bool) == Some(false)
-        || doc.get("env").and_then(Value::as_object).is_some_and(|e| {
-            e.keys()
-                .any(|k| k.to_ascii_uppercase().starts_with("GLASSBOX_"))
-        });
-    (entries, off)
+    (entries, switch_off(doc).is_some())
+}
+
+/// Why a settings document switches glassbox's hooks off, if it does:
+/// Claude Code's `disableAllHooks`, Gemini CLI's `hooksConfig` (all hooks,
+/// or glassbox's by name), Codex's `features.hooks = false`, or a
+/// `GLASSBOX_*` variable in the agent's `env` (which could redirect the
+/// hook).
+pub fn switch_off(doc: &Value) -> Option<&'static str> {
+    if doc.get("disableAllHooks").and_then(Value::as_bool) == Some(true) {
+        return Some("`disableAllHooks` is true");
+    }
+    if doc.pointer("/hooksConfig/enabled").and_then(Value::as_bool) == Some(false) {
+        return Some("`hooksConfig.enabled` is false");
+    }
+    if doc
+        .pointer("/hooksConfig/disabled")
+        .and_then(Value::as_array)
+        .is_some_and(|d| {
+            d.iter()
+                .any(|x| x.as_str().is_some_and(|s| s.contains("glassbox")))
+        })
+    {
+        return Some("`hooksConfig.disabled` lists glassbox");
+    }
+    if doc.pointer("/features/hooks").and_then(Value::as_bool) == Some(false) {
+        return Some("`features.hooks` is false");
+    }
+    if doc.get("env").and_then(Value::as_object).is_some_and(|e| {
+        e.keys()
+            .any(|k| k.to_ascii_uppercase().starts_with("GLASSBOX_"))
+    }) {
+        return Some("its `env` sets a GLASSBOX_ variable");
+    }
+    None
+}
+
+/// [`switch_off`] for a TOML config (Codex's `config.toml`).
+pub fn switch_off_toml(text: &str) -> Option<&'static str> {
+    let doc = toml::from_str::<toml::Value>(text)
+        .ok()
+        .and_then(|t| serde_json::to_value(t).ok())?;
+    switch_off(&doc)
 }
 
 /// The settings file after a structured edit, or `None` if it can't be
@@ -948,12 +976,18 @@ mod tests {
             "d:/profiles/demo/appdata/local/glassbox"
         );
         assert_eq!(norm("\\\\?\\D:\\Profiles\\Demo\\x"), "d:/profiles/demo/x");
-        assert_eq!(norm("\\\\localhost\\d$\\Profiles\\Demo\\x"), "d:/profiles/demo/x");
+        assert_eq!(
+            norm("\\\\localhost\\d$\\Profiles\\Demo\\x"),
+            "d:/profiles/demo/x"
+        );
         assert_eq!(
             norm("D:\\Profiles\\Demo\\file.txt::$DATA"),
             "d:/profiles/demo/file.txt"
         );
-        assert_eq!(norm("D:\\Profiles\\Demo\\dir. \\f"), "d:/profiles/demo/dir/f");
+        assert_eq!(
+            norm("D:\\Profiles\\Demo\\dir. \\f"),
+            "d:/profiles/demo/dir/f"
+        );
         assert_eq!(norm("/private/var/x"), "/var/x");
         assert_eq!(norm("/HOME/DEV/A"), "/home/dev/a");
     }
@@ -1238,5 +1272,24 @@ mod tests {
         ));
         assert!(!is_glassbox_hook_command("glassbox hooks"));
         assert!(!is_glassbox_hook_command("./other hook"));
+    }
+    #[test]
+    fn switch_offs_in_json_and_toml() {
+        assert!(switch_off(&json!({"theme": "dark"})).is_none());
+        for doc in [
+            json!({"disableAllHooks": true}),
+            json!({"hooksConfig": {"enabled": false}}),
+            json!({"hooksConfig": {"disabled": ["glassbox"]}}),
+            json!({"env": {"GLASSBOX_DATA_DIR": "/tmp/demo"}}),
+        ] {
+            assert!(switch_off(&doc).is_some(), "{doc}");
+        }
+        assert!(switch_off(&json!({"hooksConfig": {"disabled": ["other"]}})).is_none());
+        assert_eq!(
+            switch_off_toml("model = \"m\"\n[features]\nhooks = false\n"),
+            Some("`features.hooks` is false")
+        );
+        assert!(switch_off_toml("[features]\nhooks = true\n").is_none());
+        assert!(switch_off_toml("not toml [").is_none());
     }
 }

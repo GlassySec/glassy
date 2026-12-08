@@ -20,7 +20,7 @@ use glassbox_core::ledger::LedgerRecord;
 use glassbox_core::risk::RiskInput;
 
 /// Tool-call kinds counted as "actions" in the sessions list.
-const ACTION_KINDS: [EventKind; 7] = [
+pub(crate) const ACTION_KINDS: [EventKind; 7] = [
     EventKind::ToolCall,
     EventKind::FileEdit,
     EventKind::FileRead,
@@ -285,6 +285,13 @@ impl<'a> IngestWriter<'a> {
         let mut must_checkpoint = false;
         for r in &obs.receipts {
             must_checkpoint |= record_receipt(self.conn, r, &raw_hash)?;
+        }
+        for (session, call) in &obs.hooked_calls {
+            self.conn
+                .prepare_cached(
+                    "INSERT OR IGNORE INTO hooked_calls (session_id, tool_use_id) VALUES (?1, ?2)",
+                )?
+                .execute(params![session, call])?;
         }
         // Last, so the record lists exactly what was stored above.
         self.chain(&obs, &raw_hash)?;

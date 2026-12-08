@@ -380,7 +380,7 @@ fn setup_and_doctor_round_trip() -> R {
     assert!(install.status.success());
     let text = std::fs::read_to_string(&settings)?;
     assert!(
-        text.contains("\"async\": true") && text.contains(" hook\""),
+        text.contains("\"async\": true") && text.contains(" hook --data-dir "),
         "{text}"
     );
     assert!(
@@ -410,10 +410,7 @@ fn setup_and_doctor_round_trip() -> R {
         .arg(&settings)
         .output()?;
     let report = String::from_utf8(doctor.stdout)?;
-    assert!(
-        report.contains("Hook installed for all 7 events"),
-        "{report}"
-    );
+    assert!(report.contains("Claude Code: hooks intact"), "{report}");
     assert!(!report.contains("[FAIL]"), "{report}");
 
     // Broken JSON is never overwritten.

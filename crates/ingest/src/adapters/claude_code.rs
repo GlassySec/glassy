@@ -244,6 +244,7 @@ impl ClaudeCodeAdapter {
             blobs: out.blobs,
             tools: Vec::new(),
             receipts: Vec::new(),
+            hooked_calls: Vec::new(),
         })
     }
 

@@ -89,6 +89,29 @@ pub(crate) fn append_receipt(root: &Path, file: &str, r: &Receipt) -> Result<(),
     Ok(())
 }
 
+/// Record an integrity event (`hook_installed`, `hook_removed`, …) in the
+/// spool; the next import chains it in the ledger.
+pub fn record_integrity(
+    root: &Path,
+    kind: &str,
+    agent: Option<&str>,
+    detail: String,
+    now: i64,
+) -> Result<(), HookError> {
+    append_receipt(
+        root,
+        INTEGRITY_SPOOL,
+        &Receipt::Integrity(IntegrityReceipt {
+            id: format!("int_{}", random_hex(12)?),
+            time: now,
+            kind: kind.to_owned(),
+            agent: agent.map(str::to_owned),
+            session: None,
+            detail,
+        }),
+    )
+}
+
 // ---- policy ------------------------------------------------------------------
 
 /// The policy a decision is made under.

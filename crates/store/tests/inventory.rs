@@ -54,6 +54,7 @@ fn info(event: &str, ts: i64, version: &str, description: &str) -> Observation {
             event_id: Some(EventId(event.into())),
         }],
         receipts: Vec::new(),
+        hooked_calls: Vec::new(),
     }
 }
 

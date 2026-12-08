@@ -4,12 +4,13 @@
 use std::io::IsTerminal;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 mod agents;
 mod demo;
 mod doctor;
 mod install;
+mod integrity;
 mod login;
 mod policy;
 mod server;
@@ -137,6 +138,9 @@ enum Command {
         /// Claude Code settings file to inspect (default as for `setup`).
         #[arg(long)]
         settings: Option<PathBuf>,
+        /// Reinstall glassbox's hooks where they're missing or out of date.
+        #[arg(long)]
+        fix: bool,
     },
     /// Permanently delete all glassbox data on this machine.
     Purge {
@@ -268,7 +272,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
                 setup_cmd(dry_run, remove, settings)
             }
         }
-        Command::Doctor { settings } => doctor_cmd(settings),
+        Command::Doctor { settings, fix } => doctor_cmd(settings, fix),
         Command::Purge { yes } => purge_cmd(yes),
         Command::Demo { port, no_open } => demo_cmd(port, no_open),
         Command::Server { cmd } => server::run(cmd),
@@ -447,6 +451,14 @@ fn import_all(
         println!(
             "Skipped {} malformed lines, {} records of unknown type, {} unreadable files (GLASSBOX_LOG=warn shows where).",
             stats.malformed, stats.unknown, stats.files_failed
+        );
+    }
+    // Tool calls that ran without a decision while hooks were installed.
+    let gaps = store.check_enforcement_gaps(now_ms())?;
+    if gaps > 0 {
+        println!(
+            "{gaps} tool calls ran without a glassbox decision while its hooks were installed (enforcement gaps; `{} doctor` checks the hooks).",
+            product::NAME
         );
     }
     let quarantined = store.quarantine_count()? - quarantined_before;
@@ -707,6 +719,8 @@ fn export_cmd(
 }
 
 fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::Result<ExitCode> {
+    // Only the default file is watched (`up`) and tracked for gaps.
+    let is_default = settings.is_none() || settings == setup::default_settings_path();
     let path = settings
         .or_else(setup::default_settings_path)
         .context("can't find Claude Code's settings; pass --settings PATH")?;
@@ -718,7 +732,17 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
             return Ok(ExitCode::FAILURE);
         }
     };
-    let command = setup::hook_command(&exe);
+    // Pinned to the data directory, as `install` does (self-protection).
+    let data_root = DataDir::resolve()?.root().to_path_buf();
+    let command = install::pinned_command(
+        &setup::hook_command(&exe),
+        install::Target::ClaudeCode,
+        &data_root,
+    );
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
     let plan = match setup::apply(&mut value, (!remove).then_some(command.as_str())) {
         Ok(p) => p,
         Err(e) => {
@@ -736,6 +760,9 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
                 "The glassbox hook is already installed."
             }
         );
+        if !dry_run && is_default {
+            integrity::record_install(&data_root, install::Target::ClaudeCode, !remove, &path, now);
+        }
         return Ok(ExitCode::SUCCESS);
     }
     let list = |events: &[String]| events.join(", ");
@@ -753,7 +780,7 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
     }
     if !remove {
         println!(
-            "Command: {command}  (async, {} s timeout; it never blocks Claude Code)",
+            "Command: {command}  ({} s timeout; it decides before each tool call and only records the other events)",
             setup::HOOK_TIMEOUT_SECS
         );
     }
@@ -765,15 +792,12 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
         );
         return Ok(ExitCode::SUCCESS);
     }
-    let stamp = glassbox_core::time::format_rfc3339_utc(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-            .unwrap_or(0),
-    )
-    .replace(['-', ':'], "");
+    let stamp = glassbox_core::time::format_rfc3339_utc(now).replace(['-', ':'], "");
     let backup = setup::write_settings(&path, &value, &stamp)
         .with_context(|| format!("writing {}", path.display()))?;
+    if is_default {
+        integrity::record_install(&data_root, install::Target::ClaudeCode, !remove, &path, now);
+    }
     match backup {
         Some(b) => println!("Updated {} (backup: {}).", path.display(), b.display()),
         None => println!("Created {}.", path.display()),
@@ -859,7 +883,7 @@ fn setup_otel_cmd(
     Ok(ExitCode::SUCCESS)
 }
 
-fn doctor_cmd(settings: Option<PathBuf>) -> anyhow::Result<ExitCode> {
+fn doctor_cmd(settings: Option<PathBuf>, fix: bool) -> anyhow::Result<ExitCode> {
     let dir = DataDir::resolve()?;
     legacy_data_hint(&dir);
     let settings = settings.or_else(setup::default_settings_path);
@@ -868,7 +892,8 @@ fn doctor_cmd(settings: Option<PathBuf>) -> anyhow::Result<ExitCode> {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0);
-    let checks = doctor::run(&dir, settings.as_deref(), &exe, now);
+    let cwd = std::env::current_dir().ok();
+    let (checks, to_fix) = doctor::run(&dir, settings.as_deref(), &exe, now, cwd.as_deref());
     let mut failed = false;
     for c in &checks {
         let mark = match c.status {
@@ -883,6 +908,28 @@ fn doctor_cmd(settings: Option<PathBuf>) -> anyhow::Result<ExitCode> {
         if let Some(fix) = &c.fix {
             println!("       -> {fix}");
         }
+    }
+    if fix {
+        let mut targets = to_fix;
+        targets.dedup();
+        if targets.is_empty() {
+            println!("\n--fix: nothing to reinstall.");
+        } else {
+            println!(
+                "\n--fix: reinstalling glassbox's hooks for {}.",
+                targets
+                    .iter()
+                    .map(|t| t.label())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            );
+            return install::run(targets, false, false);
+        }
+    } else if !to_fix.is_empty() {
+        println!(
+            "\n`{} doctor --fix` repairs the hooks above.",
+            product::NAME
+        );
     }
     Ok(if failed {
         ExitCode::FAILURE
@@ -1096,7 +1143,29 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
     let mut roots = vec![adapter.root().to_path_buf(), dir.spool_dir()];
     roots.extend(others.roots());
     let root_refs: Vec<&std::path::Path> = roots.iter().map(PathBuf::as_path).collect();
+    let data_root = dir.root().to_path_buf();
+    let cwd = std::env::current_dir().ok();
+    let mut last_hooks: Option<Instant> = None;
+    let mut last_gaps = Instant::now();
     watch::watch(&root_refs, || {
+        // The settings watcher (Phase C, C4b): glassbox's hooks still
+        // installed and switched on in every agent `install` hooked.
+        if last_hooks.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
+            last_hooks = Some(Instant::now());
+            for line in integrity::watch_tick(&data_root, cwd.as_deref(), now_ms()) {
+                println!("{line}");
+            }
+        }
+        if last_gaps.elapsed() >= Duration::from_secs(30) {
+            last_gaps = Instant::now();
+            match store.check_enforcement_gaps(now_ms()) {
+                Ok(n) if n > 0 => println!(
+                    "{n} tool calls ran without a glassbox decision (enforcement gaps; see Findings)."
+                ),
+                Ok(_) => {}
+                Err(e) => tracing::warn!(error = %e, "enforcement-gap check failed"),
+            }
+        }
         let mut writer = IngestWriter::new(&mut store);
         // The spool first: hooks arrive before the transcript catches up.
         let result = spool.poll(&mut writer).and_then(|mut s| {
@@ -1116,6 +1185,14 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
     }
     server.stop();
     Ok(ExitCode::SUCCESS)
+}
+
+/// Wall-clock milliseconds since the Unix epoch.
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0)
 }
 
 /// Best-effort: ask the OS to open `url` in the default browser. The URL is

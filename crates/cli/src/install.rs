@@ -118,7 +118,7 @@ pub fn pinned_command(exe_command: &str, t: Target, data_dir: &std::path::Path) 
 const TIMEOUT_SECS: u64 = 10;
 
 /// Pre-tool events (those that enforce) per agent; the rest only record.
-fn events(t: Target) -> &'static [(&'static str, bool)] {
+pub fn events(t: Target) -> &'static [(&'static str, bool)] {
     match t {
         // Claude Code is handled by setup::apply.
         Target::ClaudeCode => &[],
@@ -270,7 +270,7 @@ pub fn after_install_note(t: Target) -> Option<&'static str> {
 }
 
 /// Whether any rule could stop an action (switches on fail-closed hooks).
-fn policy_enforces() -> bool {
+pub fn policy_enforces() -> bool {
     let Ok(dir) = glassbox_store::DataDir::resolve() else {
         return false;
     };
@@ -311,13 +311,11 @@ pub fn run(
         .context("can't determine glassbox's data directory")?
         .root()
         .to_path_buf();
-    let stamp = glassbox_core::time::format_rfc3339_utc(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-            .unwrap_or(0),
-    )
-    .replace(['-', ':'], "");
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    let stamp = glassbox_core::time::format_rfc3339_utc(now).replace(['-', ':'], "");
     let mut failed = false;
     for t in targets {
         let Some(path) = config_file(t) else {
@@ -358,6 +356,9 @@ pub fn run(
         };
         if plan.is_empty() {
             println!("{}: nothing to do ({}).", t.label(), path.display());
+            if !dry_run {
+                crate::integrity::record_install(&data_root, t, !remove, &path, now);
+            }
             continue;
         }
         let mut what = Vec::new();
@@ -390,6 +391,7 @@ pub fn run(
                 .map(|b| format!(" (backup: {})", b.display()))
                 .unwrap_or_default()
         );
+        crate::integrity::record_install(&data_root, t, !remove, &path, now);
         if !remove && let Some(note) = after_install_note(t) {
             println!("  {note}");
         }

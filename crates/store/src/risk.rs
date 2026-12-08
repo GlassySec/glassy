@@ -84,14 +84,14 @@ pub(crate) const SESSION_RISK_SQL: &str = "UPDATE sessions SET
         FROM events WHERE session_id = ?1 AND risk_max > 0 GROUP BY risk_max))
     WHERE id = ?1";
 
-fn meta(conn: &Connection, key: &str) -> Result<Option<String>, Error> {
+pub(crate) fn meta(conn: &Connection, key: &str) -> Result<Option<String>, Error> {
     Ok(conn
         .prepare_cached("SELECT value FROM meta WHERE key = ?1")?
         .query_row([key], |r| r.get(0))
         .optional()?)
 }
 
-fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<(), Error> {
+pub(crate) fn set_meta(conn: &Connection, key: &str, value: &str) -> Result<(), Error> {
     conn.prepare_cached("INSERT INTO meta (key, value) VALUES (?1, ?2) ON CONFLICT (key) DO UPDATE SET value = excluded.value")?
         .execute([key, value])?;
     Ok(())
@@ -186,7 +186,8 @@ fn reredact_all(conn: &Connection) -> Result<(), Error> {
 /// time order. Returns the number of events that carry a tag.
 fn retag_all(conn: &Connection, rules: &RuleSet) -> Result<u64, Error> {
     conn.execute_batch(
-        "DELETE FROM risk_tags; DELETE FROM seen_entities; UPDATE events SET risk_max = 0 WHERE risk_max <> 0;",
+        "DELETE FROM risk_tags; DELETE FROM seen_entities; UPDATE events SET risk_max = 0 WHERE risk_max <> 0;
+         DELETE FROM meta WHERE key = 'gaps_checked_rowid';",
     )?;
     type Row = (
         String,

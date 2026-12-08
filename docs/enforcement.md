@@ -4,8 +4,8 @@ glassbox can now act **before** an agent's tool call runs, not only record it af
 
 **Status (Phase C):**
 - **Supported now:** Claude Code (C1a); Codex CLI, Cursor and Gemini CLI (C1b). The last three follow their documented hook formats and are still to be confirmed against the real agents (see "Checking the formats" below).
-- **Next:** measuring hook latency (C1c).
-- **Later:** provenance rules, informed approvals, self-protection, SIEM export and the rest of Phase C. See [plan-phase-c.md](plan-phase-c.md).
+- **Also done:** hook latency (C1c), self-protection (C4a) and its detection side (C4b: `doctor`, the settings watcher, enforcement gaps).
+- **Next:** provenance rules (C2), informed approvals (C3), SIEM export and the rest of Phase C. See [plan-phase-c.md](plan-phase-c.md).
 
 ## Decisions
 
@@ -151,7 +151,7 @@ Every decision above `observe`, and every fail-mode decision, leaves a receipt.
   - Codex hooks don't fire for hosted tools such as web search.
   - Gemini CLI reads `@file` references in prompts without a tool call.
   - Codex calls its own hooks "a useful guardrail, not a complete enforcement boundary"; the same is true of glassbox on any agent.
-- **Gemini CLI can switch hooks off:** any settings layer can disable a hook by name, and no hook runs in folders you haven't trusted. `doctor` will check this (C4).
+- **Gemini CLI can switch hooks off:** any settings layer can disable a hook by name, and no hook runs in folders you haven't trusted. `doctor` reports a switch-off in your settings or the current project's; it doesn't check folder trust yet.
 - **`ask` in a session that never prompts** (`bypassPermissions` or `dontAsk`): Claude Code wouldn't show a prompt, so glassbox denies and explains instead. Approving outside the agent comes in C3.
-- **Self-protection is always on** ([self-protection.md](self-protection.md)). Agents can't read glassbox's data, change your policy, remove or switch off glassbox's hooks, or run commands like `glassbox pause`, even while paused. It can't stop processes outside the hook path, such as a script run later or your own shell; detecting those is milestone C4b.
+- **Self-protection is always on** ([self-protection.md](self-protection.md)). Agents can't read glassbox's data, change your policy, remove or switch off glassbox's hooks, or run commands like `glassbox pause`, even while paused. It can't stop processes outside the hook path, such as a script run later or your own shell. Those are detected instead: `doctor`, a settings watcher in `up`, and enforcement-gap findings for tool calls that ran without a decision. See the [bypass catalog](bypass-catalog.md).
 - **A hook sees what the agent sends it.** Commands are parsed (including `bash -c`, `sudo` and PowerShell), but a command built at runtime from variables can hide its target.

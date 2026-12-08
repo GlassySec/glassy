@@ -849,6 +849,7 @@ fn map_span(
         blobs,
         tools,
         receipts: Vec::new(),
+        hooked_calls: Vec::new(),
     })
 }
 
@@ -986,6 +987,7 @@ fn map_log(
         blobs: Vec::new(),
         tools,
         receipts: Vec::new(),
+        hooked_calls: Vec::new(),
     })
 }
 
