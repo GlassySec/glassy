@@ -102,7 +102,8 @@ scan_text() { # $1 = label, stdin = text
         hits="$(printf '%s\n' "$text" | grep -noiE -e "$p" | grep -viE "$allow" | head -3)"
         [ -n "$hits" ] && report "$label: possible personal data: $(printf '%s' "$hits" | tr '\n' ' ')"
     done
-    for p in "${personal_patterns[@]}"; do
+    # ${arr[@]+...}: bash 3.2 (macOS) treats an empty array as unset under set -u.
+    for p in ${personal_patterns[@]+"${personal_patterns[@]}"}; do
         if printf '%s\n' "$text" | grep -qiE -e "$p"; then
             report "$label: matches a personal-identifier pattern from .git/info/safety-patterns"
         fi
