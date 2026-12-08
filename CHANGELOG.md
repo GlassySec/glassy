@@ -10,6 +10,8 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 - Receipts: every decision above observe is recorded, chained in the ledger, and stored in a new `decisions` table; `ask` and `block` receipts are signed, and a checkpoint is forced after each block.
 - Fail modes (open for observe/warn/guide, closed for ask/block, configurable in `[fail]`); a broken `rules.toml` falls back to the last good policy.
 - `glassbox pause` / `resume` (enforcement only; recording continues) and `glassbox policy test`.
+- Codex CLI, Cursor and Gemini CLI: the same decisions through each agent's hooks (exit 2 with a reason to block; Cursor's native ask for shell and MCP), and `glassbox install` to set up all four agents (backed up, idempotent, `--dry-run`, `--remove`; pre-tool hooks fail closed once a rule enforces). Formats follow the agents' docs; `glassbox hook-fields` helps confirm them without sharing data.
+- Hooks called by another agent through Claude Code's settings (Cursor, Devin CLI) are recorded under the right agent.
 
 ### Team server (V1, feature-complete; see docs/team-server.md and docs/v1-dod.md)
 - Storage interfaces, so the same API and UI read from SQLite or Postgres; a Postgres backend (one schema per organization) tested for identical results against SQLite; S3-compatible blob storage (AWS S3, R2, MinIO) with integrity checks on every read.

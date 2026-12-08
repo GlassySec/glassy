@@ -657,3 +657,29 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
      - **The pause file** is MAC'd with `keys/state.key` (created on first pause, owner-only), and its length is capped at 24 h when written and re-checked when read.
      - **Receipt signatures:** `ask` and `block` receipts are signed with the existing checkpoint key when it exists; the hook never creates keys. A checkpoint is forced after each enforced block.
      - **Not changed yet:** the spool file name stays `<session>.jsonl`; the agent prefix comes with C1b's caller identification.
+
+## Phase C, milestone C1b: Codex CLI, Cursor, Gemini CLI
+
+139. **The same decisions through Codex CLI, Cursor and Gemini CLI hooks, `glassbox install` for all four agents, and caller identification. The formats come from the docs, with verification by field names.**
+     - **Protocols** (`crates/hooks/src/agents.rs`, next to `claude.rs`; the runtime in `run_for` is agent-neutral):
+       - **Block:** exit 2 with a non-empty reason on stderr. All three honor it, and an empty reason fails open in Codex and Gemini, so glassbox always writes one. Cursor also gets `permission: deny` with `user_message` and `agent_message`.
+       - **Ask:** Cursor's native ask is used on `beforeShellExecution` and `beforeMCPExecution` only. Everywhere else (Codex, Gemini, Cursor's other tools), `ask` denies with an explanation until out-of-band approval arrives (C3), because their native ask is unsupported, ignored, or can downgrade their own denies.
+       - **Guide:** context before the tool where accepted (Claude Code, Codex), otherwise with the result (Cursor `additional_context`, Gemini `AfterTool`).
+       - **Always answering Cursor:** every Cursor permission hook gets valid JSON (`permission: allow` when nothing applies), because missing or invalid output can block there.
+       - **No double decisions:** Cursor's `preToolUse` skips shell, MCP and reads, since their dedicated hooks decide them once.
+       - **Codex argv commands** (`["bash","-lc","…"]`) are normalized to the script, and `apply_patch` targets come from the patch text (the importer's own `patch_paths`).
+     - **Spooling:**
+       - Non-Claude payload lines are tagged `"agent"` in `spool/<agent>-<session>.jsonl`. The importer skips tagged payload lines, because those sessions come from the agents' own transcripts, but chains their receipts.
+       - Claude Code's spool name is unchanged, so existing cursors stay valid.
+       - The receipts' `event_id` link stays Claude-only for now.
+     - **Caller identification (#133):**
+       - A hook installed for Claude Code that receives a Cursor payload (`cursor_version` or `conversation_id`) uses Cursor's protocol.
+       - With `DEVIN_PROJECT_DIR` set, the call is recorded as Devin and never enforced.
+       - An unknown `--agent` value is recorded, never enforced, so a typo can't block anything.
+       - Copilot CLI identification comes with its adapter (C5).
+     - **`glassbox install`:**
+       - It edits `~/.codex/hooks.json`, `~/.cursor/hooks.json` and `~/.gemini/settings.json`, honoring `CODEX_HOME`, `CURSOR_CONFIG_DIR` and `GEMINI_CLI_HOME`. Claude Code goes through the existing `setup` logic.
+       - It applies the same rules as `setup`, and by default installs for every agent whose config directory exists.
+       - **Fail-closed switches (D2):** pre-tool hooks get `onFailure: block` (Codex) or `failClosed: true` (Cursor) only when the policy has an `ask` or `block` rule at install time. Gemini has no such switch, and Claude Code's isn't set yet. Re-running `install` after changing the policy keeps them in step (`policy set` comes later).
+       - The Gemini hook is named `glassbox`, so `doctor` can check whether it was disabled by name (C4).
+     - **Verifying the formats without sharing data:** the formats follow the docs checked 2026-12-06. `glassbox hook-fields` prints only event and field names, never values, from the payloads received, so the maintainer can confirm the formats against real agents safely. Raw spool lines can hold personal data (Cursor sends `user_email`) and are never shared.

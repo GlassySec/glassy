@@ -133,7 +133,7 @@ pub(crate) fn observation(
 }
 
 /// The event kind of a tool call, across agents' naming conventions.
-pub(crate) fn tool_kind(name: &str) -> EventKind {
+pub fn tool_kind(name: &str) -> EventKind {
     let n = name.to_ascii_lowercase();
     if n.starts_with("mcp__") || n.starts_with("mcp_") {
         return EventKind::McpCall;

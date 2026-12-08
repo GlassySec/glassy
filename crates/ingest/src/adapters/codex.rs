@@ -283,7 +283,7 @@ fn command_of(args: &Value) -> Option<String> {
 }
 
 /// Paths named in an `apply_patch` envelope.
-fn patch_paths(patch: &str) -> Vec<String> {
+pub fn patch_paths(patch: &str) -> Vec<String> {
     patch
         .lines()
         .filter_map(|l| {

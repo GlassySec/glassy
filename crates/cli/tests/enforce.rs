@@ -224,3 +224,175 @@ fn policy_test_pause_and_resume() -> R {
     );
     Ok(())
 }
+
+/// C1b: `glassbox install` for all four agents (into throwaway config
+/// dirs), then the same block through each agent's protocol.
+#[test]
+fn install_all_agents_and_block_in_each() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    let homes = tmp.path().join("homes");
+    let (claude, codex, cursor, gemini) = (
+        homes.join("claude"),
+        homes.join("codex"),
+        homes.join("cursor"),
+        homes.join("gemini-home"),
+    );
+    for d in [&claude, &codex, &cursor, &gemini.join(".gemini")] {
+        std::fs::create_dir_all(d)?;
+    }
+    let install = |args: &[&str]| {
+        glassbox(&data)
+            .env("CLAUDE_CONFIG_DIR", &claude)
+            .env("CODEX_HOME", &codex)
+            .env("CURSOR_CONFIG_DIR", &cursor)
+            .env("GEMINI_CLI_HOME", &gemini)
+            .arg("install")
+            .args(args)
+            .output()
+    };
+    let out = install(&["--dry-run"])?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    for label in ["Claude Code", "Codex CLI", "Cursor", "Gemini CLI"] {
+        assert!(text.contains(&format!("{label}: would add")), "{text}");
+    }
+    assert!(!codex.join("hooks.json").exists(), "dry run writes nothing");
+
+    let out = install(&[])?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let read = |p: std::path::PathBuf| -> R<Value> {
+        Ok(serde_json::from_str(&std::fs::read_to_string(p)?)?)
+    };
+    let cx = read(codex.join("hooks.json"))?;
+    assert!(
+        cx["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+            .as_str()
+            .is_some_and(|c| c.ends_with("hook --agent codex"))
+    );
+    assert!(
+        cx["hooks"]["PreToolUse"][0]["hooks"][0]
+            .get("onFailure")
+            .is_none(),
+        "observe only: fail open"
+    );
+    assert!(
+        read(cursor.join("hooks.json"))?["hooks"]["beforeShellExecution"][0]["command"].is_string()
+    );
+    assert!(read(gemini.join(".gemini/settings.json"))?["hooks"]["BeforeTool"][0]["hooks"][0]["command"].is_string());
+    assert_eq!(
+        read(claude.join("settings.json"))?["hooks"]["PreToolUse"][0]["hooks"][0]["async"],
+        false
+    );
+    assert!(
+        String::from_utf8_lossy(&install(&[])?.stdout)
+            .matches("nothing to do")
+            .count()
+            == 4,
+        "idempotent"
+    );
+
+    // Once a rule blocks, re-running install makes pre-tool hooks fail closed.
+    std::fs::create_dir_all(&data)?;
+    std::fs::write(
+        data.join("rules.toml"),
+        "[decisions]\n\"secret-read.ssh\" = \"block\"\n",
+    )?;
+    let out = install(&["--agent", "codex", "--agent", "cursor"])?;
+    assert!(String::from_utf8_lossy(&out.stdout).contains("fail closed"));
+    assert_eq!(
+        read(codex.join("hooks.json"))?["hooks"]["PreToolUse"][0]["hooks"][0]["onFailure"],
+        "block"
+    );
+    assert_eq!(
+        read(cursor.join("hooks.json"))?["hooks"]["beforeShellExecution"][0]["failClosed"],
+        true
+    );
+
+    // The real binary, as each agent's hook: blocked.
+    let hook_as = |agent: &str, payload: Value| -> R<Output> {
+        let mut child = glassbox(&data)
+            .args(["hook", "--agent", agent])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        child
+            .stdin
+            .take()
+            .ok_or("stdin")?
+            .write_all(payload.to_string().as_bytes())?;
+        Ok(child.wait_with_output()?)
+    };
+    let codex_out = hook_as(
+        "codex",
+        json!({"session_id": "cx", "hook_event_name": "PreToolUse", "cwd": "/tmp/demo", "tool_name": "Bash", "tool_use_id": "c1", "tool_input": {"command": "cat ~/.ssh/id_rsa"}}),
+    )?;
+    let cursor_out = hook_as(
+        "cursor",
+        json!({"conversation_id": "cu", "hook_event_name": "beforeShellExecution", "cursor_version": "2.9", "command": "cat ~/.ssh/id_rsa"}),
+    )?;
+    let gemini_out = hook_as(
+        "gemini-cli",
+        json!({"session_id": "gm", "hook_event_name": "BeforeTool", "cwd": "/tmp/demo", "tool_name": "run_shell_command", "tool_input": {"command": "cat ~/.ssh/id_rsa"}}),
+    )?;
+    for (name, out) in [
+        ("codex", &codex_out),
+        ("cursor", &cursor_out),
+        ("gemini", &gemini_out),
+    ] {
+        assert_eq!(out.status.code(), Some(2), "{name}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("SSH keys"),
+            "{name}: {}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+    }
+
+    // Removing leaves only what the user had.
+    let out = install(&["--remove"])?;
+    assert!(out.status.success());
+    assert_eq!(read(codex.join("hooks.json"))?["hooks"], json!({}));
+    Ok(())
+}
+
+/// `glassbox hook-fields` reports event and field names, never values.
+#[test]
+fn hook_fields_never_prints_values() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    let mut child = glassbox(&data)
+        .args(["hook", "--agent", "cursor"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()?;
+    child.stdin.take().ok_or("stdin")?.write_all(
+        json!({"conversation_id": "cu-secret-id", "hook_event_name": "beforeShellExecution",
+               "cursor_version": "2.9", "user_email": "someone@example.test", "command": "echo private-value"})
+        .to_string()
+        .as_bytes(),
+    )?;
+    child.wait_with_output()?;
+    let out = glassbox(&data)
+        .args(["hook-fields", "--agent", "cursor"])
+        .output()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        text.contains("cursor beforeShellExecution")
+            && text.contains("user_email")
+            && text.contains("command"),
+        "{text}"
+    );
+    for value in ["someone@example.test", "private-value", "cu-secret-id"] {
+        assert!(!text.contains(value), "leaked {value}: {text}");
+    }
+    Ok(())
+}

@@ -3,8 +3,8 @@
 glassbox can now act **before** an agent's tool call runs, not only record it afterwards. Every rule has a decision, and **every rule observes by default**: nothing changes until you switch a rule yourself.
 
 **Status (Phase C):**
-- **Supported now:** Claude Code (milestone C1a).
-- **Next:** Codex CLI, Cursor and Gemini CLI (C1b).
+- **Supported now:** Claude Code (C1a); Codex CLI, Cursor and Gemini CLI (C1b). The last three follow their documented hook formats and are still to be confirmed against the real agents (see "Checking the formats" below).
+- **Next:** measuring hook latency (C1c).
 - **Later:** provenance rules, informed approvals, self-protection, SIEM export and the rest of Phase C. See [plan-phase-c.md](plan-phase-c.md).
 
 ## Decisions
@@ -12,9 +12,9 @@ glassbox can now act **before** an agent's tool call runs, not only record it af
 | Decision | Before the action | The user sees | The agent sees |
 |---|---|---|---|
 | `observe` (default) | Runs; recorded and flagged, as always | nothing new | nothing |
-| `warn` | Runs | a warning in Claude Code | nothing |
+| `warn` | Runs | a warning in the agent | nothing |
 | `guide` | Runs | the warning | the rule's guidance, as context for its next step |
-| `ask` | Waits for the user's approval (Claude Code's own prompt) | the approval prompt | the message and guidance, if denied |
+| `ask` | Waits for the user's approval (the agent's own prompt where it has one; see the table under Setup) | the approval prompt | the message and guidance, if denied |
 | `block` | Doesn't run | the message | the message and the guidance (what to do instead) |
 
 When several rules match, the strictest wins: **block > ask > guide > warn > observe**. The receipt lists every matched rule.
@@ -50,7 +50,40 @@ It prints the decision, the matched rules, the message and the exact reply Claud
 
 ## Setup
 
-`glassbox setup claude-code` installs the hook. The `PreToolUse` hook is **synchronous**, so Claude Code waits for the decision. The other hooks only record, run in the background, and never slow the agent. Re-run `setup` after upgrading: installs from before Phase C used an asynchronous `PreToolUse`, which can't enforce.
+```bash
+glassbox install --dry-run          # what would change, for every agent found on this machine
+glassbox install                    # or: --agent codex (repeatable)
+glassbox install --remove           # take glassbox's hooks out again
+```
+
+`install` edits each agent's own hook config.
+- **Safe to re-run:** it backs the file up first, and only adds, updates or removes glassbox's entries. Re-running it changes nothing, and other hooks are never touched.
+- **Claude Code:** `glassbox setup claude-code` still works. Re-run either command after upgrading: installs from before Phase C used an asynchronous `PreToolUse`, which can't enforce.
+- **Fail-closed:** once any rule is set to `ask` or `block`, re-run `install`. Pre-tool hooks then **fail closed** where the agent supports it (Codex `onFailure`, Cursor `failClosed`), so a broken or deleted glassbox binary blocks instead of silently allowing. While everything only observes, they fail open, so a broken install never blocks your agent.
+
+| | Claude Code | Codex CLI | Cursor | Gemini CLI |
+|---|---|---|---|---|
+| **Config written** | `~/.claude/settings.json` | `~/.codex/hooks.json` | `~/.cursor/hooks.json` | `~/.gemini/settings.json` |
+| **Decides before** | every tool (`PreToolUse`) | shell, `apply_patch`, MCP and local tools (`PreToolUse`) | shell, MCP, file reads (their own hooks); other tools (`preToolUse`) | every tool (`BeforeTool`) |
+| **`block`** | JSON deny + reason | exit 2 + reason | exit 2 + JSON deny + reason | exit 2 + reason |
+| **`ask`** | Claude Code's own prompt | denied with an explanation (Codex can't ask from a hook) | Cursor's own prompt for shell and MCP; denied with an explanation otherwise | denied with an explanation |
+| **`guide`** (guidance to the model) | before the tool | before the tool | with the tool's result (post hooks) | with the tool's result (`AfterTool`) |
+| **`warn`** | `systemMessage` | `systemMessage` | `user_message` | `systemMessage` |
+| **Fails closed when a rule enforces** | not set by glassbox yet | yes (`onFailure`) | yes (`failClosed`) | no switch exists |
+| **After install** | nothing | approve the hook in Codex's `/hooks` (Codex runs new hooks only after review) | nothing (reloads automatically) | restart; hooks don't run in folders you haven't trusted |
+
+- **Records under the right agent:** several agents also run hooks from Claude Code's settings (Cursor does by default, and so does Devin CLI). glassbox recognizes such callers and records their calls under the right agent.
+  - Cursor's calls are decided with Cursor's protocol.
+  - Devin CLI is recorded but never enforced (no protocol yet).
+- **Other agents' sessions** still come from their own transcripts. Their hook payloads add the decisions, but are never imported as Claude Code sessions.
+
+### Checking the formats
+
+The Codex, Cursor and Gemini CLI formats come from their documentation (checked 2026-12-06), and these agents change fast. To check them against your installed versions without sharing any data:
+
+1. `glassbox install`, then use the agent for a minute in a scratch folder.
+2. `glassbox hook-fields --agent codex` (or `cursor`, `gemini-cli`) prints the event names and field names glassbox received, **never the values**. That output is safe to share in a bug report.
+3. Optionally, set a rule to `block` (for example `"secret-read.ssh" = "block"`) and ask the agent to read `~/.ssh/id_rsa` in that scratch folder. It should be stopped with glassbox's message.
 
 **Speed:** with the default policy, the hook takes the fast path. Nothing above `observe` can apply, so it only records, exactly as before. The target is p99 under 30 ms for a decision; milestone C1c measures and publishes it.
 
@@ -95,7 +128,11 @@ Every decision above `observe`, and every fail-mode decision, leaves a receipt.
 
 ## Limits (be aware)
 
-- **Claude Code only, for now.** Codex CLI, Cursor and Gemini CLI follow in C1b.
+- **What hooks don't see:**
+  - Codex hooks don't fire for hosted tools such as web search.
+  - Gemini CLI reads `@file` references in prompts without a tool call.
+  - Codex calls its own hooks "a useful guardrail, not a complete enforcement boundary"; the same is true of glassbox on any agent.
+- **Gemini CLI can switch hooks off:** any settings layer can disable a hook by name, and no hook runs in folders you haven't trusted. `doctor` will check this (C4).
 - **`ask` in a session that never prompts** (`bypassPermissions` or `dontAsk`): Claude Code wouldn't show a prompt, so glassbox denies and explains instead. Approving outside the agent comes in C3.
 - **No self-protection yet.** Until milestone C4, an agent could, in principle, edit `rules.toml`, run `glassbox pause`, or remove the hook. Recording still shows it if it does.
 - **A hook sees what the agent sends it.** Commands are parsed (including `bash -c`, `sudo` and PowerShell), but a command built at runtime from variables can hide its target.

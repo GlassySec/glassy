@@ -136,6 +136,7 @@ pub fn render(action: &Action, o: &Outcome, payload: &[u8]) -> Reply {
     stdout.push(b'\n');
     Reply {
         stdout,
+        stderr: Vec::new(),
         exit_code: 0,
     }
 }

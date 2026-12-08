@@ -9,6 +9,7 @@ use std::time::Instant;
 mod agents;
 mod demo;
 mod doctor;
+mod install;
 mod login;
 mod policy;
 mod server;
@@ -86,7 +87,26 @@ enum Command {
     /// Records the payload, and enforces your policy before tool calls: with
     /// the default policy (everything observes) it never changes what the
     /// agent does. Hard time limit; never hangs the agent.
-    Hook,
+    Hook {
+        /// The agent whose hooks call this: claude-code (default), codex,
+        /// cursor or gemini-cli. Set by `glassbox install`.
+        #[arg(long, default_value = "claude-code")]
+        agent: String,
+    },
+    /// Install glassbox's hooks in your agents (Claude Code, Codex CLI, Cursor,
+    /// Gemini CLI), so your policy decides before tool calls. Default: every
+    /// agent found on this machine.
+    Install {
+        /// Only these agents (repeat for several).
+        #[arg(long, value_enum)]
+        agent: Vec<install::Target>,
+        /// Show what would change without writing anything.
+        #[arg(long)]
+        dry_run: bool,
+        /// Remove glassbox's hooks instead.
+        #[arg(long)]
+        remove: bool,
+    },
     /// Configure an agent to report to glassbox.
     Setup {
         #[arg(value_enum)]
@@ -138,6 +158,13 @@ enum Command {
     },
     /// End a pause early.
     Resume,
+    /// List the event and field names (never values) glassbox received from
+    /// your agents' hooks; safe to share when reporting a format problem.
+    HookFields {
+        /// Only this agent (claude-code, codex, cursor, gemini-cli).
+        #[arg(long)]
+        agent: Option<String>,
+    },
     /// Check what your policy decides, without running anything.
     Policy {
         #[command(subcommand)]
@@ -185,8 +212,8 @@ fn main() -> ExitCode {
 
     // The hook must never fail or slow the agent, so it bypasses everything
     // else (including logging setup) and always exits 0.
-    if matches!(command, Command::Hook) {
-        return ExitCode::from(run_hook());
+    if let Command::Hook { agent } = &command {
+        return ExitCode::from(run_hook(agent));
     }
 
     tracing_subscriber::fmt()
@@ -243,11 +270,17 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Server { cmd } => server::run(cmd),
         Command::Login { server, name } => login::login(&server, name),
         Command::Logout => login::logout(),
+        Command::Install {
+            agent,
+            dry_run,
+            remove,
+        } => install::run(agent, dry_run, remove),
         Command::Pause { for_, reason } => policy::pause(for_, reason),
         Command::Resume => policy::resume(),
+        Command::HookFields { agent } => policy::hook_fields(agent),
         Command::Policy { cmd } => policy::run(cmd),
         Command::Sync => login::sync_cmd(),
-        Command::Hook => Ok(ExitCode::SUCCESS),
+        Command::Hook { .. } => Ok(ExitCode::SUCCESS),
     }
 }
 
@@ -318,7 +351,7 @@ fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
 /// agent's reply on stdout and returns the exit code. Any panic outside the
 /// decision itself (which has its own fail modes) ends silently with 0, so
 /// a glassbox bug never breaks the agent.
-fn run_hook() -> u8 {
+fn run_hook(agent: &str) -> u8 {
     use glassbox_ingest::hook;
     use std::io::Write;
     std::panic::set_hook(Box::new(|_| {}));
@@ -333,13 +366,27 @@ fn run_hook() -> u8 {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
             .unwrap_or(0);
-        Some(glassbox_hooks::run(root.as_deref(), &payload, now, started))
+        // An unknown --agent value records the payload as Claude Code's
+        // would, but never enforces (a typo must not block anything).
+        let installed = glassbox_hooks::agents::AgentKind::parse(agent)
+            .unwrap_or(glassbox_hooks::agents::AgentKind::Unknown);
+        Some(glassbox_hooks::run_for(
+            installed,
+            &|k| std::env::var(k).ok(),
+            root.as_deref(),
+            &payload,
+            now,
+            started,
+        ))
     });
     match reply {
         Ok(Some(r)) => {
             let mut out = std::io::stdout().lock();
             let _ = out.write_all(&r.stdout);
             let _ = out.flush();
+            let mut err = std::io::stderr().lock();
+            let _ = err.write_all(&r.stderr);
+            let _ = err.flush();
             u8::try_from(r.exit_code).unwrap_or(0)
         }
         _ => 0,

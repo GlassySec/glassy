@@ -13,7 +13,7 @@ glassbox records everything your coding agents do (prompts, tool calls, shell co
 - **Secret exposure tracking:** a secret the agent read (a `.env` file, command output, a web page) and later sent over the network, to an MCP server or into a file is flagged, tracked by fingerprint, never by value ([docs/secrets.md](docs/secrets.md)).
 - **Causal chain:** from any risky event, trace back to the prompt, the outside content the agent read (possible injection highlighted, with the web page or file it came from) and the reasoning before it.
 - **Security overview** (the home screen): risky actions, secret reads, possible prompt injection, first contact with new domains and MCP servers, and a live check of the log's integrity. One click to the session and the moment.
-- **Highlights risky actions, and can stop them before they run** if you choose (every rule observes by default; Claude Code today, [docs/enforcement.md](docs/enforcement.md)): secret reads, `rm -rf` outside the project, `curl | sh`, force pushes, package installs and publishes, CI and shell-startup edits, large database reads, and prompt injection in tool output. Each finding says what matched and which **SOC 2 and OWASP Agentic Top 10 controls** it is evidence for ([docs/controls.md](docs/controls.md)).
+- **Highlights risky actions, and can stop them before they run** if you choose (every rule observes by default; Claude Code, Codex CLI, Cursor and Gemini CLI, [docs/enforcement.md](docs/enforcement.md)): secret reads, `rm -rf` outside the project, `curl | sh`, force pushes, package installs and publishes, CI and shell-startup edits, large database reads, and prompt injection in tool output. Each finding says what matched and which **SOC 2 and OWASP Agentic Top 10 controls** it is evidence for ([docs/controls.md](docs/controls.md)).
 - **Makes tampering evident:** a hash chain with signed checkpoints, checked by `glassbox verify` and on the overview.
 - **Replays sessions:** tool calls with their results, shell output and exit codes, inline diffs, nested subagents, and a filter for actions, reasoning and inputs. Keyboard: `j`/`k`, `g`/`G`, `n`/`N`, Ctrl/Cmd+K.
 - **Imports sessions from Claude Code, OpenAI Codex CLI, Gemini CLI and Cursor** (macOS, Linux, Windows), past and live, and keeps history after an agent deletes old transcripts.
@@ -101,6 +101,8 @@ If `glassbox` isn't found afterwards, open a new terminal (it's installed to `~/
 | `purge [--yes]` | Delete glassbox's own data after a typed confirmation. |
 | `policy test '<command>'` | Show what your policy would decide for an action (also `--read PATH`, `--url URL`), without running it ([docs/enforcement.md](docs/enforcement.md)). |
 | `pause [--for 30m]` / `resume` | Suspend enforcement (not recording) for a while, at most 24 hours. |
+| `install [--agent X] [--dry-run] [--remove]` | Install glassbox's hooks in Claude Code, Codex CLI, Cursor and Gemini CLI, so your policy decides before tool calls. |
+| `hook-fields [--agent X]` | List the event and field names (never values) glassbox received from an agent's hooks; safe to share. |
 | `server run\|add-user\|add-org\|add-member\|…` | Preview: run and administer a team server on Postgres, with encryption at rest and retention ([docs/team-server.md](docs/team-server.md)). |
 | `login <server>` / `logout` | Preview: connect this computer to a team server (browser approval), or disconnect and revoke it ([docs/team-server.md](docs/team-server.md)). |
 | `sync` | Upload new activity to the team server now (redacted; `up` does it every 30 s while logged in). |
@@ -169,7 +171,8 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 
 **Next: enforcement, approvals and SIEM export (Phase C, in progress; see [docs/plan-phase-c.md](docs/plan-phase-c.md))**
 - [x] Policy decisions (observe, warn, guide, ask, block) in Claude Code, with receipts in the ledger, fail modes, `pause`, and `policy test` ([docs/enforcement.md](docs/enforcement.md)). Observe stays the default.
-- [ ] The same decisions in Codex CLI, Cursor and Gemini CLI; measured hook latency.
+- [x] The same decisions in Codex CLI, Cursor and Gemini CLI, with `glassbox install` for all four agents (formats from their docs; confirming against the real agents is in progress).
+- [ ] Measured hook latency on Linux, macOS and Windows.
 - [ ] Provenance-aware rules, for example "no secret leaves after a prompt injection".
 - [ ] Informed approvals: the agent's own prompt where it has one, the glassbox UI where it doesn't, each showing why the agent wants to act.
 - [ ] Self-protection: an agent can't switch glassbox off.

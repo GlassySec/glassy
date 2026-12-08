@@ -21,7 +21,14 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 - [x] **Phase C plan (enforcement, approvals, SIEM) approved** 2026-12-07, with every recommended decision adopted (DECISIONS #137, `docs/plan-phase-c.md`). To change one, tell the agent before the milestone that depends on it starts.
 - [x] **Merged the `docs/phase-c-plan` branch** into `main` (2026-12-08). The remote branch can be deleted on GitHub (Branches page); it is fully contained in `main`.
 - [ ] **Re-run `glassbox setup claude-code` after upgrading** (anyone using the hook): Phase C makes the `PreToolUse` hook synchronous so policy can act before a tool runs; older installs keep the asynchronous one until setup runs again.
-- [ ] **Later in Phase C (You):** one session per agent to capture synthetic hook payloads (C1b), and one manual run against each real SIEM (C7b).
+- [ ] **Confirm the Codex, Cursor and Gemini CLI hook formats (You, about 10 minutes per agent you use).** On your machine, in a scratch folder:
+  1. Run `glassbox install`. For Codex, approve the glassbox hook in Codex's `/hooks` screen; for Gemini CLI, restart it and trust the folder.
+  2. Ask the agent to do a few things: run `ls`, read a file, edit a file.
+  3. Run `glassbox hook-fields`, which prints field names only, never values, and paste the output to the agent.
+  4. Optional: put `[decisions]` `"secret-read.ssh" = "block"` in `rules.toml` (in the data directory), ask the agent to read `~/.ssh/id_rsa`, and report whether it was stopped.
+
+  Never share raw spool files: they can contain personal data (Cursor's include your email address).
+- [ ] **Later in Phase C (You):** one manual run against each real SIEM (C7b).
 - [ ] **Optional (You):** an IANA private enterprise number and Microsoft's ASIM vendor registration (D15).
 - [ ] **Confirm the name.** The package is `glassbox-agent` and the command is `glassbox` (DECISIONS #82). If it changes again, tell the agent; `docs/RENAMING.md` describes how.
 - [x] **Copyright holder:** "The glassbox authors" (`LICENSE` and `NOTICE` are in place). Change it only if you want a company name there later.

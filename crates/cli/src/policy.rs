@@ -175,6 +175,78 @@ pub fn run(cmd: PolicyCmd) -> anyhow::Result<ExitCode> {
     }))
 }
 
+/// `glassbox hook-fields`: the event names and field names (never values)
+/// glassbox has received from an agent's hooks, so a maintainer can confirm
+/// the payload format against real agents without sharing any data.
+pub fn hook_fields(agent: Option<String>) -> anyhow::Result<ExitCode> {
+    use std::collections::{BTreeMap, BTreeSet};
+    let dir = DataDir::resolve()?;
+    let mut by_event: BTreeMap<(String, String), BTreeSet<String>> = BTreeMap::new();
+    fn keys(prefix: &str, v: &serde_json::Value, out: &mut BTreeSet<String>, depth: usize) {
+        if let serde_json::Value::Object(m) = v {
+            for (k, child) in m {
+                let path = if prefix.is_empty() {
+                    k.clone()
+                } else {
+                    format!("{prefix}.{k}")
+                };
+                out.insert(path.clone());
+                if depth < 2 {
+                    keys(&path, child, out, depth + 1);
+                }
+            }
+        }
+    }
+    for f in std::fs::read_dir(dir.spool_dir())
+        .into_iter()
+        .flatten()
+        .flatten()
+    {
+        for line in std::fs::read_to_string(f.path())
+            .unwrap_or_default()
+            .lines()
+        {
+            let Ok(rec) = serde_json::from_str::<serde_json::Value>(line) else {
+                continue;
+            };
+            let Some(payload) = rec.get("payload") else {
+                continue;
+            };
+            let who = rec
+                .get("agent")
+                .and_then(|a| a.as_str())
+                .unwrap_or("claude-code")
+                .to_owned();
+            if agent.as_deref().is_some_and(|a| a != who) {
+                continue;
+            }
+            // Event names are protocol constants, not user data.
+            let event: String = payload
+                .get("hook_event_name")
+                .and_then(|e| e.as_str())
+                .unwrap_or("?")
+                .chars()
+                .filter(|c| c.is_ascii_alphanumeric() || *c == '_')
+                .take(40)
+                .collect();
+            keys("", payload, by_event.entry((who, event)).or_default(), 0);
+        }
+    }
+    if by_event.is_empty() {
+        println!(
+            "No hook payloads recorded yet. Install the hooks (`glassbox install`), use the agent, then run this again."
+        );
+        return Ok(ExitCode::SUCCESS);
+    }
+    println!("Field names only (no values) of the hook payloads glassbox received:");
+    for ((who, event), fields) in by_event {
+        println!("\n{who} {event}:");
+        for f in fields {
+            println!("  {f}");
+        }
+    }
+    Ok(ExitCode::SUCCESS)
+}
 #[cfg(test)]
 mod tests {
     use super::*;

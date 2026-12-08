@@ -19,6 +19,10 @@ use glassbox_core::{Agent, Event, Session, Source, TokenUsage};
 pub use adapters::claude_code::ClaudeCodeAdapter;
 pub use adapters::claude_hook::HookSpoolAdapter;
 pub use adapters::codex::CodexAdapter;
+/// Paths named in a Codex `apply_patch` envelope.
+pub use adapters::codex::patch_paths;
+/// How every adapter classifies a tool name (shared with the hook runtime).
+pub use adapters::common::tool_kind;
 pub use adapters::cursor::CursorAdapter;
 pub use adapters::gemini::GeminiAdapter;
 pub use jsonl::FileCursor;

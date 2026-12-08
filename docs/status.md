@@ -1,6 +1,6 @@
 # Status and handoff
 
-_Last updated: 2026-12-08: **Phase C is in progress. The plan is merged into `main`; milestone C1a (decisions before the action in Claude Code) is done (DECISIONS #138). C1b (Codex, Cursor, Gemini CLI) is next.**_
+_Last updated: 2026-12-08: **Phase C is in progress. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `glassbox install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `glassbox hook-fields`. C1c (latency) is next.**_
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For Phase C, start with the next section.
 
 ## Resume here: Phase C (state at end of 2026-12-07)
@@ -10,7 +10,9 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
 - **Phase C is in progress: C1a is done** (DECISIONS #138, `docs/enforcement.md`).
   - Policy decisions before the action work in Claude Code: rules can `observe` (default), `warn`, `guide`, `ask` or `block`. Receipts are chained in the ledger, with fail modes, last-known-good policy, `pause`/`resume` and `policy test`.
   - The plan (research, design, every recommended decision adopted, DECISIONS #137) is merged into `main`; the branch `docs/phase-c-plan` is no longer needed.
-  - **Next: C1b** (Codex CLI, Cursor, Gemini CLI). It starts by re-checking the fast-moving facts in item 6 below, and needs the maintainer for one synthetic payload capture per agent.
+  - **C1b's code is done** (DECISIONS #139): the same decisions in Codex CLI, Cursor and Gemini CLI, `glassbox install` for all four, and caller identification.
+    - **Still open:** confirming those three formats against the real agents. The maintainer runs `glassbox install`, uses each agent briefly, and shares the output of `glassbox hook-fields` (field names only, never values).
+  - **Next: C1c** (hook latency). Fix anything `hook-fields` shows as different when the maintainer reports.
 - **V1 Phases A and B are done** (see "Earlier handoff" below). Nothing in Phase C changes them yet.
 - **Read in this order:**
   1. `docs/plan-phase-c.md`, the design. Its last three sections ("Milestones", "Decisions (adopted 2026-12-07)", "What Phase C does not do") are the short version.
@@ -40,7 +42,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
 | Order | Milestone | Size | Status |
 |---|---|---|---|
 | 1 | C1a decision engine and Claude Code protocol, receipts, fail modes, `pause`, `policy test` | L | **done** (DECISIONS #138, `docs/enforcement.md`) |
-| 2 | C1b Codex, Cursor and Gemini CLI protocols, caller identification, `install` for all four | L | not started |
+| 2 | C1b Codex, Cursor and Gemini CLI protocols, caller identification, `install` for all four | L | **code done** (#139); confirming the formats against the real agents waits on the maintainer (`glassbox hook-fields`) |
 | 3 | C1c hook latency benchmark and fast path | M | not started |
 | 4 | C4 self-protection | L | not started |
 | 5 | C2 provenance (session context, named conditions) | M | not started |
@@ -80,15 +82,15 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
    - **Its done-when:** `crates/cli/tests/enforce.rs`, the real binary blocking `cat ~/.ssh/id_rsa` at `block`, allowing and flagging it at `observe`, with the decision in the ledger.
    - **Golden protocol tests:** `crates/hooks/tests/claude.rs`.
 2. **Changing a decision is still possible.** Append a new DECISIONS entry before the milestone that depends on it starts. Don't edit #124–#138, because DECISIONS is append-only. Then update the plan to match.
-3. **C1b is next.** It needs the dev container; check `GLASSBOX_IN_CONTAINER` first. It builds:
-   - Codex, Cursor and Gemini CLI protocols in `crates/hooks` (next to `claude.rs`; the runtime in `lib.rs` is agent-neutral);
-   - caller identification (#133), with spool files named `<agent>-<session>.jsonl`;
-   - `install` for all four agents.
-
-   Starting points:
-   - `glassbox_hooks::run` and `claude::{action, render}`;
-   - `setup.rs`, which now installs a synchronous `PreToolUse` (`is_async`);
-   - the existing Codex, Gemini and Cursor transcript adapters in `crates/ingest/src/adapters/`.
+3. **C1b's code is done; C1c is next.** It needs the dev container; check `GLASSBOX_IN_CONTAINER` first.
+   - **Where C1b lives:** protocols in `crates/hooks/src/agents.rs`, the runtime in `run_for`, `install` in `crates/cli/src/install.rs`, and `hook-fields` in `crates/cli/src/policy.rs`.
+   - **Its tests:** `crates/hooks/tests/agents.rs` (golden), and `crates/cli/tests/enforce.rs` (install, then the real binary as each agent's hook).
+   - **When the maintainer shares `hook-fields` output:** adjust the parsers (`codex_action`, `cursor_action`, `gemini_action`) and add golden cases built from the reported field names, never from raw payloads.
+   - **C1c builds:**
+     - a `bench-hook` harness spawning the real binary;
+     - compiling regexes lazily for rules the prefilter selects;
+     - a CI job on three OSes;
+     - the numbers, published in `docs/enforcement.md`.
 4. **Then the remaining milestones**, in the order above. Each one ends with the usual `CLAUDE.md` workflow: checks, docs, README, this file, and a commit.
 5. **Some steps need the maintainer** (accounts and services glassbox doesn't have):
    - in C1b, one session per agent (Codex, Cursor, Gemini CLI) to capture synthetic hook payloads, and later one for Copilot CLI in C5;

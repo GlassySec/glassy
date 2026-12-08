@@ -17,6 +17,7 @@
 //! Only Claude Code's protocol is implemented so far (C1b adds Codex,
 //! Cursor and Gemini CLI). See `docs/enforcement.md`.
 
+pub mod agents;
 pub mod claude;
 pub mod pause;
 
@@ -242,6 +243,23 @@ pub struct Outcome {
     pub fail: Option<FailInfo>,
 }
 
+impl Outcome {
+    /// Nothing matched above observe.
+    pub fn allowed(paused: bool) -> Self {
+        Outcome {
+            verdict: Verdict {
+                decision: Decision::Observe,
+                rules: Vec::new(),
+                message: String::new(),
+                guidance: String::new(),
+            },
+            enforced: false,
+            paused,
+            fail: None,
+        }
+    }
+}
+
 /// Decide, with fail modes: run `eval` within [`BUDGET`]; if it panics or
 /// runs out of time, apply the configured fail mode for the strictest rule
 /// that could apply to this action.
@@ -397,6 +415,8 @@ pub fn receipt(
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reply {
     pub stdout: Vec<u8>,
+    /// Read by agents that take a deny reason from stderr (exit code 2).
+    pub stderr: Vec<u8>,
     pub exit_code: i32,
 }
 
@@ -405,19 +425,93 @@ pub struct Reply {
 /// data directory; without one, the payload is still answered (built-in
 /// rules, which only observe) but nothing is recorded.
 pub fn run(root: Option<&Path>, payload: &[u8], now: i64, started: Instant) -> Reply {
+    run_for(
+        agents::AgentKind::ClaudeCode,
+        &|k| std::env::var(k).ok(),
+        root,
+        payload,
+        now,
+        started,
+    )
+}
+
+/// `<agent>-<session>.jsonl` for agents other than Claude Code (whose spool
+/// files keep their pre-Phase C name), with unsafe characters replaced.
+fn agent_spool_file(agent: agents::AgentKind, session: &str) -> String {
+    let safe: String = session
+        .chars()
+        .take(128)
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
+    format!(
+        "{}-{}.jsonl",
+        agent.as_str(),
+        if safe.is_empty() { "unknown" } else { &safe }
+    )
+}
+
+/// [`run`] for a hook installed for `installed`. The real caller is
+/// identified first (several agents run Claude Code's hooks); a caller
+/// without a protocol is recorded under its own name and never enforced.
+#[allow(clippy::too_many_arguments)]
+pub fn run_for(
+    installed: agents::AgentKind,
+    env: &dyn Fn(&str) -> Option<String>,
+    root: Option<&Path>,
+    payload: &[u8],
+    now: i64,
+    started: Instant,
+) -> Reply {
+    use agents::AgentKind;
     let deadline = started + glassbox_ingest::hook::DEADLINE;
-    let spool_line = glassbox_ingest::hook::spool_line(payload, now);
-    let spool_file = glassbox_ingest::hook::spool_file_name(payload);
+    let value: serde_json::Value =
+        serde_json::from_slice(payload).unwrap_or(serde_json::Value::Null);
+    let agent = agents::identify(installed, &value, env);
+    let mut spool_line = glassbox_ingest::hook::spool_line(payload, now);
+    let spool_file = if agent == AgentKind::ClaudeCode {
+        glassbox_ingest::hook::spool_file_name(payload)
+    } else {
+        // Tag the line, so the importer never reads it as Claude Code's.
+        if let Ok(serde_json::Value::Object(mut m)) =
+            serde_json::from_slice::<serde_json::Value>(&spool_line)
+        {
+            m.insert("agent".into(), serde_json::json!(agent.as_str()));
+            spool_line = serde_json::to_vec(&m).unwrap_or_default();
+            spool_line.push(b'\n');
+        }
+        let session = ["session_id", "conversation_id"]
+            .iter()
+            .find_map(|k| value.get(*k).and_then(serde_json::Value::as_str))
+            .unwrap_or("");
+        agent_spool_file(agent, session)
+    };
     // Spool first: a crash below still leaves the record.
     if let Some(root) = root {
         let spool = root.join("spool");
-        if spool.is_dir() || std::fs::create_dir_all(&spool).is_ok() {
-            let _ = glassbox_store::paths::restrict_dir(&spool);
+        let ready = spool.is_dir()
+            || (std::fs::create_dir_all(&spool).is_ok()
+                // Only when created: on Windows this spawns `icacls`, far too
+                // slow to run on every tool call.
+                && glassbox_store::paths::restrict_dir(&spool).is_ok());
+        if ready {
             let _ = glassbox_ingest::hook::append_line(&spool, &spool_file, &spool_line, deadline);
         }
     }
-    let Some(action) = claude::action(&spool_line) else {
+    if !agent.enforces() {
         return Reply::default();
+    }
+    let action = match agent {
+        AgentKind::ClaudeCode => claude::action(&spool_line),
+        other => agents::action(other, &value, now),
+    };
+    let Some(action) = action else {
+        return agents::nothing_to_decide(agent, &value);
     };
     let policy = match root {
         Some(r) => load_policy(r, now),
@@ -435,7 +529,7 @@ pub fn run(root: Option<&Path>, payload: &[u8], now: i64, started: Instant) -> R
         .strictest_for(action.phase, e.kind, e.tool_name.as_deref())
         == Decision::Observe
     {
-        return Reply::default();
+        return render(agent, &action, &Outcome::allowed(paused), payload, &value);
     }
     let fingerprint = policy.rules.fingerprint().to_owned();
     let source = policy.source;
@@ -456,7 +550,20 @@ pub fn run(root: Option<&Path>, payload: &[u8], now: i64, started: Instant) -> R
     {
         let _ = append_receipt(root, &spool_file, &Receipt::Decision(Box::new(r)));
     }
-    claude::render(&action, &outcome, payload)
+    render(agent, &action, &outcome, payload, &value)
+}
+
+fn render(
+    agent: agents::AgentKind,
+    action: &Action,
+    outcome: &Outcome,
+    payload: &[u8],
+    value: &serde_json::Value,
+) -> Reply {
+    match agent {
+        agents::AgentKind::ClaudeCode => claude::render(action, outcome, payload),
+        other => agents::render(other, action, outcome, value),
+    }
 }
 
 /// For `glassbox policy test`: decide `payload` without spooling or

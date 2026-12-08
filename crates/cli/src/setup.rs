@@ -65,6 +65,12 @@ pub fn hook_command(exe: &Path) -> String {
 /// Does `cmd` run `glassbox hook` (any path, quoted or not), or the
 /// pre-rename `blackbox hook`?
 pub fn is_glassbox_hook(cmd: &str) -> bool {
+    // `… hook`, or `… hook --agent <name>` (Phase C installs).
+    let cmd = cmd.trim();
+    let cmd = match cmd.rsplit_once(" --agent ") {
+        Some((head, agent)) if !agent.trim().is_empty() && !agent.contains(' ') => head,
+        _ => cmd,
+    };
     let Some(prog) = cmd.trim().strip_suffix(" hook") else {
         return false;
     };

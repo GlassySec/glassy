@@ -89,6 +89,9 @@ fn observe_by_default_changes_nothing() -> R {
 fn block_denies_with_message_and_guidance_and_leaves_a_receipt() -> R {
     let tmp = tempfile::tempdir()?;
     rules(tmp.path(), "[decisions]\n\"secret-read.ssh\" = \"block\"\n")?;
+    // Warm-up: the first call creates (and, on Windows, locks down) the
+    // spool folder; that one-time setup is not part of a decision.
+    run(Some(tmp.path()), &pre("true", "t0"), NOW, Instant::now());
     let started = Instant::now();
     let reply = run(
         Some(tmp.path()),
