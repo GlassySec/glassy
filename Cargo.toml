@@ -29,7 +29,7 @@ glassbox-hooks = { path = "crates/hooks" }
 glassbox-server = { path = "crates/server" }
 
 serde = { version = "1.0.229", features = ["derive"] }             # (de)serialization of every model type
-serde_json = { version = "1.0.154", features = ["preserve_order"] }  # transcripts, API; preserve_order keeps users' settings.json key order on `setup`
+serde_json = { version = "1.0.157", features = ["preserve_order"] }  # transcripts, API; preserve_order keeps users' settings.json key order on `setup`
 sha2 = "0.11.2"                                                    # event ids, blob addresses, hash chain
 hex = "0.4.3"                                                      # hex digests
 thiserror = "2.0.21"                                               # library error types
