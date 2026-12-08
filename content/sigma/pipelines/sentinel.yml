@@ -1,0 +1,15 @@
+name: glassbox to Microsoft Sentinel (Glassbox_CL)
+priority: 20
+transformations:
+    - id: glassbox_sentinel_fields
+      type: field_name_mapping
+      mapping:
+          type: EventType
+          rules.id: RuleName
+          decision: AdditionalFields.decision
+          enforced: AdditionalFields.enforced
+          integrity_kind: AdditionalFields.integrity_kind
+          session_id: AdditionalFields.session_id
+          approval.step: AdditionalFields.approval.step
+          approval.verdict: AdditionalFields.approval.verdict
+          approval.suspicious: AdditionalFields.approval.suspicious

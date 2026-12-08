@@ -184,7 +184,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] Hook integrity in `glassbox doctor` (with `--fix`), a settings watcher in `glassbox up`, and findings for tool calls that ran without a decision ([bypass catalog](docs/bypass-catalog.md)).
 - [x] SIEM export framework: OCSF (file, HTTP), S3 archive, OTLP and Standard Webhooks, durable and off the hook path ([docs/siem.md](docs/siem.md)).
 - [x] SIEM destinations: Splunk HEC, Microsoft Sentinel (ASIM, with a DCR template), Elastic (ECS), Datadog, and syslog over TLS with CEF.
-- [ ] A tested Sigma detection pack for Splunk, Sentinel and Elastic.
+- [x] A tested Sigma detection pack (`content/`), with pipelines for Splunk, Sentinel and Elastic.
 - [ ] Signed team policy, team approvals and managed installs; signed evidence bundles with a standalone verifier.
 
 **Later**

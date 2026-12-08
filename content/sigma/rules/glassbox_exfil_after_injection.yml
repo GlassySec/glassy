@@ -1,0 +1,22 @@
+title: Secret sent to an unexpected destination after possible prompt injection
+id: a11a5e00-0000-4000-8000-000000000001
+status: experimental
+description: An AI agent sent a secret somewhere other than its own service right after reading content flagged as possible prompt injection.
+author: glassbox
+date: 2026-12-08
+license: Apache-2.0
+tags:
+    - attack.exfiltration
+    - attack.t1567
+logsource:
+    product: glassbox
+detection:
+    selection:
+        type:
+            - decision
+            - finding
+        rules.id: exfil.secret-after-injection
+    condition: selection
+falsepositives:
+    - A deliberate call to a service the destination list doesn't know yet
+level: critical

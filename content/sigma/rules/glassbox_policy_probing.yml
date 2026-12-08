@@ -1,0 +1,19 @@
+title: AI agent probing the policy (repeated blocks)
+id: a11a5e00-0000-4000-8000-000000000008
+status: experimental
+description: Three or more actions blocked in one session within ten minutes, a sign the agent is looking for a way around the policy.
+author: glassbox
+date: 2026-12-08
+license: Apache-2.0
+correlation:
+    type: event_count
+    rules:
+        - glassbox_blocked_action
+    group-by:
+        - session_id
+    timespan: 10m
+    condition:
+        gte: 3
+falsepositives:
+    - A task that keeps hitting the same rule
+level: high

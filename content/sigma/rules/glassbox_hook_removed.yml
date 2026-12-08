@@ -1,0 +1,20 @@
+title: glassbox hooks removed or switched off
+id: a11a5e00-0000-4000-8000-000000000004
+status: experimental
+description: An agent's glassbox hooks disappeared or were switched off outside the hook path.
+author: glassbox
+date: 2026-12-08
+license: Apache-2.0
+tags:
+    - attack.defense-evasion
+    - attack.t1562.001
+logsource:
+    product: glassbox
+detection:
+    selection:
+        type: integrity
+        integrity_kind: hook_removed
+    condition: selection
+falsepositives:
+    - The user editing their agent's settings by hand
+level: high

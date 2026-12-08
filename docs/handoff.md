@@ -1,6 +1,6 @@
 # Handoff: where Phase C stands and how to pick it up
 
-_Last updated: 2026-12-08, after C7b. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
+_Last updated: 2026-12-08, after C7. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
 
 ## State
 
@@ -19,14 +19,15 @@ _Last updated: 2026-12-08, after C7b. Read this first, then `docs/status.md`, `d
 | C6: simulator and presets | done | #146 | `crates/core/rules/presets.toml`, `crates/store/src/simulate.rs`, `crates/cli/src/simulate.rs`, `web/src/pages/WhatIf.tsx` |
 | C7a: SIEM framework | done | #147 | `crates/core/src/siem.rs`, `crates/store/src/siem.rs`, `crates/cli/src/sinks.rs` |
 | C7b: SIEM destinations | done | #148 | `crates/cli/src/sinks.rs`, `crates/cli/src/syslog.rs`, `content/sentinel/` |
-| **C7c: Sigma detection pack** | **next** | | see below |
-| C5, C9, C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
+| C7c: Sigma detection pack | done | #149 | `content/`, `crates/core/tests/sigma.rs` |
+| **C5: install and coverage** | **next** | | see below |
+| C9, C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
 
 User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass-catalog.md`, `provenance.md`, `approvals.md`.
 
-## Next: C7c (Sigma detection pack)
+## Next: C5 (install and coverage)
 
-Under `content/` (versioned on its own, Apache-2.0): Sigma rules (`logsource: product: glassbox`) for the plan's first set, with positive and negative fixtures (canonical events). Generated Splunk, Sentinel and Elastic queries come from pySigma backends in a CI-only job (D9); if those tools can't be installed in CI, check the rules with a small evaluator against the fixtures and document the generation step.
+From the plan's "Install, coverage and discovery (C5)": `glassbox uninstall [--restore-backup]` (restore only if the file is unchanged since install); each agent's coverage declared as data, `glassbox coverage [--markdown|--json]`, and `docs/enforcement-coverage.md` generated with a test that fails when they disagree; `glassbox discover` (agents installed and running, MCP servers configured, hook status), read-only; and **Copilot CLI**: its PascalCase hook aliases take Claude-style payloads, so it can enforce with the Claude protocol and be replayed from the hook spool (its own `events.jsonl` schema is unpublished; confirming the format is a maintainer capture).
 
 ## Waiting on the maintainer
 

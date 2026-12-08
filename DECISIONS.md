@@ -870,3 +870,14 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
        - A TLS mock test would need a certificate fixture; the framing and CEF are tested over TCP, and TLS is in the real-service manual runs.
      - **Datadog's 18-hour limit:** older events are sent with the arrival time and `original_time`, rather than routed elsewhere. S3 is there for archives.
      - **Not yet:** the IANA enterprise number for a `glassbox@<PEN>` structured-data element (D15, a maintainer step), and Splunk's `TA-glassbox` add-on (C7c, with the content pack).
+
+## Phase C, milestone C7c: detection content pack
+
+149. **The Sigma rules are checked in CI by a small Rust evaluator over their fixtures. Conversion to Splunk, Sentinel and Elastic with pySigma is a workflow run by hand, not part of CI** (adjusts D9).
+     - **Why not pySigma in CI:** D9 wanted `sigma check`/`sigma match` in a CI-only job, pinned with hashes. This dev container can't reach PyPI (firewall, as designed), so hashes can't be generated or the job tried here. A CI job that can't be run locally would either fail or have to be soft. And without a `match` step it wouldn't test positives and negatives, which is the done-when.
+     - **The evaluator** (`crates/core/tests/sigma.rs`) implements exactly the Sigma features the rules use: dotted fields that descend into arrays, equality and `startswith`/`endswith`/`contains` (case-insensitive), lists as OR, `and`/`or`/`not` conditions, and the `event_count` and `temporal_ordered` correlations.
+       - It parses a YAML subset (block maps, block lists, scalars), so no YAML dependency is added. The rules are written in that subset.
+       - It also checks every fixture deserializes as a canonical `SecurityEvent`, and that every rule has the required metadata, the Apache-2.0 license, a unique id and both fixture files.
+     - **Rule ids** share the fixed synthetic prefix `a11a5e00-0000-4000-8000-`. The public-safety scanner flags UUIDs (real session ids) and now allows exactly that prefix.
+     - **Conversion:** `.github/workflows/content.yml` (`workflow_dispatch`, read-only permissions) installs `sigma-cli` and the backends from `content/sigma/requirements.txt`, then runs `sigma check` and the conversions with our pipelines into an artifact, which is reviewed before it's committed. Pinning exact versions with hashes is a maintainer step, since it needs PyPI.
+     - **Dashboards:** a Splunk Simple XML dashboard and Sentinel hunting KQL for now. A Sentinel workbook and a Kibana dashboard need a real workspace to export from; they come with the manual SIEM runs. Splunk's `TA-glassbox` add-on is the generated `savedsearches.conf` plus the dashboard, packaged when a maintainer has a Splunk instance to test it.

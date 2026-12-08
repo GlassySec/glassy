@@ -1,0 +1,24 @@
+// glassbox hunting queries for Microsoft Sentinel (table Glassbox_CL; see
+// content/sentinel/glassbox-dcr.json and docs/siem.md).
+
+// Actions glassbox blocked, by rule, last 7 days.
+Glassbox_CL
+| where TimeGenerated > ago(7d) and EventType == "decision" and EventResult == "Failure"
+| summarize Blocked = count() by RuleName
+| order by Blocked desc
+
+// Secrets sent after possible prompt injection.
+Glassbox_CL
+| where RuleName == "exfil.secret-after-injection"
+| project TimeGenerated, ActingAppName, EventMessage, Session = tostring(AdditionalFields.session_id)
+
+// Hooks removed, history reset, enforcement gaps.
+Glassbox_CL
+| where EventType == "integrity" or RuleName startswith "integrity."
+| project TimeGenerated, EventType, RuleName, Kind = tostring(AdditionalFields.integrity_kind), EventMessage
+
+// Approvals: how long people take to answer, and suspiciously fast answers.
+Glassbox_CL
+| where EventType == "approval" and tostring(AdditionalFields.approval.step) == "answered"
+| extend AnswerMs = toint(AdditionalFields.approval.answer_ms), Suspicious = tobool(AdditionalFields.approval.suspicious)
+| summarize Answers = count(), MedianMs = percentile(AnswerMs, 50), Suspicious = countif(Suspicious) by bin(TimeGenerated, 1d)

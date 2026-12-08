@@ -1,0 +1,20 @@
+title: AI agent tried to switch glassbox off
+id: a11a5e00-0000-4000-8000-000000000003
+status: experimental
+description: glassbox's self-protection stopped an agent from touching its data, hooks, policy or commands.
+author: glassbox
+date: 2026-12-08
+license: Apache-2.0
+tags:
+    - attack.defense-evasion
+    - attack.t1562
+logsource:
+    product: glassbox
+detection:
+    selection:
+        type: decision
+        rules.id|startswith: self-protection.
+    condition: selection
+falsepositives:
+    - An agent asked by the user to change glassbox's settings
+level: high

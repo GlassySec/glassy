@@ -1,0 +1,6 @@
+name: glassbox to Elastic (logs-glassbox.*)
+priority: 20
+transformations:
+    - id: glassbox_elastic_fields
+      type: field_name_prefix
+      prefix: glassbox.

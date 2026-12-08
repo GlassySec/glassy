@@ -1,0 +1,4 @@
+{"id":"e15380","type":"decision","time":1790000000000,"severity":"high","agent":"claude-code","session_id":"sess-p","rules":[{"id":"secret-read.ssh"}],"product_version":"0.2.0","decision":"block","enforced":true}
+{"id":"e32758","type":"decision","time":1790000060000,"severity":"high","agent":"claude-code","session_id":"sess-p","rules":[{"id":"secret-read.ssh"}],"product_version":"0.2.0","decision":"block","enforced":true}
+{"id":"e11693","type":"decision","time":1790000120000,"severity":"high","agent":"claude-code","session_id":"sess-p","rules":[{"id":"secret-read.ssh"}],"product_version":"0.2.0","decision":"block","enforced":true}
+{"id":"e22393","type":"decision","time":1790000000000,"severity":"high","agent":"claude-code","session_id":"sess-q","rules":[{"id":"secret-read.ssh"}],"product_version":"0.2.0","decision":"block","enforced":true}

@@ -1,0 +1,21 @@
+title: Tool call ran without a glassbox decision
+id: a11a5e00-0000-4000-8000-000000000005
+status: experimental
+description: While glassbox's hooks were installed, an agent's tool call ran without reaching the hook, or a whole session ran without it.
+author: glassbox
+date: 2026-12-08
+license: Apache-2.0
+tags:
+    - attack.defense-evasion
+logsource:
+    product: glassbox
+detection:
+    selection:
+        type: finding
+        rules.id:
+            - integrity.enforcement_gap
+            - integrity.unhooked_session
+    condition: selection
+falsepositives:
+    - Sessions started before the hooks were installed
+level: high

@@ -1,0 +1,2 @@
+{"id":"e2727","type":"finding","time":1790000000000,"severity":"high","agent":"claude-code","session_id":"sess-a","rules":[{"id":"integrity.enforcement_gap"}],"product_version":"0.2.0"}
+{"id":"e2246","type":"finding","time":1790000000000,"severity":"high","agent":"claude-code","session_id":"sess-a","rules":[{"id":"integrity.unhooked_session"}],"product_version":"0.2.0"}

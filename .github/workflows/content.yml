@@ -1,0 +1,35 @@
+# Generate SIEM queries from the Sigma rules (Phase C, C7c). Run by hand
+# (Actions → Content → Run workflow): it needs PyPI, and its output is
+# reviewed before it's committed under content/generated/. The rules
+# themselves are checked against their fixtures in every CI run
+# (crates/core/tests/sigma.rs).
+name: Content
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  convert:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install sigma-cli and backends
+        run: |
+          python3 -m pip install --user -r content/sigma/requirements.txt
+      - name: Check and convert
+        run: |
+          set -eu
+          mkdir -p generated
+          sigma check content/sigma/rules
+          sigma convert -t splunk -p content/sigma/pipelines/splunk.yml -f savedsearches -o generated/savedsearches.conf content/sigma/rules
+          sigma convert -t kusto -p content/sigma/pipelines/sentinel.yml -o generated/sentinel.kql content/sigma/rules
+          sigma convert -t lucene -p content/sigma/pipelines/elastic.yml -f siem_rule_ndjson -o generated/elastic-rules.ndjson content/sigma/rules
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: glassbox-generated-content
+          path: generated/

@@ -1,0 +1,18 @@
+title: AI agent contacted a new domain
+id: a11a5e00-0000-4000-8000-000000000010
+name: glassbox_new_domain
+status: experimental
+description: First contact with a domain. Used by the first-contact correlation.
+author: glassbox
+date: 2026-12-08
+license: Apache-2.0
+logsource:
+    product: glassbox
+detection:
+    selection:
+        type: finding
+        rules.id: network.new-domain
+    condition: selection
+falsepositives:
+    - Ordinary browsing for documentation
+level: low

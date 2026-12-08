@@ -1,0 +1,7 @@
+# Tools for .github/workflows/content.yml (CI only; never a product
+# dependency). Pin exact versions with hashes before relying on the output:
+#   pip-compile --generate-hashes requirements.in   (docs/MAINTAINER_TODO.md)
+sigma-cli
+pySigma-backend-splunk
+pySigma-backend-kusto
+pySigma-backend-elasticsearch

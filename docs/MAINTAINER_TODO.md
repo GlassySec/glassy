@@ -29,6 +29,7 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 
   Never share raw spool files: they can contain personal data (Cursor's include your email address).
 - [ ] **One manual run against each real SIEM (You, C7b is built):** for each of Splunk HEC, Elastic, Datadog, Microsoft Sentinel (deploy `content/sentinel/glassbox-dcr.json` first) and a syslog collector over TLS, add a sink to `sinks.toml` (docs/siem.md), run `glassbox sinks test <id>`, then `glassbox sinks flush`, and confirm the events arrive. Note anything that differs, without sharing any event content.
+- [ ] **Generate the SIEM queries from the Sigma rules (You, C7c):** pin `content/sigma/requirements.txt` to exact versions with hashes (`pip-compile --generate-hashes`; it needs PyPI, which the dev container's firewall blocks), switch the workflow to `pip install --require-hashes`, run **Actions → Content → Run workflow**, review the artifact, and commit it under `content/generated/`.
 - [ ] **Optional (You):** an IANA private enterprise number and Microsoft's ASIM vendor registration (D15).
 - [ ] **Confirm the name.** The package is `glassbox-agent` and the command is `glassbox` (DECISIONS #82). If it changes again, tell the agent; `docs/RENAMING.md` describes how.
 - [x] **Copyright holder:** "The glassbox authors" (`LICENSE` and `NOTICE` are in place). Change it only if you want a company name there later.

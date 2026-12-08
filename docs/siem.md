@@ -5,7 +5,7 @@ glassbox can send its security events (findings, decisions, approvals and integr
 **Status (Phase C, C7):**
 - **C7a (done):** the framework, OCSF (file and HTTP), an S3-compatible archive, OTLP logs, and webhooks.
 - **C7b (done):** Splunk HEC, Microsoft Sentinel, Elastic, Datadog, syslog and CEF.
-- **C7c:** the Sigma detection pack.
+- **C7c (done):** the detection pack in [`content/`](../content/README.md): Sigma rules with fixtures checked in CI, pySigma pipelines for Splunk, Sentinel and Elastic, a Splunk dashboard and Sentinel hunting queries.
 
 ## Configure
 
@@ -143,6 +143,17 @@ ca_file = "/etc/ssl/acme-ca.pem"        # optional: a private CA
 | **syslog** | RFC 5424 with the registered `origin` and `meta` elements, and the canonical JSON or **`CEF:0`** as the message. <br>• Sent over **TLS (6514)** by default, with octet counting. Plain TCP and UDP only by explicit choice: UDP is lossy and spoofable. <br>• CEF puts the command in `cs1` (label `command`), the session in `cs2`, and escapes header and extension values per the spec. <br>• `HOSTNAME` is `-` unless you set `hostname`. |
 
 **Each was tested against a mock receiver in CI.** One manual run against each real service is a maintainer step (`docs/MAINTAINER_TODO.md`).
+
+## Detection content (C7c)
+
+[`content/`](../content/README.md) holds Sigma rules for glassbox's events. It's versioned on its own and licensed Apache-2.0. The rules cover:
+- a secret sent somewhere unexpected after possible prompt injection, and a secret seen then sent;
+- self-protection triggered, hooks removed, enforcement gaps, and session history reset;
+- repeated blocks in one session, a correlation that spots an agent probing the policy;
+- first contact with a domain right after a secret read, another correlation;
+- approvals answered suspiciously fast.
+
+Every rule has positive and negative fixtures, checked in every CI run. To convert the rules to Splunk searches, Sentinel KQL and Elastic rules, run the "Content" workflow by hand (it uses pySigma).
 
 ## Delivery
 

@@ -1,0 +1,50 @@
+<dashboard version="1.1">
+  <label>glassbox: AI agent security</label>
+  <description>Decisions, approvals and integrity events from glassbox (sourcetypes glassbox:agent:*).</description>
+  <row>
+    <panel>
+      <title>Decisions over time</title>
+      <chart>
+        <search>
+          <query>source=glassbox sourcetype="glassbox:agent:audit" type=decision | timechart count by decision</query>
+          <earliest>-7d@d</earliest>
+          <latest>now</latest>
+        </search>
+        <option name="charting.chart">column</option>
+        <option name="charting.chart.stackMode">stacked</option>
+      </chart>
+    </panel>
+    <panel>
+      <title>Top blocked rules</title>
+      <table>
+        <search>
+          <query>source=glassbox sourcetype="glassbox:agent:audit" type=decision decision=block enforced=true | stats count by signature_id | sort - count | head 10</query>
+          <earliest>-7d@d</earliest>
+          <latest>now</latest>
+        </search>
+      </table>
+    </panel>
+  </row>
+  <row>
+    <panel>
+      <title>Approvals and answer times</title>
+      <table>
+        <search>
+          <query>source=glassbox type=approval approval.step=answered | stats count AS answers, median(approval.answer_ms) AS median_ms, sum(eval(if('approval.suspicious'="true",1,0))) AS suspicious by approval.channel</query>
+          <earliest>-7d@d</earliest>
+          <latest>now</latest>
+        </search>
+      </table>
+    </panel>
+    <panel>
+      <title>Integrity events</title>
+      <table>
+        <search>
+          <query>source=glassbox type=integrity | table _time agent integrity_kind why | sort - _time</query>
+          <earliest>-7d@d</earliest>
+          <latest>now</latest>
+        </search>
+      </table>
+    </panel>
+  </row>
+</dashboard>
