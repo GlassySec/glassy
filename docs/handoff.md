@@ -1,6 +1,6 @@
 # Handoff: where Phase C stands and how to pick it up
 
-_Last updated: 2026-12-08, after C7a. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
+_Last updated: 2026-12-08, after C7b. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
 
 ## State
 
@@ -18,14 +18,15 @@ _Last updated: 2026-12-08, after C7a. Read this first, then `docs/status.md`, `d
 | C3b: Approvals page, notifications, inferred native answers, `ask_via` | done | #145 | `crates/server/src/approvals.rs`, `web/src/pages/ApprovalsPage.tsx`, `crates/cli/src/notify.rs` |
 | C6: simulator and presets | done | #146 | `crates/core/rules/presets.toml`, `crates/store/src/simulate.rs`, `crates/cli/src/simulate.rs`, `web/src/pages/WhatIf.tsx` |
 | C7a: SIEM framework | done | #147 | `crates/core/src/siem.rs`, `crates/store/src/siem.rs`, `crates/cli/src/sinks.rs` |
-| **C7b: SIEM destinations** | **next** | | see below |
-| C7c, C5, C9, C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
+| C7b: SIEM destinations | done | #148 | `crates/cli/src/sinks.rs`, `crates/cli/src/syslog.rs`, `content/sentinel/` |
+| **C7c: Sigma detection pack** | **next** | | see below |
+| C5, C9, C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
 
 User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass-catalog.md`, `provenance.md`, `approvals.md`.
 
-## Next: C7b (SIEM destinations)
+## Next: C7c (Sigma detection pack)
 
-Add sink kinds to `crates/cli/src/sinks.rs` (`SinkKind`, `validate`, `deliver`) with encoders in `crates/core/src/siem.rs`: Splunk HEC (`Authorization: Splunk`, sourcetypes `glassbox:agent:*`), Microsoft Sentinel (Logs Ingestion API through a DCR, Entra client credentials, ASIM Agent/Alert/Audit events), Elastic (`_bulk` `create` with `_id` = event id, ECS, per-item errors), Datadog (logs intake v2, `DD-API-KEY`, 18-hour age limit), syslog RFC 5424 over TLS and CEF. Each gets a mock-receiver test like C7a's; one manual run per real service is the maintainer's. Then C7c (Sigma rules under `content/`).
+Under `content/` (versioned on its own, Apache-2.0): Sigma rules (`logsource: product: glassbox`) for the plan's first set, with positive and negative fixtures (canonical events). Generated Splunk, Sentinel and Elastic queries come from pySigma backends in a CI-only job (D9); if those tools can't be installed in CI, check the rules with a small evaluator against the fixtures and document the generation step.
 
 ## Waiting on the maintainer
 

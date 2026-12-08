@@ -627,6 +627,7 @@ dependencies = [
  "glassbox-server",
  "glassbox-store",
  "rusqlite",
+ "rustls",
  "serde",
  "serde_json",
  "tempfile",
@@ -634,6 +635,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "ureq",
+ "webpki-roots",
  "zstd",
 ]
 

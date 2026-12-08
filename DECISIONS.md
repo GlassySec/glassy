@@ -852,3 +852,21 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
      - **Fingerprints are never exported** (the plan's `omit` default). The `rekey` option is unneeded until an event type carries one.
      - **Team-server sending moves to C8a,** which syncs decisions, approvals and integrity events to the server. Until then, a laptop sends its own.
      - **Off the hook path, tested:** the hook never reads `sinks.toml`. A test runs the hook with a dead sink configured and checks the decision time and that no sink state was touched.
+
+## Phase C, milestone C7b: SIEM destinations
+
+148. **Splunk HEC, Elastic, Datadog, Microsoft Sentinel and syslog/CEF as sink kinds, each with a pure encoder in `core::siem` and a mock-receiver test; TLS syslog through `rustls` directly** (`docs/siem.md`).
+     - **Idempotency per destination:**
+       - **Elastic:** `create` with `_id` set to the event id; a 409 counts as delivered. Per-item results drive quarantine (4xx) and retry (429, 5xx).
+       - **Splunk and Datadog:** the event id is in the event, to deduplicate on.
+       - **Sentinel:** the id is `EventOriginalUid`.
+     - **Sentinel uses ASIM-shaped records in a custom `Glassbox_CL` table,** through a `kind: Direct` DCR. The template is `content/sentinel/glassbox-dcr.json`, and a test checks its columns equal what `asim()` writes.
+       - Writing into the built-in ASIM tables (`ASimAuditEventLogs` and the others) needs per-table DCR transformations and their exact column sets. That's the plan's "fallback `Glassbox_CL` with parsers", taken as the first step; the ASIM tables and the parsers come with the content pack and a real workspace run.
+       - Tokens are cached per sink until a minute before they expire. A 401 refreshes once before the sink is considered misconfigured, and an Entra 400 is a configuration error.
+     - **syslog:**
+       - RFC 5424 with `origin` and `meta`, the message as JSON or `CEF:0`. The CEF and SD-PARAM escaping are tested.
+       - TLS by default with octet counting; `tcp://` and `udp://` only when the URL says so. `HOSTNAME` defaults to `-`, so a machine name is sent only if configured.
+       - TLS uses `rustls` and `webpki-roots` as direct dependencies, both already in the build through `ureq`, with the same `ring` provider. `ca_file` trusts a private CA instead of the public bundle.
+       - A TLS mock test would need a certificate fixture; the framing and CEF are tested over TCP, and TLS is in the real-service manual runs.
+     - **Datadog's 18-hour limit:** older events are sent with the arrival time and `original_time`, rather than routed elsewhere. S3 is there for archives.
+     - **Not yet:** the IANA enterprise number for a `glassbox@<PEN>` structured-data element (D15, a maintainer step), and Splunk's `TA-glassbox` add-on (C7c, with the content pack).

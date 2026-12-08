@@ -46,6 +46,8 @@ tokio = { version = "1.54.1", features = ["rt", "net", "sync", "time"] }  # runt
 getrandom = "0.4.3"                                                # per-launch auth token (std has no stable CSPRNG); already in the tree
 postgres = { version = "0.19.15", default-features = false }        # team server storage (V1 B1b); sync client, matches the store traits
 ureq = { version = "3.5.2", default-features = false, features = ["rustls"] }  # S3-compatible blob storage (V1 B1c), later webhooks/sync; sync like the store, rustls = no OpenSSL
+rustls = { version = "0.23.48", default-features = false, features = ["ring", "std", "tls12", "logging"] }  # syslog over TLS (C7b); already in the build via ureq
+webpki-roots = "1.0.12"  # the Mozilla CA bundle for syslog over TLS (C7b); already in the build via ureq
 argon2 = { version = "0.6.0", default-features = false, features = ["alloc", "getrandom", "password-hash"] }  # team-server account passwords (argon2id); never hand-roll password hashing
 aes-gcm = { version = "0.11.1", default-features = false, features = ["aes", "alloc"] }  # team-server encryption at rest (per-org keys, AES-256-GCM); never hand-roll AEAD
 futures-util = { version = "0.3.34", default-features = false }   # SSE stream combinators; already in the tree via axum/hyper

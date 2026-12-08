@@ -44,6 +44,11 @@ pub enum SinkKind {
     S3,
     Otlp,
     Webhook,
+    SplunkHec,
+    Elastic,
+    Datadog,
+    Sentinel,
+    Syslog,
 }
 
 fn default_events() -> Vec<EventType> {
@@ -104,6 +109,41 @@ pub struct SinkConfig {
     pub max_backlog: Option<i64>,
     #[serde(default)]
     pub max_age_days: Option<i64>,
+    /// Splunk: the index (default: the token's).
+    #[serde(default)]
+    pub index: Option<String>,
+    /// Elastic: the data stream namespace (default `default`).
+    #[serde(default)]
+    pub namespace: Option<String>,
+    /// Datadog: the service (default `glassbox`).
+    #[serde(default)]
+    pub service: Option<String>,
+    /// Sentinel: the DCR's immutable id, the stream, and the Entra app.
+    #[serde(default)]
+    pub dcr_id: Option<String>,
+    #[serde(default)]
+    pub stream: Option<String>,
+    #[serde(default)]
+    pub tenant_id: Option<String>,
+    #[serde(default)]
+    pub client_id: Option<String>,
+    #[serde(default)]
+    pub client_secret_env: Option<String>,
+    /// Sentinel: the token endpoint (default: Entra ID's, for the tenant).
+    #[serde(default)]
+    pub token_url: Option<String>,
+    /// syslog: `json` (default) or `cef`.
+    #[serde(default)]
+    pub syslog_format: Option<String>,
+    /// syslog: the facility (default 16, local0).
+    #[serde(default)]
+    pub facility: Option<u8>,
+    /// syslog: the HOSTNAME field (default `-`).
+    #[serde(default)]
+    pub hostname: Option<String>,
+    /// syslog over TLS: trust only these CAs (PEM), for a private CA.
+    #[serde(default)]
+    pub ca_file: Option<PathBuf>,
 }
 
 #[derive(Debug, Default, Deserialize)]
@@ -205,7 +245,12 @@ fn validate(s: &SinkConfig) -> Result<(), String> {
                 return Err(format!("sink {}: `path` is required for ocsf_file", s.id));
             }
         }
-        SinkKind::OcsfHttp | SinkKind::Otlp | SinkKind::Webhook => {
+        SinkKind::OcsfHttp
+        | SinkKind::Otlp
+        | SinkKind::Webhook
+        | SinkKind::SplunkHec
+        | SinkKind::Elastic
+        | SinkKind::Datadog => {
             need(&s.url, "url")?;
             glassbox_server::alerts::check_url(s.url.as_deref().unwrap_or(""), s.allow_private)
                 .map_err(|e| format!("sink {}: {e}", s.id))?;
@@ -215,6 +260,22 @@ fn validate(s: &SinkConfig) -> Result<(), String> {
             need(&s.bucket, "bucket")?;
             need(&s.access_key_env, "access_key_env")?;
             need(&s.secret_key_env, "secret_key_env")?;
+        }
+        SinkKind::Sentinel => {
+            need(&s.url, "url")?;
+            need(&s.dcr_id, "dcr_id")?;
+            need(&s.client_id, "client_id")?;
+            need(&s.client_secret_env, "client_secret_env")?;
+            if s.token_url.is_none() {
+                need(&s.tenant_id, "tenant_id")?;
+            }
+            glassbox_server::alerts::check_url(s.url.as_deref().unwrap_or(""), s.allow_private)
+                .map_err(|e| format!("sink {}: {e}", s.id))?;
+        }
+        SinkKind::Syslog => {
+            need(&s.url, "url")?;
+            crate::syslog::parse_target(s.url.as_deref().unwrap_or(""))
+                .map_err(|e| format!("sink {}: {e}", s.id))?;
         }
     }
     Ok(())
@@ -373,7 +434,211 @@ pub fn deliver(s: &SinkConfig, events: &[SecurityEvent], env: Env<'_>) -> (usize
             (events.len(), Outcome::Ok)
         }
         SinkKind::S3 => all(write_s3(s, events, env)),
+        SinkKind::SplunkHec => {
+            let mut h = Vec::new();
+            if let Some(t) = env_secret(env, &s.token_env) {
+                h.push(("authorization", format!("Splunk {t}")));
+            }
+            all(post(
+                s.url.as_deref().unwrap_or(""),
+                "application/json",
+                &h,
+                siem::splunk_hec(events, s.index.as_deref()).as_bytes(),
+            ))
+        }
+        SinkKind::Elastic => elastic(s, events, env),
+        SinkKind::Datadog => {
+            let mut h = Vec::new();
+            if let Some(t) = env_secret(env, &s.token_env) {
+                h.push(("dd-api-key", t));
+            }
+            all(post(
+                s.url.as_deref().unwrap_or(""),
+                "application/json",
+                &h,
+                siem::datadog(events, s.service.as_deref().unwrap_or("glassbox"), now_ms())
+                    .as_bytes(),
+            ))
+        }
+        SinkKind::Sentinel => all(sentinel(s, events, env)),
+        SinkKind::Syslog => all(crate::syslog::send(s, events)),
     }
+}
+
+/// POST and return the status, `Retry-After` and body (up to 16 MB).
+fn post_read(
+    url: &str,
+    content_type: &str,
+    headers: &[(&str, String)],
+    body: &[u8],
+) -> Result<(u16, Option<u64>, String), String> {
+    let mut req = http_agent().post(url).header("content-type", content_type);
+    for (k, v) in headers {
+        req = req.header(*k, v);
+    }
+    let mut resp = req.send(body).map_err(|e| format!("network: {e}"))?;
+    let status = resp.status().as_u16();
+    let retry_after = resp
+        .headers()
+        .get("retry-after")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.trim().parse::<u64>().ok());
+    let mut text = String::new();
+    let _ = resp
+        .body_mut()
+        .as_reader()
+        .take(16 << 20)
+        .read_to_string(&mut text);
+    Ok((status, retry_after, text))
+}
+
+/// Elastic `_bulk` with `create`: per-item results. A 409 means the event
+/// is already there (a re-send), which counts as delivered.
+fn elastic(s: &SinkConfig, events: &[SecurityEvent], env: Env<'_>) -> (usize, Outcome) {
+    let mut h = Vec::new();
+    if let Some(k) = env_secret(env, &s.token_env) {
+        h.push(("authorization", format!("ApiKey {k}")));
+    }
+    let base = s.url.as_deref().unwrap_or("").trim_end_matches('/');
+    let body = siem::elastic_bulk(events, s.namespace.as_deref().unwrap_or("default"));
+    let (status, retry, text) = match post_read(
+        &format!("{base}/_bulk"),
+        "application/x-ndjson",
+        &h,
+        body.as_bytes(),
+    ) {
+        Ok(r) => r,
+        Err(e) => return (0, Outcome::Retry(e, None)),
+    };
+    let top = classify(status, retry, &text);
+    if top != Outcome::Ok {
+        return (0, top);
+    }
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    if v["errors"] != serde_json::Value::Bool(true) {
+        return (events.len(), Outcome::Ok);
+    }
+    for (i, item) in v["items"].as_array().into_iter().flatten().enumerate() {
+        let st = item["create"]["status"].as_u64().unwrap_or(500) as u16;
+        if (200..300).contains(&st) || st == 409 {
+            continue;
+        }
+        let why = item["create"]["error"]["type"]
+            .as_str()
+            .unwrap_or("error")
+            .to_owned();
+        return (i, classify(st, None, &why));
+    }
+    (events.len(), Outcome::Ok)
+}
+
+/// Entra tokens per sink, reused until a minute before they expire.
+static SENTINEL_TOKENS: std::sync::Mutex<BTreeMap<String, (String, i64)>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
+fn form(pairs: &[(&str, &str)]) -> String {
+    let enc = |s: &str| {
+        s.bytes()
+            .map(|b| match b {
+                b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                    (b as char).to_string()
+                }
+                _ => format!("%{b:02X}"),
+            })
+            .collect::<String>()
+    };
+    pairs
+        .iter()
+        .map(|(k, v)| format!("{}={}", enc(k), enc(v)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn sentinel_token(s: &SinkConfig, env: Env<'_>, fresh: bool) -> Result<String, Outcome> {
+    let now = now_ms();
+    if !fresh
+        && let Some((t, exp)) = SENTINEL_TOKENS
+            .lock()
+            .ok()
+            .and_then(|m| m.get(&s.id).cloned())
+        && exp > now
+    {
+        return Ok(t);
+    }
+    let secret = env_secret(env, &s.client_secret_env).ok_or_else(|| {
+        Outcome::Config("the client secret's environment variable isn't set".into())
+    })?;
+    let url = s.token_url.clone().unwrap_or_else(|| {
+        format!(
+            "https://login.microsoftonline.com/{}/oauth2/v2.0/token",
+            s.tenant_id.as_deref().unwrap_or("")
+        )
+    });
+    let body = form(&[
+        ("client_id", s.client_id.as_deref().unwrap_or("")),
+        ("client_secret", &secret),
+        ("scope", "https://monitor.azure.com//.default"),
+        ("grant_type", "client_credentials"),
+    ]);
+    let (status, retry, text) = post_read(
+        &url,
+        "application/x-www-form-urlencoded",
+        &[],
+        body.as_bytes(),
+    )
+    .map_err(|e| Outcome::Retry(e, None))?;
+    match classify(status, retry, "") {
+        Outcome::Ok => {}
+        Outcome::Payload(_) => {
+            // Entra answers 400 for a wrong client id or secret.
+            return Err(Outcome::Config(format!(
+                "the token request was refused (HTTP {status})"
+            )));
+        }
+        other => return Err(other),
+    }
+    let v: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let token = v["access_token"]
+        .as_str()
+        .ok_or_else(|| Outcome::Retry("no access_token in the token response".into(), None))?
+        .to_owned();
+    let ttl = v["expires_in"].as_i64().unwrap_or(3600);
+    if let Ok(mut m) = SENTINEL_TOKENS.lock() {
+        m.insert(
+            s.id.clone(),
+            (token.clone(), now + (ttl - 60).max(0) * 1000),
+        );
+    }
+    Ok(token)
+}
+
+/// Microsoft Sentinel through the Logs Ingestion API (a DCR stream).
+fn sentinel(s: &SinkConfig, events: &[SecurityEvent], env: Env<'_>) -> Outcome {
+    let base = s.url.as_deref().unwrap_or("").trim_end_matches('/');
+    let url = format!(
+        "{base}/dataCollectionRules/{}/streams/{}?api-version=2023-01-01",
+        s.dcr_id.as_deref().unwrap_or(""),
+        s.stream.as_deref().unwrap_or("Custom-GlassboxEvents")
+    );
+    let body = serde_json::Value::Array(events.iter().map(siem::asim).collect()).to_string();
+    for fresh in [false, true] {
+        let token = match sentinel_token(s, env, fresh) {
+            Ok(t) => t,
+            Err(o) => return o,
+        };
+        let o = post(
+            &url,
+            "application/json",
+            &[("authorization", format!("Bearer {token}"))],
+            body.as_bytes(),
+        );
+        // An expired token: get a fresh one and try once more.
+        if matches!(&o, Outcome::Config(w) if w.starts_with("HTTP 401")) && !fresh {
+            continue;
+        }
+        return o;
+    }
+    Outcome::Retry("token refresh failed".into(), None)
 }
 
 fn write_file(s: &SinkConfig, bytes: &[u8]) -> Outcome {
@@ -1099,5 +1364,228 @@ mod tests {
             !state_path(d.path(), "dead").exists(),
             "the hook never touches sinks"
         );
+    }
+    type Requests = Arc<Mutex<Vec<(String, Got)>>>;
+
+    /// A receiver that sees the path and answers with a body.
+    fn receiver2(
+        answer: impl Fn(&str, &str) -> (u16, String) + Send + 'static,
+    ) -> (String, Requests) {
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let url = format!("http://{}", listener.local_addr().expect("addr"));
+        let got = Arc::new(Mutex::new(Vec::new()));
+        let g = got.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = std::io::BufReader::new(stream.try_clone().expect("clone"));
+                let mut first = String::new();
+                let _ = reader.read_line(&mut first);
+                let path = first.split_whitespace().nth(1).unwrap_or("").to_owned();
+                let mut headers = BTreeMap::new();
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = line.trim().split_once(':') {
+                        headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
+                    }
+                }
+                let n: usize = headers
+                    .get("content-length")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+                let mut body = vec![0u8; n];
+                let _ = reader.read_exact(&mut body);
+                let body = String::from_utf8_lossy(&body).into_owned();
+                let (code, reply) = answer(&path, &body);
+                g.lock().expect("lock").push((path, Got { headers, body }));
+                let mut s = stream;
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 {code} X\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{reply}",
+                    reply.len()
+                );
+            }
+        });
+        (url, got)
+    }
+
+    fn secrets(k: &str) -> Option<String> {
+        match k {
+            "T_TOKEN" => Some("tok-123".into()),
+            "T_SECRET" => Some("client-secret".into()),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn splunk_datadog_and_elastic() {
+        let d = data();
+        // Splunk HEC.
+        let (url, got) = receiver2(|_, _| (200, "{\"text\":\"Success\",\"code\":0}".into()));
+        write_sinks(
+            d.path(),
+            &format!(
+                "[[sink]]\nid = \"s\"\nkind = \"splunk_hec\"\nurl = \"{url}/services/collector/event\"\ntoken_env = \"T_TOKEN\"\nindex = \"sec\"\nallow_private = true\nevents = [\"decision\"]\n"
+            ),
+        );
+        run_once_with(d.path(), NOW, &secrets);
+        let g = got.lock().expect("lock").clone();
+        assert_eq!(g[0].0, "/services/collector/event");
+        assert_eq!(g[0].1.headers["authorization"], "Splunk tok-123");
+        assert_eq!(g[0].1.body.lines().count(), 3);
+        assert!(
+            g[0].1
+                .body
+                .contains("\"sourcetype\":\"glassbox:agent:audit\"")
+        );
+
+        // Datadog.
+        let (url, got) = receiver2(|_, _| (202, "{}".into()));
+        write_sinks(
+            d.path(),
+            &format!(
+                "[[sink]]\nid = \"dd\"\nkind = \"datadog\"\nurl = \"{url}/api/v2/logs\"\ntoken_env = \"T_TOKEN\"\nallow_private = true\n"
+            ),
+        );
+        run_once_with(d.path(), NOW, &secrets);
+        let g = got.lock().expect("lock").clone();
+        assert_eq!(g[0].1.headers["dd-api-key"], "tok-123");
+        let v: serde_json::Value = serde_json::from_str(&g[0].1.body).expect("json");
+        assert_eq!(v[0]["ddsource"], "glassbox");
+
+        // Elastic: one item already there (409, a re-send), one refused.
+        let (url, got) = receiver2(|_, body| {
+            let n = body.lines().count() / 2;
+            let items: Vec<String> = (0..n)
+                .map(|i| match (n, i) {
+                    (3, 1) => "{\"create\":{\"status\":409}}".to_owned(),
+                    (3, 2) | (1, _) if body.contains("rm -rf") => {
+                        "{\"create\":{\"status\":400,\"error\":{\"type\":\"mapper_parsing_exception\"}}}".to_owned()
+                    }
+                    _ => "{\"create\":{\"status\":201}}".to_owned(),
+                })
+                .collect();
+            (
+                200,
+                format!("{{\"errors\":true,\"items\":[{}]}}", items.join(",")),
+            )
+        });
+        write_sinks(
+            d.path(),
+            &format!(
+                "[[sink]]\nid = \"es\"\nkind = \"elastic\"\nurl = \"{url}\"\ntoken_env = \"T_TOKEN\"\nallow_private = true\nevents = [\"decision\"]\n"
+            ),
+        );
+        run_once_with(d.path(), NOW, &secrets);
+        let st = load_state(d.path(), "es");
+        assert_eq!(st.quarantined, 1, "{st:?}");
+        assert!(st.last_error.is_none(), "{st:?}");
+        let g = got.lock().expect("lock").clone();
+        assert_eq!(g[0].0, "/_bulk");
+        assert_eq!(g[0].1.headers["authorization"], "ApiKey tok-123");
+        assert!(
+            g[0].1
+                .body
+                .contains("\"_index\":\"logs-glassbox.audit-default\"")
+        );
+    }
+
+    #[test]
+    fn sentinel_gets_a_token_then_ingests() {
+        let d = data();
+        let (url, got) = receiver2(|path, body| {
+            if path.starts_with("/tenant/token") {
+                assert!(
+                    body.contains("grant_type=client_credentials")
+                        && body.contains(concat!("client_", "secret=", "client-secret"))
+                );
+                (
+                    200,
+                    "{\"access_token\":\"aad-token\",\"expires_in\":3600}".into(),
+                )
+            } else {
+                (204, String::new())
+            }
+        });
+        write_sinks(
+            d.path(),
+            &format!(
+                "[[sink]]\nid = \"az\"\nkind = \"sentinel\"\nurl = \"{url}\"\ndcr_id = \"dcr-0123\"\nstream = \"Custom-GlassboxEvents\"\nclient_id = \"app\"\nclient_secret_env = \"T_SECRET\"\ntoken_url = \"{url}/tenant/token\"\nallow_private = true\nevents = [\"decision\"]\n"
+            ),
+        );
+        run_once_with(d.path(), NOW, &secrets);
+        let g = got.lock().expect("lock").clone();
+        let ingest = g
+            .iter()
+            .find(|(p, _)| {
+                p.starts_with("/dataCollectionRules/dcr-0123/streams/Custom-GlassboxEvents")
+            })
+            .expect("ingest");
+        assert_eq!(ingest.1.headers["authorization"], "Bearer aad-token");
+        let v: serde_json::Value = serde_json::from_str(&ingest.1.body).expect("json");
+        assert_eq!(v[0]["EventSchema"], "AuditEvent");
+        assert_eq!(load_state(d.path(), "az").sent, 3);
+    }
+
+    #[test]
+    fn syslog_over_tcp_with_octet_counting_and_cef() {
+        let d = data();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let addr = listener.local_addr().expect("addr");
+        let got = Arc::new(Mutex::new(String::new()));
+        let g = got.clone();
+        std::thread::spawn(move || {
+            if let Some(Ok(mut s)) = listener.incoming().next() {
+                let mut all = String::new();
+                let _ = s.read_to_string(&mut all);
+                *g.lock().expect("lock") = all;
+            }
+        });
+        write_sinks(
+            d.path(),
+            &format!(
+                "[[sink]]\nid = \"sl\"\nkind = \"syslog\"\nurl = \"tcp://{addr}\"\nsyslog_format = \"cef\"\nevents = [\"decision\"]\n"
+            ),
+        );
+        run_once_with(d.path(), NOW, &secrets);
+        std::thread::sleep(Duration::from_millis(200));
+        let text = got.lock().expect("lock").clone();
+        // Three octet-counted frames.
+        let mut rest = text.as_str();
+        let mut frames = 0;
+        while let Some((len, tail)) = rest.split_once(' ') {
+            let n: usize = len.parse().expect("length");
+            assert!(
+                tail[..n].contains("CEF:0|glassbox|glassbox|"),
+                "{}",
+                &tail[..n]
+            );
+            rest = &tail[n..];
+            frames += 1;
+        }
+        assert_eq!(frames, 3, "{text}");
+    }
+    /// The Sentinel template declares exactly the columns `asim` writes.
+    #[test]
+    fn the_sentinel_template_matches_the_records() {
+        let t: serde_json::Value =
+            serde_json::from_str(include_str!("../../../content/sentinel/glassbox-dcr.json"))
+                .expect("template");
+        let mut declared: Vec<String> = t["variables"]["columns"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|c| c["name"].as_str().map(str::to_owned))
+            .collect();
+        let mut written: Vec<String> = siem::asim(&synthetic())
+            .as_object()
+            .map(|o| o.keys().cloned().collect())
+            .unwrap_or_default();
+        declared.sort();
+        written.sort();
+        assert_eq!(declared, written);
     }
 }

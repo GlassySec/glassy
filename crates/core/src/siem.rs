@@ -544,3 +544,415 @@ mod schema_tests {
         Ok(())
     }
 }
+
+// ---- C7b destinations ----------------------------------------------------------------
+
+/// Splunk sourcetype per event type (CIM-style data in the `event`).
+fn splunk_sourcetype(e: &SecurityEvent) -> &'static str {
+    match e.kind.as_str() {
+        "action" => "glassbox:agent:action",
+        "finding" => "glassbox:agent:finding",
+        _ => "glassbox:agent:audit",
+    }
+}
+
+/// What a decision did, in words SIEM field conventions use.
+fn outcome_word(e: &SecurityEvent) -> &'static str {
+    match (e.decision.as_deref(), e.enforced) {
+        (Some("block"), Some(true)) => "blocked",
+        (Some("ask"), Some(true)) => "delayed",
+        (Some(_), Some(false)) => "detected",
+        _ => match e.approval.as_ref().and_then(|a| a.verdict.as_deref()) {
+            Some("approved") => "allowed",
+            Some("denied") => "blocked",
+            _ => "allowed",
+        },
+    }
+}
+
+/// Splunk HEC: one JSON object per event, concatenated (HEC's batch form).
+pub fn splunk_hec(events: &[SecurityEvent], index: Option<&str>) -> String {
+    let mut out = String::new();
+    for e in events {
+        let mut ev = serde_json::to_value(e).unwrap_or(Value::Null);
+        if let Value::Object(m) = &mut ev {
+            m.insert("vendor_product".into(), json!("glassbox"));
+            m.insert("action".into(), json!(outcome_word(e)));
+            if let Some(r) = e.rules.first() {
+                m.insert("signature_id".into(), json!(r.id));
+                m.insert(
+                    "signature".into(),
+                    json!(if r.title.is_empty() { &r.id } else { &r.title }),
+                );
+            }
+        }
+        let mut obj = json!({
+            "time": e.time as f64 / 1000.0,
+            "source": "glassbox",
+            "sourcetype": splunk_sourcetype(e),
+            "event": ev,
+        });
+        if let Some(i) = index {
+            obj["index"] = json!(i);
+        }
+        out.push_str(&obj.to_string());
+        out.push('\n');
+    }
+    out
+}
+
+/// The Elastic data stream for an event: `logs-glassbox.<dataset>-<namespace>`.
+pub fn elastic_index(e: &SecurityEvent, namespace: &str) -> String {
+    let dataset = match e.kind.as_str() {
+        "action" => "action",
+        "finding" => "finding",
+        _ => "audit",
+    };
+    format!("logs-glassbox.{dataset}-{namespace}")
+}
+
+/// An ECS document for an event.
+pub fn ecs(e: &SecurityEvent) -> Value {
+    let mut doc = json!({
+        "@timestamp": crate::time::format_rfc3339_utc(e.time),
+        "event": {
+            "id": e.id,
+            "kind": if e.kind == "finding" || e.kind == "integrity" { "alert" } else { "event" },
+            "category": ["process"],
+            "type": ["info"],
+            "action": e.kind,
+            "outcome": match outcome_word(e) { "blocked" | "delayed" => "failure", _ => "success" },
+            "severity": severity_rank(&e.severity) * 25,
+            "dataset": format!("glassbox.{}", if e.kind == "action" || e.kind == "finding" { e.kind.as_str() } else { "audit" }),
+            "module": "glassbox",
+            "reason": e.why,
+        },
+        "message": if e.why.is_empty() { e.kind.clone() } else { e.why.clone() },
+        "glassbox": e,
+    });
+    if let Some(r) = e.rules.first() {
+        doc["rule"] = json!({ "id": r.id, "name": if r.title.is_empty() { &r.id } else { &r.title }, "ruleset": "glassbox" });
+    }
+    if let (Some(t), Some(s)) = (&e.trace_id, &e.span_id) {
+        doc["trace"] = json!({ "id": t });
+        doc["span"] = json!({ "id": s });
+    }
+    if let Some(a) = &e.action {
+        let (category, field) = match a.kind.as_str() {
+            "shell_command" => ("process", Some(("process", "command_line"))),
+            "file_read" | "file_edit" => ("file", Some(("file", "path"))),
+            "web_fetch" => ("web", Some(("url", "full"))),
+            _ => ("process", None),
+        };
+        doc["event"]["category"] = json!([category]);
+        if let Some((obj, key)) = field
+            && !a.summary.is_empty()
+        {
+            doc[obj] = json!({ key: cap(&a.summary) });
+        }
+    }
+    doc
+}
+
+/// An Elastic `_bulk` body: `create` with the event id as `_id`, so a
+/// re-sent event is a conflict (already there), never a duplicate.
+pub fn elastic_bulk(events: &[SecurityEvent], namespace: &str) -> String {
+    let mut out = String::new();
+    for e in events {
+        out.push_str(
+            &json!({ "create": { "_index": elastic_index(e, namespace), "_id": e.id } })
+                .to_string(),
+        );
+        out.push('\n');
+        out.push_str(&ecs(e).to_string());
+        out.push('\n');
+    }
+    out
+}
+
+/// Datadog logs older than this are rejected by the intake.
+pub const DATADOG_MAX_AGE_MS: i64 = 18 * 3_600_000;
+
+/// Datadog logs intake v2: a JSON array. Events older than 18 hours are
+/// sent with `now` as their time and the real time in
+/// `glassbox.original_time`.
+pub fn datadog(events: &[SecurityEvent], service: &str, now: i64) -> String {
+    let logs: Vec<Value> = events
+        .iter()
+        .map(|e| {
+            let stale = now.saturating_sub(e.time) > DATADOG_MAX_AGE_MS;
+            let status = match e.severity.as_str() {
+                "critical" => "critical",
+                "high" => "error",
+                "medium" => "warning",
+                "low" => "notice",
+                _ => "info",
+            };
+            let mut tags = vec![
+                format!("type:{}", e.kind),
+                format!("severity:{}", e.severity),
+            ];
+            if !e.agent.is_empty() {
+                tags.push(format!("agent:{}", e.agent));
+            }
+            if let Some(d) = &e.decision {
+                tags.push(format!("decision:{d}"));
+            }
+            json!({
+                "ddsource": "glassbox",
+                "service": service,
+                "ddtags": tags.join(","),
+                "status": status,
+                "message": if e.why.is_empty() { e.kind.clone() } else { cap(&e.why) },
+                "timestamp": if stale { now } else { e.time },
+                "glassbox": e,
+                "original_time": stale.then_some(e.time),
+            })
+        })
+        .collect();
+    Value::Array(logs).to_string()
+}
+
+/// A record for Microsoft Sentinel (Logs Ingestion API), in ASIM terms:
+/// Agent Event for actions, Alert Event for findings, Audit Event for
+/// decisions, approvals and integrity events. The DCR maps it to its table.
+pub fn asim(e: &SecurityEvent) -> Value {
+    let schema = match e.kind.as_str() {
+        "action" => "AgentEvent",
+        "finding" => "AlertEvent",
+        _ => "AuditEvent",
+    };
+    let result = match outcome_word(e) {
+        "blocked" | "delayed" => "Failure",
+        _ => "Success",
+    };
+    json!({
+        "TimeGenerated": crate::time::format_rfc3339_utc(e.time),
+        "EventSchema": schema,
+        "EventSchemaVersion": "0.1",
+        "EventType": e.kind,
+        "EventResult": result,
+        "EventSeverity": match e.severity.as_str() {
+            "critical" | "high" => "High",
+            "medium" => "Medium",
+            "low" => "Low",
+            _ => "Informational",
+        },
+        "EventOriginalUid": e.id,
+        "EventProduct": "glassbox",
+        "EventVendor": "glassbox",
+        "EventMessage": cap(&e.why),
+        "RuleName": e.rules.first().map(|r| r.id.clone()),
+        "ActingAppName": e.agent,
+        "AdditionalFields": e,
+    })
+}
+
+// ---- syslog and CEF --------------------------------------------------------------
+
+/// CEF header field escaping: backslash and pipe.
+fn cef_header(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('|', "\\|")
+        .replace(['\r', '\n'], " ")
+}
+
+/// CEF extension value escaping: backslash, equals sign, line breaks.
+fn cef_value(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('=', "\\=")
+        .replace('\r', "\\r")
+        .replace('\n', "\\n")
+}
+
+/// `CEF:0|glassbox|glassbox|<version>|<signature id>|<name>|<severity>|<extension>`.
+pub fn cef(e: &SecurityEvent) -> String {
+    let sig = e
+        .rules
+        .first()
+        .map(|r| r.id.clone())
+        .or_else(|| e.integrity_kind.clone())
+        .unwrap_or_else(|| e.kind.clone());
+    let name = e
+        .rules
+        .first()
+        .map(|r| {
+            if r.title.is_empty() {
+                r.id.clone()
+            } else {
+                r.title.clone()
+            }
+        })
+        .unwrap_or_else(|| format!("glassbox {}", e.kind));
+    let severity = match e.severity.as_str() {
+        "critical" => 10,
+        "high" => 8,
+        "medium" => 5,
+        "low" => 3,
+        _ => 1,
+    };
+    let mut ext = vec![
+        format!("rt={}", e.time),
+        format!("externalId={}", cef_value(&e.id)),
+        format!("cat={}", cef_value(&e.kind)),
+        format!("act={}", outcome_word(e)),
+        format!("suser={}", cef_value(&e.agent)),
+        format!("cs2Label=session cs2={}", cef_value(&e.session_id)),
+    ];
+    if let Some(a) = &e.action
+        && !a.summary.is_empty()
+    {
+        ext.push(format!(
+            "cs1Label=command cs1={}",
+            cef_value(&cap(&a.summary))
+        ));
+    }
+    if !e.why.is_empty() {
+        ext.push(format!("msg={}", cef_value(&cap(&e.why))));
+    }
+    format!(
+        "CEF:0|glassbox|glassbox|{}|{}|{}|{severity}|{}",
+        cef_header(&e.product_version),
+        cef_header(&sig),
+        cef_header(&name),
+        ext.join(" ")
+    )
+}
+
+/// SD-PARAM-VALUE escaping (RFC 5424): `"`, `\` and `]`.
+fn sd_value(s: &str) -> String {
+    s.replace('\\', "\\\\")
+        .replace('"', "\\\"")
+        .replace(']', "\\]")
+}
+
+/// An RFC 5424 message (without transport framing): the registered
+/// `origin` and `meta` elements, and the canonical JSON (or CEF) as MSG.
+pub fn syslog_5424(
+    e: &SecurityEvent,
+    facility: u8,
+    hostname: &str,
+    sequence: u64,
+    as_cef: bool,
+) -> String {
+    let severity: u8 = match e.severity.as_str() {
+        "critical" => 2,
+        "high" => 3,
+        "medium" => 4,
+        "low" => 5,
+        _ => 6,
+    };
+    let pri = u16::from(facility.min(23)) * 8 + u16::from(severity);
+    let host: String = hostname
+        .chars()
+        .filter(|c| c.is_ascii_graphic())
+        .take(255)
+        .collect();
+    let msg = if as_cef {
+        cef(e)
+    } else {
+        serde_json::to_string(e).unwrap_or_default()
+    };
+    format!(
+        "<{pri}>1 {} {} glassbox - {} [origin software=\"glassbox\" swVersion=\"{}\"][meta sequenceId=\"{}\"] {msg}",
+        crate::time::format_rfc3339_utc(e.time),
+        if host.is_empty() { "-".into() } else { host },
+        if as_cef { "cef" } else { &e.kind },
+        sd_value(&e.product_version),
+        sequence % 2_147_483_647 + 1,
+    )
+}
+
+/// Octet-counting framing (RFC 6587/5425): `<length> <message>`.
+pub fn octet_frame(msg: &str) -> String {
+    format!("{} {msg}", msg.len())
+}
+
+#[cfg(test)]
+mod destination_tests {
+    use super::*;
+
+    fn ev(kind: &str) -> SecurityEvent {
+        SecurityEvent {
+            id: "gbf_1".into(),
+            kind: kind.into(),
+            time: 1_790_000_000_000,
+            severity: "high".into(),
+            agent: "codex".into(),
+            session_id: "s".into(),
+            rules: vec![RuleRef {
+                id: "rce.pipe-to-shell".into(),
+                title: "Remote script | piped".into(),
+                controls: vec![],
+            }],
+            decision: Some("block".into()),
+            enforced: Some(true),
+            action: Some(ActionRef {
+                kind: "shell_command".into(),
+                tool: Some("Bash".into()),
+                summary: "curl a=b | sh\nx".into(),
+                event_id: None,
+            }),
+            why: "Runs = a script\\".into(),
+            product_version: "0.2.0".into(),
+            ..SecurityEvent::default()
+        }
+    }
+
+    #[test]
+    fn splunk_elastic_datadog_and_sentinel_shapes() -> Result<(), serde_json::Error> {
+        let hec: Value = serde_json::from_str(
+            splunk_hec(&[ev("decision")], Some("sec"))
+                .lines()
+                .next()
+                .unwrap_or(""),
+        )?;
+        assert_eq!(hec["sourcetype"], "glassbox:agent:audit");
+        assert_eq!(hec["index"], "sec");
+        assert_eq!(hec["event"]["action"], "blocked");
+        assert_eq!(hec["time"], 1_790_000_000.0);
+
+        let bulk = elastic_bulk(&[ev("finding")], "default");
+        let mut lines = bulk.lines();
+        let head: Value = serde_json::from_str(lines.next().unwrap_or(""))?;
+        assert_eq!(head["create"]["_index"], "logs-glassbox.finding-default");
+        assert_eq!(head["create"]["_id"], "gbf_1");
+        let doc: Value = serde_json::from_str(lines.next().unwrap_or(""))?;
+        assert_eq!(doc["event"]["kind"], "alert");
+        assert_eq!(doc["rule"]["id"], "rce.pipe-to-shell");
+        assert_eq!(doc["process"]["command_line"], "curl a=b | sh\nx");
+
+        let now = 1_790_000_000_000 + 19 * 3_600_000;
+        let dd: Value = serde_json::from_str(&datadog(&[ev("decision")], "glassbox", now))?;
+        assert_eq!(
+            dd[0]["timestamp"], now,
+            "older than 18 h: sent with the arrival time"
+        );
+        assert_eq!(dd[0]["original_time"], 1_790_000_000_000_i64);
+        assert_eq!(dd[0]["status"], "error");
+
+        let a = asim(&ev("decision"));
+        assert_eq!(a["EventSchema"], "AuditEvent");
+        assert_eq!(a["EventResult"], "Failure");
+        assert_eq!(a["EventOriginalUid"], "gbf_1");
+        Ok(())
+    }
+
+    #[test]
+    fn cef_and_syslog_escape_what_they_must() {
+        let c = cef(&ev("decision"));
+        assert!(
+            c.starts_with(
+                "CEF:0|glassbox|glassbox|0.2.0|rce.pipe-to-shell|Remote script \\| piped|8|"
+            ),
+            "{c}"
+        );
+        assert!(c.contains("cs1=curl a\\=b | sh\\nx"), "{c}");
+        assert!(c.contains("msg=Runs \\= a script\\\\"), "{c}");
+        assert!(!c.contains('\n'));
+        let s = syslog_5424(&ev("decision"), 16, "host one", 0, true);
+        assert!(s.starts_with("<131>1 2026-"), "{s}");
+        assert!(s.contains(" hostone glassbox - cef [origin software=\"glassbox\" swVersion=\"0.2.0\"][meta sequenceId=\"1\"] CEF:0|"), "{s}");
+        assert_eq!(octet_frame("abc"), "3 abc");
+    }
+}

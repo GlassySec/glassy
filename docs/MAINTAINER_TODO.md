@@ -28,7 +28,7 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
   4. Optional: put `[decisions]` `"secret-read.ssh" = "block"` in `rules.toml` (in the data directory), ask the agent to read `~/.ssh/id_rsa`, and report whether it was stopped.
 
   Never share raw spool files: they can contain personal data (Cursor's include your email address).
-- [ ] **Later in Phase C (You):** one manual run against each real SIEM (C7b).
+- [ ] **One manual run against each real SIEM (You, C7b is built):** for each of Splunk HEC, Elastic, Datadog, Microsoft Sentinel (deploy `content/sentinel/glassbox-dcr.json` first) and a syslog collector over TLS, add a sink to `sinks.toml` (docs/siem.md), run `glassbox sinks test <id>`, then `glassbox sinks flush`, and confirm the events arrive. Note anything that differs, without sharing any event content.
 - [ ] **Optional (You):** an IANA private enterprise number and Microsoft's ASIM vendor registration (D15).
 - [ ] **Confirm the name.** The package is `glassbox-agent` and the command is `glassbox` (DECISIONS #82). If it changes again, tell the agent; `docs/RENAMING.md` describes how.
 - [x] **Copyright holder:** "The glassbox authors" (`LICENSE` and `NOTICE` are in place). Change it only if you want a company name there later.

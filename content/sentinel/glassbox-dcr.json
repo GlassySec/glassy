@@ -1,0 +1,75 @@
+{
+  "$schema": "https://schema.management.azure.com/schemas/2019-04-01/deploymentTemplate.json#",
+  "contentVersion": "1.0.0.0",
+  "metadata": {
+    "description": "glassbox for Microsoft Sentinel: the Glassbox_CL table and a kind: Direct data collection rule (no DCE needed on public networks) for the Logs Ingestion API. Grant the glassbox app registration 'Monitoring Metrics Publisher' on the DCR. See docs/siem.md."
+  },
+  "parameters": {
+    "workspaceName": { "type": "string", "metadata": { "description": "The Log Analytics workspace Sentinel uses." } },
+    "location": { "type": "string", "defaultValue": "[resourceGroup().location]" },
+    "dcrName": { "type": "string", "defaultValue": "glassbox-dcr" }
+  },
+  "variables": {
+    "columns": [
+      { "name": "TimeGenerated", "type": "datetime" },
+      { "name": "EventSchema", "type": "string" },
+      { "name": "EventSchemaVersion", "type": "string" },
+      { "name": "EventType", "type": "string" },
+      { "name": "EventResult", "type": "string" },
+      { "name": "EventSeverity", "type": "string" },
+      { "name": "EventOriginalUid", "type": "string" },
+      { "name": "EventProduct", "type": "string" },
+      { "name": "EventVendor", "type": "string" },
+      { "name": "EventMessage", "type": "string" },
+      { "name": "RuleName", "type": "string" },
+      { "name": "ActingAppName", "type": "string" },
+      { "name": "AdditionalFields", "type": "dynamic" }
+    ]
+  },
+  "resources": [
+    {
+      "type": "Microsoft.OperationalInsights/workspaces/tables",
+      "apiVersion": "2022-10-01",
+      "name": "[concat(parameters('workspaceName'), '/Glassbox_CL')]",
+      "properties": {
+        "schema": { "name": "Glassbox_CL", "columns": "[variables('columns')]" },
+        "retentionInDays": 90
+      }
+    },
+    {
+      "type": "Microsoft.Insights/dataCollectionRules",
+      "apiVersion": "2023-03-11",
+      "name": "[parameters('dcrName')]",
+      "location": "[parameters('location')]",
+      "kind": "Direct",
+      "dependsOn": [
+        "[resourceId('Microsoft.OperationalInsights/workspaces/tables', parameters('workspaceName'), 'Glassbox_CL')]"
+      ],
+      "properties": {
+        "streamDeclarations": {
+          "Custom-GlassboxEvents": { "columns": "[variables('columns')]" }
+        },
+        "destinations": {
+          "logAnalytics": [
+            {
+              "name": "workspace",
+              "workspaceResourceId": "[resourceId('Microsoft.OperationalInsights/workspaces', parameters('workspaceName'))]"
+            }
+          ]
+        },
+        "dataFlows": [
+          {
+            "streams": ["Custom-GlassboxEvents"],
+            "destinations": ["workspace"],
+            "transformKql": "source",
+            "outputStream": "Custom-Glassbox_CL"
+          }
+        ]
+      }
+    }
+  ],
+  "outputs": {
+    "dcrImmutableId": { "type": "string", "value": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', parameters('dcrName'))).immutableId]" },
+    "logsIngestionEndpoint": { "type": "string", "value": "[reference(resourceId('Microsoft.Insights/dataCollectionRules', parameters('dcrName'))).endpoints.logsIngestion]" }
+  }
+}

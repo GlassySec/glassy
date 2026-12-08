@@ -19,6 +19,7 @@ mod server;
 mod setup;
 mod simulate;
 mod sinks;
+mod syslog;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
