@@ -521,7 +521,7 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
        - alerts and S3 are verified against exact-payload mocks and AWS's published signing examples, not live services.
      - **Local secret claim, scoped precisely:** on the laptop, raw records and full outputs stay as recorded, by design; everything indexed, shown, exported or synced is redacted.
 
-## Phase C: enforcement, approvals and SIEM (proposed 2026-12-06, waiting for the maintainer's approval)
+## Phase C: enforcement, approvals and SIEM (proposed 2026-12-06; adopted 2026-12-07, see #137)
 
 These record the design in `docs/plan-phase-c.md`, built on the research in `docs/research/phase-c.md`. Nothing is implemented yet. Questions only the maintainer can settle (D1–D16) are listed at the end of the plan; each entry below that depends on one says so.
 
@@ -602,3 +602,39 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
      - **Agents:** add GitHub Copilot CLI in C5. Defer OpenCode (a TypeScript plugin with no hook timeout) and Devin CLI (no native ask, undocumented history). Windsurf is not feasible: it is now Devin Desktop and its hook format was removed. Pending D3.
      - **Evidence:** bundles are verified by a standalone `glassbox-verify` binary and an offline HTML page.
      - **AARM:** `docs/aarm.md` is a partial self-assessment that never claims "AARM-compliant" or "AARM-conformant". Those claims need the AARM working group's review, production customers and a certification.
+137. **The Phase C plan is adopted with every recommendation (2026-12-07).** The maintainer asked to finish the plan without changing any recommendation. So D1–D16 in `docs/plan-phase-c.md` take their recommended answers, and the "pending" notes in #124–#136 are resolved as follows:
+     - **D14, order:** C1 → C4 → C2 → C3 → C6 → C7 → C5 → C9 → C8 (#124).
+     - **D1:** self-protection blocks from install. It is the one exception to observe by default (#130).
+     - **D2, fail modes:**
+       - `observe`, `warn` and `guide` fail open;
+       - `ask` and `block` fail closed only when such a rule could apply;
+       - self-protection always fails closed;
+       - the agents' own fail-closed switches are set on pre-execution hooks once any rule is at `block`.
+     - **D3, agents:**
+       - add GitHub Copilot CLI in C5;
+       - defer OpenCode and Devin CLI;
+       - Windsurf is not feasible;
+       - the `grok` CLI and Antigravity CLI come later, after a research pass (#136).
+     - **D4, SIEMs:**
+       - delivery is first-class for all nine destinations;
+       - detection content is first-class for Splunk, Sentinel and Elastic, and community-maintained (through Sigma) for the rest;
+       - Amazon Security Lake is not in Phase C.
+     - **D5:** named conditions, with CEL only if users need more (#128).
+     - **D6:** post-tool hooks become synchronous when a context rule is enabled (#129).
+     - **D7:** team approvals are free, like the rest of the team server.
+     - **D8, approval timings:**
+       - a 60 s inline wait;
+       - pending requests kept for 15 min;
+       - grants default to `once`;
+       - window grants last at most 24 h (#131).
+     - **D9, content-pack tooling:**
+       - pySigma and sigma-cli, pinned, in a CI-only job and a dev script, never as a product dependency;
+       - an Elasticsearch service container in CI;
+       - no Splunk container (#135).
+     - **D10:** Windows has the same 30 ms target, and the measured number is published either way.
+     - **D11:** the UI doesn't change policy. It shows the simulation, the snippet and the command.
+     - **D12:** agents can't run `glassbox up`, `server`, `approve`, `pause` and similar commands; `demo` stays allowed (#130).
+     - **D13:** OCSF 1.10 by default, with 1.8 selectable (#134).
+     - **D15:** the IANA private enterprise number and ASIM vendor registration are optional maintainer actions.
+     - **D16:** team approvals post a Slack link to the Approvals page; interactive buttons come later.
+     - A later entry can still change any of these, as long as it comes before the milestone that depends on it starts.

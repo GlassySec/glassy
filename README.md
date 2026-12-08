@@ -165,7 +165,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] A Docker image (distroless, non-root) and `compose.yaml`; CI runs two laptops syncing through it and scans the image.
 - [x] Slack and signed-webhook alerts; OTLP exports with trace and span ids and control tags.
 
-**Next: enforcement, approvals and SIEM export (Phase C, planned, not started; see [docs/plan-phase-c.md](docs/plan-phase-c.md))**
+**Next: enforcement, approvals and SIEM export (Phase C, planned and approved, not started; see [docs/plan-phase-c.md](docs/plan-phase-c.md))**
 - [ ] Policy decisions (observe, warn, guide, ask, block), enforced through each agent's hooks. Observe stays the default.
 - [ ] Provenance-aware rules, for example "no secret leaves after a prompt injection".
 - [ ] Informed approvals: the agent's own prompt where it has one, the glassbox UI where it doesn't, each showing why the agent wants to act.

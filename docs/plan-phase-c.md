@@ -1,6 +1,6 @@
 # Phase C plan: enforcement, approvals and SIEM
 
-_Status: **proposed 2026-12-06, waiting for the maintainer's approval.** No code has been written for Phase C. The research behind it is in [research/phase-c.md](research/phase-c.md); the design decisions are proposed as DECISIONS #124–#136, and the questions for the maintainer are at the end of this file._
+_Status: **approved 2026-12-07, with every recommended decision adopted** (DECISIONS #137). No code has been written for Phase C yet, and C1a is next. The research behind it is in [research/phase-c.md](research/phase-c.md). The design decisions are DECISIONS #124–#136, and the answers to the maintainer's questions (D1–D16) are at the end of this file._
 
 ## Positioning
 
@@ -20,7 +20,7 @@ Gryph and Prismor already enforce policy before an action runs, ask for approval
 ## Principles
 
 1. **Observe by default.** Every built-in rule ships as `observe`. Nothing a user's rules match is blocked until the user switches that rule, by name, to `warn`, `guide`, `ask` or `block`.
-   - **One proposed exception: self-protection** (C4). It blocks only actions on glassbox's own files, hook entries and commands, which no normal task needs, and without it an agent can switch glassbox off. This is decision D1 below; if the maintainer prefers, it ships as `observe` too.
+   - **One exception: self-protection** (C4). It blocks only actions on glassbox's own files, hook entries and commands, which no normal task needs, and without it an agent can switch glassbox off. This is decision D1 below (adopted).
 2. **Never make the agent unusable.**
    - The decision takes under 30 ms at p99 for a typical shell command, measured and published (C1).
    - Every block says what was blocked, which rule did it, and what to do instead.
@@ -173,7 +173,7 @@ secret_destination = "unexpected"
 | `first_contact = { what, scope }` | First contact with this `domain` or `mcp_server`, in this `session` or `ever`. | Session context, `seen_entities`. |
 | `canary` (C9) | The action touches a canary file. | Canary registry. |
 
-**Recommendation: named conditions, no expression language.** Every condition is a documented, tested function; rules stay auditable by a reviewer who doesn't program; the simulator can explain each match; and there is no parser for an attacker to probe. OR is expressed by writing two rules. If users later need richer logic, CEL is the candidate, behind an explicit opt-in. (Decision D5.)
+**Decision: named conditions, no expression language.** Every condition is a documented, tested function; rules stay auditable by a reviewer who doesn't program; the simulator can explain each match; and there is no parser for an attacker to probe. OR is expressed by writing two rules. If users later need richer logic, CEL is the candidate, behind an explicit opt-in. (Decision D5, adopted.)
 
 ### Layers and exemptions
 
@@ -269,7 +269,7 @@ What happens when the hook can't decide normally: a panic, a broken policy file 
 
 From the official docs (and source, where the agent is open source) as of 2026-12-06; details and links in [research/phase-c.md](research/phase-c.md#1-agent-hooks). Everything here is re-verified against the real agents in milestone C1 by capturing synthetic sessions (never committed), because several of these behaviors are documented only in source code or changelogs.
 
-| | Claude Code | Codex CLI | Cursor (Agents Window; now "Grok Build") | Gemini CLI | Copilot CLI (proposed, C5) |
+| | Claude Code | Codex CLI | Cursor (Agents Window; now "Grok Build") | Gemini CLI | Copilot CLI (added in C5) |
 |---|---|---|---|---|---|
 | **Pre-execution hook(s) glassbox installs** | `PreToolUse` (every tool, incl. MCP, WebFetch, subagents), `PreSkillShellCommand` | `PreToolUse` (shell, `apply_patch`, MCP, local tools) | `preToolUse` (all tools), plus `beforeShellExecution`, `beforeMCPExecution`, `beforeReadFile` | `BeforeTool` (every scheduled tool, incl. MCP, web, subagents) | `preToolUse` (shell, read, write, web, subagents; MCP unverified) |
 | **Block** | JSON `permissionDecision: "deny"` + reason | exit 2 + **non-empty** stderr (an empty reason fails open) | exit 2 (portable); `permission: "deny"` | exit 2 + **non-empty** stderr | `permissionDecision: "deny"` + reason |
@@ -740,16 +740,16 @@ All fixtures are synthetic. Agent payloads are written from the documented schem
 
 ## Milestones
 
-### Proposed order, and how it differs from the maintainer's
+### Order, and how it differs from the maintainer's first proposal
 
-Maintainer's proposal: C1 → C4 → C3 → C2 → C5 → C7 → C6 → C9 → C8.
-**Proposed: C1 → C4 → C2 → C3 → C6 → C7 → C5 → C9 → C8**, with three changes:
+Maintainer's first proposal: C1 → C4 → C3 → C2 → C5 → C7 → C6 → C9 → C8.
+**Adopted (D14): C1 → C4 → C2 → C3 → C6 → C7 → C5 → C9 → C8**, with three changes:
 
 1. **C2 before C3.** The approval's "why" and causal-chain summary *are* the session context C2 builds. Doing C3 first means building a throwaway "why" and redoing it. It also brings the hero demo (provenance rule blocks exfiltration after injection), the main differentiator, forward.
 2. **C6 earlier, before C7 and C5.** `policy test` moves into C1 (it's the test tool for everything after). The history simulator is what lets a user switch a rule to `block` with confidence, it reuses C2's fold (parity is easiest to prove while that code is fresh), and it is small.
 3. **C7 before C5.** SIEM export serves the positioning (the SOC) more than another agent does. Installing hooks for the four existing agents is pulled into C1 (needed for "blocks in all four agents"), so C5 is left with uninstall and restore, the generated coverage table, `discover`, and Copilot CLI.
 
-Agreed as proposed: C1 first, C4 right after it (once anything blocks, an agent has a reason to switch glassbox off, and approvals mean nothing until the agent can't answer its own), and C8 last (it builds on everything).
+Unchanged from the maintainer's proposal: C1 first, C4 right after it (once anything blocks, an agent has a reason to switch glassbox off, and approvals mean nothing until the agent can't answer its own), and C8 last (it builds on everything).
 
 ### Milestones and rough sizes
 
@@ -791,13 +791,13 @@ Restated from the brief; each item will be verified with the test behind it in `
 
 **Needs the maintainer** (glassbox can't run these agents or services without accounts): one synthetic capture session per agent in C1b, and the manual run per real SIEM in C7b.
 
-## Decisions needed from the maintainer
+## Decisions (adopted 2026-12-07)
 
-Each has a recommendation. Unless you say otherwise, Phase C proceeds with the recommendations.
+Each question went to the maintainer with a recommendation. On 2026-12-07 the maintainer asked to finish the plan without changing any of them, so every recommendation below is adopted (DECISIONS #137). A later DECISIONS entry can still change one, as long as it comes before the milestone that depends on it starts.
 
-### The four you asked about
+### The four the maintainer asked about
 
-| # | Decision | Recommendation |
+| # | Decision | Adopted |
 |---|---|---|
 | **D2** | **Fail-mode defaults** | **On a glassbox failure:** `observe`, `warn` and `guide` fail open; `ask` and `block` fail closed only when such a rule could apply to the event; self-protection always fails closed. **Agent-side fail-closed switches** (Claude Code `onFailure`, Codex `onFailure`, Cursor `failClosed`) are set on pre-execution hooks **once the user switches any rule to `block`**, and left off while only observing (otherwise a broken or half-removed install would block every tool call). |
 | **D3** | **Which agents to add** | **Add GitHub Copilot CLI** (C5). **Defer** OpenCode (needs a maintained TypeScript plugin, no hook timeout) and Devin CLI (no native ask, closed and undocumented history). **Windsurf is not feasible**: it is now Devin Desktop. **Later**, after a research pass: the Grok Build CLI (Cursor's new terminal agent) and Antigravity CLI. Fix the cross-agent misattribution in C1. |
@@ -806,7 +806,7 @@ Each has a recommendation. Unless you say otherwise, Phase C proceeds with the r
 
 ### Others
 
-| # | Decision | Recommendation |
+| # | Decision | Adopted |
 |---|---|---|
 | **D1** | Self-protection blocks from install (the one exception to "observe by default") | Yes. It only touches glassbox's own files and commands. |
 | **D5** | Named conditions or an expression language | Named conditions; revisit CEL only on demand. |
@@ -816,7 +816,7 @@ Each has a recommendation. Unless you say otherwise, Phase C proceeds with the r
 | **D10** | Windows latency target | Same 30 ms target; publish the measured number either way. |
 | **D11** | Can the UI change policy? | No: it shows the simulation, the snippet and the command. |
 | **D12** | Agents can't run `glassbox up`, `server`, `approve`, `pause` … | Yes. This affects contributors who use agents on this repository: they start `glassbox up` themselves or use `demo` (which stays allowed). `cargo run -p glassbox-agent -- up` can't be recognized, and the docs say so. |
-| **D13** | OCSF version | You asked for 1.8. **1.10** (2026-11-20) adds what we need (`ai_agent`, `ai_capability`, `ai_status.permission_result`, signed-record attestations), so emit 1.10 by default with 1.8 selectable. Security Lake (Parquet, ≤ 1.3) waits. |
+| **D13** | OCSF version | The brief asked for 1.8. **1.10** (2026-11-20) adds what we need (`ai_agent`, `ai_capability`, `ai_status.permission_result`, signed-record attestations), so emit 1.10 by default with 1.8 selectable. Security Lake (Parquet, ≤ 1.3) waits. |
 | **D14** | Milestone order | C1 → C4 → C2 → C3 → C6 → C7 → C5 → C9 → C8, as argued above. |
 | **D15** | External registrations (maintainer actions) | An IANA private enterprise number (for a `glassbox@<PEN>` syslog element) and Microsoft's ASIM vendor/product designators. Both are free and optional; Phase C works without them. |
 | **D16** | Slack in team approvals | A link to the server's Approvals page; interactive buttons later. |

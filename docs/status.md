@@ -1,19 +1,22 @@
 # Status and handoff
 
-_Last updated: 2026-12-07: **Phase C (enforcement, approvals, SIEM) is planned, committed on the branch `docs/phase-c-plan`, and waiting for the maintainer's approval. No Phase C code yet.**_
+_Last updated: 2026-12-07: **Phase C (enforcement, approvals, SIEM) is planned and approved, with every recommended decision adopted (DECISIONS #137). It is on the branch `docs/phase-c-plan`. No Phase C code yet; C1a is next.**_
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For Phase C, start with the next section.
 
 ## Resume here: Phase C (state at end of 2026-12-07)
 
 ### Where things are
 
-- **Phase C is planned, not started.** The maintainer's brief asked for three steps (research, design, then a summary with the decisions needed) and a stop until they approve. All three steps are done. **No code has been written.**
-- **Branch:** `docs/phase-c-plan`, one docs-only commit on top of `main`. It is **not pushed and not merged**; the maintainer does that (`CLAUDE.md` rule 4).
+- **Phase C is planned and approved, not started.**
+  - The maintainer's brief asked for three steps (research, design, then a summary with the decisions needed) and a stop until they approved. All three are done.
+  - The maintainer then asked to finish the plan without changing any recommendation, so every decision D1–D16 takes its recommended answer (DECISIONS #137).
+  - **No code has been written.**
+- **Branch:** `docs/phase-c-plan`, docs only, on top of `main`. The maintainer asked for it to be pushed to GitHub. It is **not merged into `main`**; the maintainer does that.
 - **V1 Phases A and B are done** (see "Earlier handoff" below). Nothing in Phase C changes them yet.
 - **Read in this order:**
-  1. `docs/plan-phase-c.md`, the design. Its last three sections ("Milestones", "Decisions needed from the maintainer", "What Phase C does not do") are the short version.
+  1. `docs/plan-phase-c.md`, the design. Its last three sections ("Milestones", "Decisions (adopted 2026-12-07)", "What Phase C does not do") are the short version.
   2. `docs/research/phase-c.md`, the facts the design rests on, with a source for each, checked 2026-12-06.
-  3. DECISIONS #124–#136, the design choices, all marked *proposed*.
+  3. DECISIONS #124–#136, the design choices, then #137, which records the adopted answer to every open question.
 
 ### The plan in brief
 
@@ -33,7 +36,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
   - crates `glassbox-hooks` (`crates/hooks`), `glassbox-sinks` (`crates/sinks`) and `crates/verify`;
   - `content/` for the Sigma rules;
   - store migration `0010`.
-- **Milestones, in the proposed order.** The maintainer proposed a different order, and the plan explains the difference; the maintainer hasn't chosen yet (D14). S is about one session, M about two, L about three, roughly 35–40 sessions in all.
+- **Milestones, in the adopted order (D14).** The maintainer's first proposal and the reasons for the change are in the plan. S is about one session, M about two, L about three, roughly 35–40 sessions in all.
 
 | Order | Milestone | Size | Status |
 |---|---|---|---|
@@ -63,7 +66,8 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
   - AARM's components and conformance requirements;
   - the SIEM targets, OCSF and Sigma.
 - **Step 2, design:** `docs/plan-phase-c.md` and DECISIONS #124–#136.
-- **Step 3, summary:** the summary went to the maintainer with a recommended milestone order and a recommendation for every decision. The maintainer asked for the work to be committed to a branch. They haven't approved the plan or answered the decisions yet.
+- **Step 3, summary:** the summary went to the maintainer with a recommended milestone order and a recommendation for every decision.
+- **Plan finished:** the maintainer asked to finish the plan, commit it and push it. Every recommendation is adopted (DECISIONS #137), and the plan, this file, `docs/MAINTAINER_TODO.md` and the README say so.
 - **Findings that matter outside Phase C:**
   - **Today's hook can mislabel other agents.** Devin CLI and Cursor, by default, run hooks from Claude Code's settings files, and Copilot CLI runs them from a repository's `.claude/` settings. So the `glassbox hook` that `setup claude-code` installs can receive those agents' payloads and record them as Claude Code. The fix (caller identification) is planned for C1b, DECISIONS #133.
   - **Agents are changing fast:**
@@ -73,12 +77,9 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
 
 ### What's left
 
-1. **The maintainer approves the plan and answers the decisions.** They are in the plan, under "Decisions needed from the maintainer".
-   - The four the maintainer asked about: D2 (fail-mode defaults), D3 (which agents to add), D4 (which SIEMs are first-class) and D7 (whether team approvals stay free).
-   - Others worth a look: D14 (milestone order), D1 (self-protection blocks from install), D12 (agents can't run `glassbox up`) and D13 (OCSF 1.10).
-   - The plan says Phase C proceeds with the recommendations unless told otherwise. Still, **don't start C1a without an explicit go-ahead.**
-2. **Record the answers.** Append a new DECISIONS entry saying which recommendations were approved or changed. Don't edit #124–#136, because DECISIONS is append-only. Update the plan wherever an answer differs, and update the status column above.
-3. **C1a comes first.** It builds:
+1. **The maintainer merges `docs/phase-c-plan` into `main`**, through a pull request or locally.
+2. **Changing a decision is still possible.** Append a new DECISIONS entry before the milestone that depends on it starts. Don't edit #124–#137, because DECISIONS is append-only. Then update the plan to match.
+3. **C1a comes first.** It needs the dev container; check `GLASSBOX_IN_CONTAINER` first. It builds:
    - `core::policy`: decisions, precedence, the `[decisions]` table, and messages and guidance for every built-in rule;
    - `crates/hooks`, with the Claude Code protocol;
    - receipts in the spool and the ledger (migration `0010`, starting with the `decisions` table);
