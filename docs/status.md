@@ -1,9 +1,121 @@
 # Status and handoff
 
-_Last updated: 2026-12-03: V1 Phase A done (0.2.0, unpublished). Stopped before Phase B, as asked._
-Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file.
+_Last updated: 2026-12-07: **Phase C (enforcement, approvals, SIEM) is planned, committed on the branch `docs/phase-c-plan`, and waiting for the maintainer's approval. No Phase C code yet.**_
+Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For Phase C, start with the next section.
 
-## Resume here (state at end of 2026-12-03)
+## Resume here: Phase C (state at end of 2026-12-07)
+
+### Where things are
+
+- **Phase C is planned, not started.** The maintainer's brief asked for three steps (research, design, then a summary with the decisions needed) and a stop until they approve. All three steps are done. **No code has been written.**
+- **Branch:** `docs/phase-c-plan`, one docs-only commit on top of `main`. It is **not pushed and not merged**; the maintainer does that (`CLAUDE.md` rule 4).
+- **V1 Phases A and B are done** (see "Earlier handoff" below). Nothing in Phase C changes them yet.
+- **Read in this order:**
+  1. `docs/plan-phase-c.md`, the design. Its last three sections ("Milestones", "Decisions needed from the maintainer", "What Phase C does not do") are the short version.
+  2. `docs/research/phase-c.md`, the facts the design rests on, with a source for each, checked 2026-12-06.
+  3. DECISIONS #124–#136, the design choices, all marked *proposed*.
+
+### The plan in brief
+
+- **Goal:** take glassbox from recording what an agent did to deciding what it may do.
+  - Every rule gets a decision, `observe | warn | guide | ask | block`. The strictest wins, and every built-in rule starts at `observe`.
+  - Rules can depend on what happened earlier in the session (provenance), for example "after a prompt injection, don't send a secret anywhere".
+  - Approvals show the approver why the agent wants to act.
+  - Self-protection means the agent can't switch glassbox off.
+  - SIEM export comes with a tested Sigma detection content pack.
+  - Everything stays local-first, with no telemetry, free and open source.
+- **How:**
+  - Policy runs inside the existing `glassbox hook` process, with no daemon. The target is p99 under 30 ms.
+  - Every decision becomes a signed receipt in the ledger.
+  - SIEM delivery runs later from a durable outbox, never inside the hook.
+- **New code:**
+  - modules `core::policy` and `core::guard`;
+  - crates `glassbox-hooks` (`crates/hooks`), `glassbox-sinks` (`crates/sinks`) and `crates/verify`;
+  - `content/` for the Sigma rules;
+  - store migration `0010`.
+- **Milestones, in the proposed order.** The maintainer proposed a different order, and the plan explains the difference; the maintainer hasn't chosen yet (D14). S is about one session, M about two, L about three, roughly 35–40 sessions in all.
+
+| Order | Milestone | Size | Status |
+|---|---|---|---|
+| 1 | C1a decision engine and Claude Code protocol, receipts, fail modes, `pause`, `policy test` | L | not started |
+| 2 | C1b Codex, Cursor and Gemini CLI protocols, caller identification, `install` for all four | L | not started |
+| 3 | C1c hook latency benchmark and fast path | M | not started |
+| 4 | C4 self-protection | L | not started |
+| 5 | C2 provenance (session context, named conditions) | M | not started |
+| 6 | C3 informed approvals | L | not started |
+| 7 | C6 simulator and presets | M | not started |
+| 8 | C7a SIEM framework (outbox, OCSF, S3, OTLP, webhook) | L | not started |
+| 9 | C7b SIEM destinations (Splunk, Elastic, Datadog, Sentinel, syslog/CEF) | L | not started |
+| 10 | C7c Sigma detection content pack | M | not started |
+| 11 | C5 `uninstall`, generated coverage table, `discover`, Copilot CLI | L | not started |
+| 12 | C9 evidence bundle, verifier, canaries, `docs/aarm.md` | M | not started |
+| 13 | C8a signed team policy layers | L | not started |
+| 14 | C8b team approvals, managed (MDM) install | L | not started |
+| 15 | C10 Phase C definition-of-done check | S | not started |
+
+The "done when" for each milestone is in the plan's milestone table, and the Phase C definition of done follows it.
+
+### Done
+
+- **Step 1, research** (`docs/research/phase-c.md`):
+  - hook capabilities of Claude Code, Codex CLI, Cursor and Gemini CLI, and of the candidates Windsurf, OpenCode, GitHub Copilot CLI and Devin CLI;
+  - how Gryph and Prismor approach enforcement, approvals, self-protection and SIEM (no code taken from either);
+  - AARM's components and conformance requirements;
+  - the SIEM targets, OCSF and Sigma.
+- **Step 2, design:** `docs/plan-phase-c.md` and DECISIONS #124–#136.
+- **Step 3, summary:** the summary went to the maintainer with a recommended milestone order and a recommendation for every decision. The maintainer asked for the work to be committed to a branch. They haven't approved the plan or answered the decisions yet.
+- **Findings that matter outside Phase C:**
+  - **Today's hook can mislabel other agents.** Devin CLI and Cursor, by default, run hooks from Claude Code's settings files, and Copilot CLI runs them from a repository's `.claude/` settings. So the `glassbox hook` that `setup claude-code` installs can receive those agents' payloads and record them as Claude Code. The fix (caller identification) is planned for C1b, DECISIONS #133.
+  - **Agents are changing fast:**
+    - Cursor's docs now redirect to "Grok Build" (xAI), and its terminal agent moved to a new `grok` CLI.
+    - Windsurf's Cascade agent was removed; it is now Devin Desktop.
+    - Gemini CLI's free tiers are moving to Antigravity CLI.
+
+### What's left
+
+1. **The maintainer approves the plan and answers the decisions.** They are in the plan, under "Decisions needed from the maintainer".
+   - The four the maintainer asked about: D2 (fail-mode defaults), D3 (which agents to add), D4 (which SIEMs are first-class) and D7 (whether team approvals stay free).
+   - Others worth a look: D14 (milestone order), D1 (self-protection blocks from install), D12 (agents can't run `glassbox up`) and D13 (OCSF 1.10).
+   - The plan says Phase C proceeds with the recommendations unless told otherwise. Still, **don't start C1a without an explicit go-ahead.**
+2. **Record the answers.** Append a new DECISIONS entry saying which recommendations were approved or changed. Don't edit #124–#136, because DECISIONS is append-only. Update the plan wherever an answer differs, and update the status column above.
+3. **C1a comes first.** It builds:
+   - `core::policy`: decisions, precedence, the `[decisions]` table, and messages and guidance for every built-in rule;
+   - `crates/hooks`, with the Claude Code protocol;
+   - receipts in the spool and the ledger (migration `0010`, starting with the `decisions` table);
+   - fail modes and the last-known-good policy;
+   - `pause` and `resume`;
+   - `policy test`.
+
+   It is done when `cat ~/.ssh/id_rsa` is blocked in Claude Code with `secret-read.ssh` at `block`, allowed and flagged at `observe`, and every decision is in the ledger. Starting points in today's code:
+   - the hook entry point: `Command::Hook` in `crates/cli/src/main.rs`;
+   - stdin deadline and spooling: `crates/ingest/src/hook.rs`;
+   - the spool adapter: `crates/ingest/src/adapters/claude_hook.rs`;
+   - hook installation: `crates/cli/src/setup.rs`;
+   - rule matching and the shell lexer: `crates/core/src/risk.rs` and `crates/core/src/shell.rs`;
+   - the latest migration: `crates/store/migrations/0009_inventory.sql`.
+4. **Then the remaining milestones**, in the order above. Each one ends with the usual `CLAUDE.md` workflow: checks, docs, README, this file, and a commit.
+5. **Some steps need the maintainer** (accounts and services glassbox doesn't have):
+   - in C1b, one session per agent (Codex, Cursor, Gemini CLI) to capture synthetic hook payloads, and later one for Copilot CLI in C5;
+   - in C7b, one manual run against each real SIEM;
+   - optionally, an IANA private enterprise number and the ASIM vendor registration (D15).
+6. **Re-check fast-moving facts before building on them.** At the start of C1b, re-read the agents' docs and update the research doc's "checked" date. In particular:
+   - Cursor's hook format under Grok Build, and the `grok` CLI;
+   - Gemini CLI versus Antigravity CLI;
+   - Codex's `onFailure` (0.173 and later) and whether it supports `ask` yet;
+   - whether a project's `disableAllHooks` in Claude Code overrides user hooks (inferred from the docs, not stated);
+   - the latest OCSF version (1.10.0 when this was written).
+7. **A small fix, in its own commit:** `scripts/check-public-safety.sh` crashes under macOS's bash 3.2 when `.git/info/safety-patterns` is missing or empty (see "Gotchas").
+8. **Older open items are unchanged:** the Phase A deferrals and the release. See "Earlier handoff" below and `docs/MAINTAINER_TODO.md`.
+
+### Taking over on another machine
+
+- Toolchain commands (cargo, pnpm, tests) run only in the dev container; check `GLASSBOX_IN_CONTAINER` first (`CLAUDE.md` rule 1). Docs-only work doesn't need the container, but every Phase C milestone does.
+- Before the first commit in a new clone, follow `docs/PUBLIC_REPO_SAFETY.md`:
+  - set the repo's noreply identity (see "Gotchas");
+  - create `.git/info/safety-patterns`;
+  - install the `pre-commit` and `pre-push` hooks.
+
+## Earlier handoff: v0.1, Phase A and Phase B (last updated 2026-12-04)
 
 **Where things are:**
 - **v0.1 (M1–M9) and V1 Phase A (V0, A1–A10) are done, committed and pushed.** The version is **0.2.0** (not published). `CHANGELOG.md` has the release-notes draft.
@@ -341,7 +453,8 @@ There are 21 types. Most are undocumented internals.
 ## Gotchas hit so far
 
 - **The repo is SHA-256.** GitHub refuses a push from a SHA-1 repo ("does not support this repository's hash algorithm"). It was converted with `git fast-export | git fast-import` into a `--object-format=sha256` repo. Git 2.47 handles it fine.
-- **Commit identity:** `momo774 <momo774@users.noreply.github.com>` is set in the repo config (the container's global gitconfig differs). Commit with `TZ=UTC` so no timezone leaks.
+- **Commit identity:** `momo774 <momo774@users.noreply.github.com>` is set in the repo config (the container's global gitconfig differs). Commit with `TZ=UTC` so no timezone leaks. A new clone has no repo config, so set it again there.
+- **macOS's built-in bash 3.2** runs the safety hooks (`#!/usr/bin/env bash`). With `.git/info/safety-patterns` missing or empty, `scripts/check-public-safety.sh` stops with `personal_patterns[@]: unbound variable`, because bash 3.2 treats an empty array as unset under `set -u`. Workaround: create the patterns file, which every clone needs anyway. Fix (its own reviewed commit): loop over `${personal_patterns[@]+"${personal_patterns[@]}"}`.
 - The bundled SQLite rejects double-quoted string literals (`"x"`); use single quotes. For ad-hoc DB checks in the container (there's no `sqlite3` CLI), Node 24's `node:sqlite` works read-only.
 - In `perl -pe 's|…|…|'`, a `\|` inside the pattern is alternation, not a literal pipe, and it silently matched at the start of a file once. Use another delimiter.
 - `offset` is an SQL keyword. The column is called `byte_offset`.

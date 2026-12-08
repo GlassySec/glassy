@@ -520,3 +520,85 @@ Choices not covered by the original brief. Newest last. Each entry: decision, wh
        - the five-second clarity check needs a person;
        - alerts and S3 are verified against exact-payload mocks and AWS's published signing examples, not live services.
      - **Local secret claim, scoped precisely:** on the laptop, raw records and full outputs stay as recorded, by design; everything indexed, shown, exported or synced is redacted.
+
+## Phase C: enforcement, approvals and SIEM (proposed 2026-12-06, waiting for the maintainer's approval)
+
+These record the design in `docs/plan-phase-c.md`, built on the research in `docs/research/phase-c.md`. Nothing is implemented yet. Questions only the maintainer can settle (D1–D16) are listed at the end of the plan; each entry below that depends on one says so.
+
+124. **Phase C order and scope.** Proposed order C1 → C4 → C2 → C3 → C6 → C7 → C5 → C9 → C8 (the maintainer proposed C1 → C4 → C3 → C2 → C5 → C7 → C6 → C9 → C8).
+     - C2 before C3, because an approval's "why" is built from C2's session context.
+     - C6 earlier, because the simulator is what makes switching a rule to `block` safe; `policy test` moves into C1.
+     - C7 before C5, because the SOC matters more to the positioning than another agent; install for the four existing agents moves into C1.
+     - Pending D14.
+125. **Policy is evaluated inside `glassbox hook`, with no daemon.**
+     - The raw payload is spooled before anything is evaluated, so a crash still leaves the record.
+     - A fast path exits when no rule above `observe` and no self-protection check can apply.
+     - The hook never calls the network (except a configured team approval), never delivers to a SIEM, and never writes the database.
+     - It has an internal budget of 2 s (excluding approval waits), far below every agent's hook timeout, because most agents fail open on a timeout.
+     - Alternative rejected: a resident decision service. It would be faster after warm-up, but the hook would depend on something that may not be running, and Rust start-up is cheap (target p99 under 30 ms).
+126. **Decisions `observe | warn | guide | ask | block`; strictest wins; default `observe` for every built-in rule.**
+     - Rules gain `decision`, `message`, `guidance` and `phase`. A `[decisions]` table in `rules.toml` switches built-in rules without restating them.
+     - A post-execution rule can't be `ask` or `block`: it's refused at load, because it would promise prevention that can't happen.
+     - Every built-in rule gets a written message and guidance.
+127. **Layers: the strictest decision any layer sets wins, and loosening only happens through explicit, expiring, recorded exemptions.**
+     - The layers are built-in, org floor, managed, project and user.
+     - This is the simplest rule that guarantees users and projects can't loosen the org floor, and it lets a repository's own policy file (which an agent can edit) only tighten.
+     - Alternative rejected: "most specific wins", which needs a separate floor mechanism and lets a project file relax the user's choices.
+128. **Provenance as named conditions, not an expression language.**
+     - The conditions are `after_injection`, `untrusted_input`, `secret_flow` (pre-execution adds `@file`, redirections and resolvable `$VAR` references), `secret_destination`, `first_contact` and `canary`, all ANDed.
+     - Every condition is a documented, tested function that the simulator can explain, and there is no parser to probe.
+     - OR is written as two rules. CEL is the candidate if users need more. Gryph uses CEL and Prismor a custom `when:` language.
+     - Pending D5.
+129. **Session context is a fold of the session spool, cached in a MAC-protected state file.**
+     - The spool is append-only, written only by the hook, and already holds post-tool outputs, so there is nothing new to trust.
+     - A missing or invalid state is rebuilt from the spool, so deleting it gains nothing.
+     - A spool that shrank or changed is an integrity event. Context conditions then evaluate to *unknown*, which `ask` and `block` rules treat as matched and `observe`, `warn` and `guide` don't.
+     - Post-tool hooks become synchronous when a context rule is enabled (pending D6).
+     - Same-user processes outside the hook path can still rewrite both files, and the docs say so.
+130. **Self-protection is compiled in (`core::guard`), evaluated first, can't be disabled or exempted, stays on during `pause`, and fails closed.**
+     - **Settings files:** structured edits to agent settings are simulated, and allowed only if glassbox's entries survive and no global switch-off appears. Shell writes to those files are blocked.
+     - **Data directory:** it is pinned in the hook command (`--data-dir`), so a project's agent `env` can't redirect the hook.
+     - **Hard cases:** commands past the analysis budget (8 levels, 4096 commands, 50 ms), or with an encoding we can't decode, count as touching protected paths only if their text mentions something protected.
+     - **Enforcement gaps:** a tool call in a transcript that has no pre-execution receipt while hooks are installed becomes an enforcement-gap finding.
+     - Pending D1 (blocking from install) and D12 (agents can't run `glassbox up`, `server`, `approve`, `pause`, and similar commands).
+131. **Approvals use the agent's native prompt only where it really prompts, and an out-of-band queue everywhere else.**
+     - **Native:** Claude Code and Copilot CLI, plus Cursor for shell and MCP only. Not when the payload shows an auto-approve mode.
+     - **Out of band:** Codex has no ask. Gemini's undocumented `ask` can downgrade a Gemini policy deny into a prompt, so it isn't used.
+     - **Waiting:** an inline wait, then a deny that keeps the request pending. A late approval becomes a grant scoped to `once`, `session` or `window`, bound to an action key, never a whole rule.
+     - **The agent can't answer its own approval:**
+       - answers carry a MAC from a protected key;
+       - `glassbox approve` needs a TTY and a code that is shown only out of band, and refuses to run under an agent process;
+       - the UI needs its sign-in cookie;
+       - self-protection guards the key and the commands;
+       - the remaining limit is an agent that drives the desktop or browser, and the docs say so.
+     - Pending D8 (timings).
+132. **Receipts are spool lines chained by the ledger.**
+     - `ask`, `block` and approval answers are also signed individually with Ed25519, so an evidence bundle can prove them without the database.
+     - A checkpoint is forced after every `block` or approval receipt.
+     - Each receipt points at a stored policy snapshot of exactly what was enforced.
+133. **The hook identifies its real caller.** Devin CLI, Cursor and Copilot CLI run hooks from Claude Code's settings files, so a "Claude Code" hook can receive their payloads.
+     - The caller is identified from agent-specific environment variables and payload fields.
+     - If that agent has its own glassbox hook, the imported one exits at once.
+     - Otherwise the call is recorded under the right agent, and enforced only if that agent's protocol is supported.
+134. **SIEM export runs from a durable outbox over the store, never from the hook.**
+     - **Delivery:** at least once, using the event id as the idempotency key. Batching is by bytes for each destination, with classified retries, configuration errors that pause the sink, and a bounded backlog that records what it drops.
+     - **Payload:** one canonical security event (`schemas/security-event.v1.json`) feeds every encoder. Every finding and decision carries trace and span ids, the rule and its controls, the "why", and a deep link.
+     - **What never leaves:** secret values. Fingerprints are omitted by default or re-keyed per destination.
+     - **Where it runs:** the team server sends for teams.
+     - **Formats:**
+       - ASIM Agent, Alert and Audit Event for Sentinel;
+       - ECS for Elastic;
+       - CIM-style fields for Splunk;
+       - `CEF:0` and RFC 5424 over TLS for syslog;
+       - OCSF 1.10 by default, with 1.8 selectable (pending D13);
+       - Standard Webhooks headers added to webhooks.
+     - Prismor's generic sinks run synchronously in the hook with no retry, and Gryph has stdout only.
+135. **The detection content pack has Sigma (spec v2.1) as its source of truth: our own rules, Apache-2.0.**
+     - Nothing is copied from SigmaHQ (DRL 1.1) or Elastic (Elastic License v2).
+     - Splunk, Sentinel and Elastic content is generated with pinned pySigma backends in a CI-only job.
+     - Every rule is tested with `sigma match` on synthetic positive and negative events.
+     - Pending D9.
+136. **Agents and evidence.**
+     - **Agents:** add GitHub Copilot CLI in C5. Defer OpenCode (a TypeScript plugin with no hook timeout) and Devin CLI (no native ask, undocumented history). Windsurf is not feasible: it is now Devin Desktop and its hook format was removed. Pending D3.
+     - **Evidence:** bundles are verified by a standalone `glassbox-verify` binary and an offline HTML page.
+     - **AARM:** `docs/aarm.md` is a partial self-assessment that never claims "AARM-compliant" or "AARM-conformant". Those claims need the AARM working group's review, production customers and a certification.

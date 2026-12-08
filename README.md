@@ -165,6 +165,14 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] A Docker image (distroless, non-root) and `compose.yaml`; CI runs two laptops syncing through it and scans the image.
 - [x] Slack and signed-webhook alerts; OTLP exports with trace and span ids and control tags.
 
+**Next: enforcement, approvals and SIEM export (Phase C, planned, not started; see [docs/plan-phase-c.md](docs/plan-phase-c.md))**
+- [ ] Policy decisions (observe, warn, guide, ask, block), enforced through each agent's hooks. Observe stays the default.
+- [ ] Provenance-aware rules, for example "no secret leaves after a prompt injection".
+- [ ] Informed approvals: the agent's own prompt where it has one, the glassbox UI where it doesn't, each showing why the agent wants to act.
+- [ ] Self-protection: an agent can't switch glassbox off.
+- [ ] SIEM export (Splunk, Microsoft Sentinel, Elastic, Datadog, syslog/CEF, OCSF, S3, OTLP, webhooks) with a tested Sigma detection pack.
+- [ ] Signed team policy, team approvals and managed installs; signed evidence bundles with a standalone verifier.
+
 **Later**
 - [ ] External witnesses for the ledger (timestamping or transparency logs).
 - [ ] SSO/SAML, compliance report packs and a hosted service are possible enterprise features, not planned.
@@ -173,7 +181,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 

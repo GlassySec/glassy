@@ -18,6 +18,13 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 
 - [x] **V1 plan approved;** Phase A is done.
 - [x] **Phase B decisions** made 2026-12-04: Apache-2.0, raw records never sync, own+project visibility, Postgres + SQLite (DECISIONS #104).
+- [ ] **Approve the Phase C plan (enforcement, approvals, SIEM) and answer its decisions.** **You.** See `docs/plan-phase-c.md`, section "Decisions needed from the maintainer". Each decision comes with a recommendation.
+  - D2, D3, D4 and D7 are the four you asked about.
+  - D14 is the milestone order.
+  - The agent won't start C1 until you approve.
+  - The plan is on the local branch `docs/phase-c-plan`. Push or merge it when you're happy with it.
+  - **Later in Phase C (You):** one session per agent to capture synthetic hook payloads (C1b), and one manual run against each real SIEM (C7b).
+  - **Optional (You):** an IANA private enterprise number and Microsoft's ASIM vendor registration (D15).
 - [ ] **Confirm the name.** The package is `glassbox-agent` and the command is `glassbox` (DECISIONS #82). If it changes again, tell the agent; `docs/RENAMING.md` describes how.
 - [x] **Copyright holder:** "The glassbox authors" (`LICENSE` and `NOTICE` are in place). Change it only if you want a company name there later.
 - [x] **Security reports:** `SECURITY.md` points reporters to GitHub's private vulnerability reporting. **You still have to switch that on** (section 3).
