@@ -123,6 +123,35 @@ jobs:
           cargo install --path crates/cli --locked --root "$root"
           "$root/bin/glassbox" --version
 
+  bench:
+    name: Hook latency (${{ matrix.os }})
+    # Release builds on three OSes: pushes to main only (not pull requests).
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable branch
+        with:
+          toolchain: stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build (release)
+        run: cargo build --release --locked -p glassbox-agent --bins --examples
+      - name: Measure hook decision latency (bench-hook)
+        shell: bash
+        run: |
+          set -o pipefail
+          {
+            echo "### Hook latency (${{ matrix.os }})"
+            echo
+            target/release/examples/bench_hook --runs 300 --max-p99-ms 60
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+
   postgres:
     name: Postgres backend and team server
     needs: web

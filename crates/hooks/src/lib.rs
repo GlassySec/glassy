@@ -211,8 +211,15 @@ impl Seen for NeverFirst {
     }
 }
 
-/// Evaluate `action` under `rules` (pure; no I/O).
+/// Evaluate `action` under `rules` as the hook does: only rules above
+/// `observe` (pure; no I/O).
 pub fn evaluate(rules: &RuleSet, action: &Action) -> Verdict {
+    evaluate_with(rules, action, false)
+}
+
+/// Evaluate with every matching rule (`all`), as `policy test` shows them,
+/// or only the rules that decide something.
+pub fn evaluate_with(rules: &RuleSet, action: &Action, all: bool) -> Verdict {
     let e = &action.event;
     let input = RiskInput {
         kind: e.kind,
@@ -224,8 +231,12 @@ pub fn evaluate(rules: &RuleSet, action: &Action) -> Verdict {
         secret_flow: None,
         inventory_changes: &[],
     };
-    let matches: Vec<(String, glassbox_core::policy::RulePolicy, String)> = rules
-        .evaluate_phase(action.phase, &input, &mut NeverFirst)
+    let tags = if all {
+        rules.evaluate_phase(action.phase, &input, &mut NeverFirst)
+    } else {
+        rules.evaluate_enforcing(action.phase, &input, &mut NeverFirst)
+    };
+    let matches: Vec<(String, glassbox_core::policy::RulePolicy, String)> = tags
         .into_iter()
         .map(|(tag, p, layer)| (tag.rule_id, p, layer.to_owned()))
         .collect();
@@ -584,7 +595,7 @@ pub fn simulate(
         },
     };
     let paused = root.and_then(|r| pause::active(r, now)).is_some();
-    let verdict = evaluate(&policy.rules, &action);
+    let verdict = evaluate_with(&policy.rules, &action, true);
     let outcome = Outcome {
         enforced: verdict.decision.prevents() && !paused,
         verdict,

@@ -172,7 +172,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 **Next: enforcement, approvals and SIEM export (Phase C, in progress; see [docs/plan-phase-c.md](docs/plan-phase-c.md))**
 - [x] Policy decisions (observe, warn, guide, ask, block) in Claude Code, with receipts in the ledger, fail modes, `pause`, and `policy test` ([docs/enforcement.md](docs/enforcement.md)). Observe stays the default.
 - [x] The same decisions in Codex CLI, Cursor and Gemini CLI, with `glassbox install` for all four agents (formats from their docs; confirming against the real agents is in progress).
-- [ ] Measured hook latency on Linux, macOS and Windows.
+- [x] Measured hook latency: p99 under 5 ms on the fast path and under 12 ms with every rule blocking (Linux); macOS and Windows measured in CI.
 - [ ] Provenance-aware rules, for example "no secret leaves after a prompt injection".
 - [ ] Informed approvals: the agent's own prompt where it has one, the glassbox UI where it doesn't, each showing why the agent wants to act.
 - [ ] Self-protection: an agent can't switch glassbox off.

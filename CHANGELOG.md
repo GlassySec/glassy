@@ -12,6 +12,7 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 - `glassbox pause` / `resume` (enforcement only; recording continues) and `glassbox policy test`.
 - Codex CLI, Cursor and Gemini CLI: the same decisions through each agent's hooks (exit 2 with a reason to block; Cursor's native ask for shell and MCP), and `glassbox install` to set up all four agents (backed up, idempotent, `--dry-run`, `--remove`; pre-tool hooks fail closed once a rule enforces). Formats follow the agents' docs; `glassbox hook-fields` helps confirm them without sharing data.
 - Hooks called by another agent through Claude Code's settings (Cursor, Devin CLI) are recorded under the right agent.
+- Hook latency: patterns compile only when a rule is checked, and only rules above observe are checked in the hook. p99 4.8 ms with the default policy and about 11 ms with every rule blocking (Linux); a `bench-hook` benchmark and a CI job measure macOS and Windows.
 
 ### Team server (V1, feature-complete; see docs/team-server.md and docs/v1-dod.md)
 - Storage interfaces, so the same API and UI read from SQLite or Postgres; a Postgres backend (one schema per organization) tested for identical results against SQLite; S3-compatible blob storage (AWS S3, R2, MinIO) with integrity checks on every read.

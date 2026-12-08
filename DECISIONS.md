@@ -683,3 +683,17 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
        - **Fail-closed switches (D2):** pre-tool hooks get `onFailure: block` (Codex) or `failClosed: true` (Cursor) only when the policy has an `ask` or `block` rule at install time. Gemini has no such switch, and Claude Code's isn't set yet. Re-running `install` after changing the policy keeps them in step (`policy set` comes later).
        - The Gemini hook is named `glassbox`, so `doctor` can check whether it was disabled by name (C4).
      - **Verifying the formats without sharing data:** the formats follow the docs checked 2026-12-06. `glassbox hook-fields` prints only event and field names, never values, from the payloads received, so the maintainer can confirm the formats against real agents safely. Raw spool lines can hold personal data (Cursor sends `user_email`) and are never shared.
+
+## Phase C, milestone C1c: hook latency
+
+140. **The hook stays fast by compiling and checking only what can decide, with latency measured by spawning the real binary on three OSes.**
+     - **Measured as an agent sees it:** `crates/cli/examples/bench_hook.rs` (no new dependency) spawns the release `glassbox hook` with realistic payloads, in six scenarios from the default policy to every built-in rule at `block`, and reports p50, p95, p99 and max.
+       - On Linux the p99 is 4.8 ms on the fast path and at most about 11 ms with every rule blocking. Targets: under 10 ms and under 30 ms.
+       - CI's `bench` job runs it on Linux, macOS and Windows on every push to `main` (not PRs, to save release builds), publishes the table in the run summary, and fails above a 60 ms p99. A regression gate against the previous run (+25%) needs stored baselines and is left for later.
+     - **Lazy patterns:** a rule's regexes compile on first use (`OnceLock`), because the hook is a short-lived process per tool call and most rules never apply to a given event.
+       - Rules from the user's `rules.toml` are still compiled at load, so a bad pattern is reported then.
+       - The built-in rules are tested to compile.
+       - A pattern that fails to compile lazily makes its rule never match, rather than match more than written.
+     - **Decision first:** the fast-path prefilter (`strictest_for`) skips observe-only rules before touching any pattern. The hook evaluates only rules above `observe` (`evaluate_enforcing`), since observe-only matches are flagged at import as before, so receipts list the rules that decided. `policy test` still shows every matching rule.
+     - **Where time went before:** the prefilter compiled every pattern of every rule matching the event kind (about 25 for a shell command), even when nothing could decide.
+     - **Timing in tests:** the debug-build golden test no longer asserts a wall-clock bound. On Windows CI runners a single in-process call exceeded 2 s, so latency belongs to the release benchmark, which will show whether Windows itself is slow. Separately, the hook no longer re-applies the spool folder's permissions on every call (#139's fix, which spawned `icacls` on Windows).

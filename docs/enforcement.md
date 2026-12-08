@@ -85,7 +85,26 @@ The Codex, Cursor and Gemini CLI formats come from their documentation (checked 
 2. `glassbox hook-fields --agent codex` (or `cursor`, `gemini-cli`) prints the event names and field names glassbox received, **never the values**. That output is safe to share in a bug report.
 3. Optionally, set a rule to `block` (for example `"secret-read.ssh" = "block"`) and ask the agent to read `~/.ssh/id_rsa` in that scratch folder. It should be stopped with glassbox's message.
 
-**Speed:** with the default policy, the hook takes the fast path. Nothing above `observe` can apply, so it only records, exactly as before. The target is p99 under 30 ms for a decision; milestone C1c measures and publishes it.
+**Speed.** The target is a p99 under 30 ms for a decision, measured the way an agent sees it: by spawning the real `glassbox hook` process with a realistic payload (`crates/cli/examples/bench_hook.rs`).
+- **Linux:** a release build in the dev container, 300 runs per scenario, 2026-12-08:
+
+  | Scenario | p50 ms | p99 ms |
+  |---|---|---|
+  | Default policy (fast path: nothing can stop it, so it only records) | 2.1 | 4.8 |
+  | One rule at `block`, matching command | 5.3 | 11.3 |
+  | Every built-in rule at `block`, matching command | 6.4 | 10.7 |
+  | Every built-in rule at `block`, harmless file read | 2.5 | 6.4 |
+  | Every built-in rule at `block`, Codex argv command | 3.1 | 7.9 |
+
+- **macOS and Windows:** CI runs the same benchmark on every push to `main`. The numbers are in each run's summary ("Hook latency"), and CI fails if any scenario's p99 passes 60 ms (shared runners are noisy, so the gate is looser than the target). Process start-up is slower on Windows, and the agent's own overhead (Git Bash, PowerShell) comes on top.
+- **How it stays fast:** a rule's patterns are compiled only when the rule is actually checked, and the hook checks only rules whose decision is above `observe`. Observe-only matches are flagged when the session is imported, as before.
+
+To run the benchmark yourself:
+
+```bash
+cargo build --release -p glassbox-agent --bins --examples
+target/release/examples/bench_hook --runs 300
+```
 
 ## When glassbox itself fails
 

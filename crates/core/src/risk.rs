@@ -158,6 +158,14 @@ struct Rule {
     policy: RulePolicy,
     /// Where the decision came from: `builtin` or `user`.
     layer: &'static str,
+    /// Patterns, compiled on first use: the hook runs as a short-lived
+    /// process per tool call, and most rules never apply to a given event.
+    re: std::sync::OnceLock<Compiled>,
+}
+
+/// A rule's compiled patterns.
+#[derive(Debug, Default)]
+struct Compiled {
     tool: Vec<Regex>,
     command: Vec<Regex>,
     path: Vec<Regex>,
@@ -165,6 +173,36 @@ struct Rule {
     url: Vec<Regex>,
     text: Vec<Regex>,
     output: Vec<Regex>,
+    /// A pattern failed to compile: the rule never matches (rather than
+    /// matching more than written). User rules are checked at load; the
+    /// built-in rules are tested to compile.
+    broken: bool,
+}
+
+impl Compiled {
+    fn of(def: &RuleDef) -> Result<Self, RulesError> {
+        Ok(Compiled {
+            tool: compile(&def.id, "tool", &def.tool)?,
+            command: compile(&def.id, "command", &def.command)?,
+            path: compile(&def.id, "path", &def.path)?,
+            path_not: compile(&def.id, "path_not", &def.path_not)?,
+            url: compile(&def.id, "url", &def.url)?,
+            text: compile(&def.id, "text", &def.text)?,
+            output: compile(&def.id, "output", &def.output)?,
+            broken: false,
+        })
+    }
+}
+
+impl Rule {
+    fn re(&self) -> &Compiled {
+        self.re.get_or_init(|| {
+            Compiled::of(&self.def).unwrap_or(Compiled {
+                broken: true,
+                ..Compiled::default()
+            })
+        })
+    }
 }
 
 /// A problem in a rules file, with enough context to fix it.
@@ -281,11 +319,35 @@ impl RuleSet {
         self.rules
             .iter()
             .filter(|r| r.policy.phase == phase)
+            // Cheap checks first: rules that only observe can't raise the
+            // result, and their patterns needn't be compiled at all.
+            .filter(|r| r.policy.decision > Decision::Observe)
             .filter(|r| r.def.kinds.is_empty() || r.def.kinds.contains(&kind))
-            .filter(|r| r.tool.is_empty() || tool.is_some_and(|t| any(&r.tool, t)))
+            .filter(|r| r.re().tool.is_empty() || tool.is_some_and(|t| any(&r.re().tool, t)))
             .map(|r| r.policy.decision)
             .max()
             .unwrap_or_default()
+    }
+
+    /// Like [`RuleSet::evaluate_phase`], but only rules whose decision is
+    /// above `observe`: what the hook needs to decide. Observe-only matches
+    /// are still flagged when the event is imported, so the hook skips them
+    /// (and never compiles their patterns).
+    pub fn evaluate_enforcing(
+        &self,
+        phase: Phase,
+        input: &RiskInput<'_>,
+        seen: &mut dyn Seen,
+    ) -> Vec<(RiskTag, RulePolicy, &'static str)> {
+        let facts = Facts::of(input);
+        self.rules
+            .iter()
+            .filter(|r| r.policy.phase == phase && r.policy.decision > Decision::Observe)
+            .filter_map(|r| {
+                r.check(input, &facts, seen)
+                    .map(|t| (t, r.policy.clone(), r.layer))
+            })
+            .collect()
     }
 
     /// The tags of one event's rules of `phase`, with each rule's policy.
@@ -348,6 +410,7 @@ impl RuleSet {
         let mut seen_ids = HashSet::new();
         let mut rules = Vec::with_capacity(defs.len());
         for (def, mut layer) in defs {
+            let from_file = layer == "user";
             let override_ = user_file.decisions.get(&def.id);
             if override_.is_some() {
                 layer = "user";
@@ -373,16 +436,16 @@ impl RuleSet {
                 crate::controls::check(c)
                     .map_err(|e| RulesError(format!("rule {}: {e}", def.id)))?;
             }
+            // Rules written by the user are compiled now, so a bad pattern
+            // is reported when the policy loads; built-in ones lazily.
+            let re = std::sync::OnceLock::new();
+            if from_file {
+                let _ = re.set(Compiled::of(&def)?);
+            }
             rules.push(Rule {
                 policy,
                 layer,
-                tool: compile(&def.id, "tool", &def.tool)?,
-                command: compile(&def.id, "command", &def.command)?,
-                path: compile(&def.id, "path", &def.path)?,
-                path_not: compile(&def.id, "path_not", &def.path_not)?,
-                url: compile(&def.id, "url", &def.url)?,
-                text: compile(&def.id, "text", &def.text)?,
-                output: compile(&def.id, "output", &def.output)?,
+                re,
                 def,
             });
         }
@@ -544,25 +607,28 @@ impl Rule {
         if !d.kinds.is_empty() && !d.kinds.contains(&input.kind) {
             return None;
         }
-        if !self.tool.is_empty() && !input.tool_name.is_some_and(|t| any(&self.tool, t)) {
+        if self.re().broken {
+            return None;
+        }
+        if !self.re().tool.is_empty() && !input.tool_name.is_some_and(|t| any(&self.re().tool, t)) {
             return None;
         }
         let mut evidence: Option<String> = None;
-        if !self.text.is_empty() {
+        if !self.re().text.is_empty() {
             let t = facts.text.as_deref()?;
-            if !any(&self.text, t) {
+            if !any(&self.re().text, t) {
                 return None;
             }
             evidence = Some(t.to_owned());
         }
-        if !self.output.is_empty() {
+        if !self.re().output.is_empty() {
             let out = input.output?;
-            let m = self.output.iter().find_map(|r| r.find(out))?;
+            let m = self.re().output.iter().find_map(|r| r.find(out))?;
             evidence = Some(m.as_str().to_owned());
         }
-        let unit_level = !self.command.is_empty()
-            || !self.path.is_empty()
-            || !self.url.is_empty()
+        let unit_level = !self.re().command.is_empty()
+            || !self.re().path.is_empty()
+            || !self.re().url.is_empty()
             || d.outside_project;
         if unit_level {
             evidence = Some(
@@ -688,21 +754,21 @@ impl Rule {
     fn unit_evidence(&self, u: &Unit, project: Option<&str>) -> Option<String> {
         let d = &self.def;
         let mut evidence = None;
-        if !self.command.is_empty() {
+        if !self.re().command.is_empty() {
             let c = u.command.as_deref()?;
-            if !any(&self.command, c) {
+            if !any(&self.re().command, c) {
                 return None;
             }
             evidence = Some(c.to_owned());
         }
-        if !self.url.is_empty() {
-            let url = u.urls.iter().find(|x| any(&self.url, x))?;
+        if !self.re().url.is_empty() {
+            let url = u.urls.iter().find(|x| any(&self.re().url, x))?;
             evidence.get_or_insert_with(|| url.clone());
         }
-        if !self.path.is_empty() || d.outside_project {
+        if !self.re().path.is_empty() || d.outside_project {
             let path = u.paths.iter().find(|p| {
-                (self.path.is_empty() || any(&self.path, p))
-                    && !any(&self.path_not, p)
+                (self.re().path.is_empty() || any(&self.re().path, p))
+                    && !any(&self.re().path_not, p)
                     && (!d.outside_project || is_outside(p, project))
             })?;
             evidence = Some(match evidence {
@@ -1560,6 +1626,30 @@ block = "open"
             ssh.is_some_and(|(_, p, l)| p.decision == Decision::Block && *l == "user"),
             "{hits:?}"
         );
+        Ok(())
+    }
+
+    #[test]
+    fn every_builtin_pattern_compiles_and_compiling_is_lazy() -> Result<(), RulesError> {
+        let rules = RuleSet::builtin()?;
+        assert!(
+            rules.rules.iter().all(|r| r.re.get().is_none()),
+            "nothing compiled at load"
+        );
+        for r in &rules.rules {
+            Compiled::of(&r.def)?;
+            assert!(!r.re().broken, "{}", r.def.id);
+        }
+        // A user's own rule is compiled at load, so its errors surface then.
+        let user = RuleSet::load(Some(
+            "[[rule]]\nid = \"team.x\"\ntitle = \"X\"\nseverity = \"low\"\nexplanation = \"x\"\ncommand = ['^x$']\n",
+        ))?;
+        let team = user
+            .rules
+            .iter()
+            .find(|r| r.def.id == "team.x")
+            .ok_or(RulesError("team.x".into()))?;
+        assert!(team.re.get().is_some());
         Ok(())
     }
 }
