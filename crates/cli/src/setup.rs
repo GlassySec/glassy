@@ -24,6 +24,13 @@ pub const EVENTS: [(&str, bool); 7] = [
 /// Seconds Claude Code allows the hook (it finishes in under 1.5 s).
 pub const HOOK_TIMEOUT_SECS: u64 = 5;
 
+/// Whether Claude Code may run the hook in the background. `PreToolUse` must
+/// be synchronous: it is where policy decides before the tool runs (Phase
+/// C). The others only record, so they never slow the agent.
+pub fn is_async(event: &str) -> bool {
+    event != "PreToolUse"
+}
+
 /// The settings file: `$CLAUDE_CONFIG_DIR/settings.json` (Claude Code's own
 /// override) or `~/.claude/settings.json`. Deliberately not
 /// `GLASSBOX_CLAUDE_DIR`, which only says where to *import* from.
@@ -120,7 +127,11 @@ pub fn apply(settings: &mut Value, command: Option<&str>) -> Result<Plan, String
                     return true;
                 }
                 had_ours = true;
-                let keep = Some(cmd) == command && !current_kept;
+                // Keep our existing entry only if it is exactly what we'd
+                // write (an old async PreToolUse can't enforce: replace it).
+                let keep = Some(cmd) == command
+                    && !current_kept
+                    && h.get("async").and_then(Value::as_bool).unwrap_or(false) == is_async(event);
                 current_kept |= keep;
                 keep
             });
@@ -138,7 +149,7 @@ pub fn apply(settings: &mut Value, command: Option<&str>) -> Result<Plan, String
                         "type": "command",
                         "command": cmd,
                         "timeout": HOOK_TIMEOUT_SECS,
-                        "async": true,
+                        "async": is_async(event),
                     }]
                 });
                 if matcher {
@@ -382,7 +393,9 @@ mod tests {
             "./guard.sh"
         );
         assert_eq!(s["hooks"]["PreToolUse"][1]["matcher"], "*");
-        assert_eq!(s["hooks"]["PreToolUse"][1]["hooks"][0]["async"], true);
+        // PreToolUse decides before the tool runs (Phase C): synchronous.
+        assert_eq!(s["hooks"]["PreToolUse"][1]["hooks"][0]["async"], false);
+        assert_eq!(s["hooks"]["PostToolUse"][0]["hooks"][0]["async"], true);
         assert!(s["hooks"]["Stop"][0].get("matcher").is_none());
         // OTEL settings are never touched, and key order is preserved.
         assert_eq!(
@@ -401,6 +414,26 @@ mod tests {
             "second run changes nothing"
         );
         assert_eq!(s, before);
+        Ok(())
+    }
+
+    #[test]
+    fn upgrades_an_async_pre_tool_hook_so_it_can_enforce() -> Result<(), String> {
+        // What setup wrote before Phase C.
+        let mut s = json!({"hooks": {"PreToolUse": [{"matcher": "*", "hooks": [
+            {"type": "command", "command": CMD, "timeout": HOOK_TIMEOUT_SECS, "async": true}
+        ]}]}});
+        let plan = apply(&mut s, Some(CMD))?;
+        assert!(
+            plan.replaced.contains(&"PreToolUse".to_owned()),
+            "{:?}",
+            plan.replaced
+        );
+        assert_eq!(s["hooks"]["PreToolUse"].as_array().map(Vec::len), Some(1));
+        assert_eq!(s["hooks"]["PreToolUse"][0]["hooks"][0]["async"], false);
+        // Running setup again changes nothing.
+        let again = apply(&mut s, Some(CMD))?;
+        assert!(again.replaced.is_empty() && again.added.is_empty());
         Ok(())
     }
 

@@ -74,6 +74,15 @@ fn create_private(path: &Path, contents: &[u8]) -> std::io::Result<()> {
     f.sync_all()
 }
 
+/// The signing key, if it already exists (never creates one). The hook uses
+/// it to sign ask and block receipts; before the first import there is none.
+pub fn read_signing_key(path: &Path) -> Option<SigningKey> {
+    let text = std::fs::read_to_string(path).ok()?;
+    let seed = hex::decode(text.trim()).ok()?;
+    let seed = <[u8; 32]>::try_from(seed.as_slice()).ok()?;
+    Some(ledger::signing_key_from_seed(&seed))
+}
+
 fn load_or_create_key(path: &Path) -> Result<SigningKey, Error> {
     if !path.exists() {
         let seed = random_bytes::<32>()?;

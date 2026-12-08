@@ -1,0 +1,517 @@
+//! The hook runtime (Phase C, C1a): `glassbox hook` reads an agent's hook
+//! payload, spools it (as before), evaluates policy *before* the action,
+//! replies in the agent's protocol, and writes a receipt.
+//!
+//! - **No daemon:** everything happens in the short-lived hook process.
+//! - **Fast path:** when no rule above `observe` could apply to the event
+//!   and nothing is paused, nothing is evaluated and nothing is written
+//!   beyond the payload. With the default policy (everything observes),
+//!   behavior is exactly as before Phase C.
+//! - **Fail modes:** a crash, or the 2 s internal budget running out, ends
+//!   in the configured fail mode for the strictest rule that could apply
+//!   (by default: open for observe/warn/guide, closed for ask/block).
+//! - **Receipts:** every decision above `observe` (and every fail-mode
+//!   decision) is a typed line in the session spool, signed with the
+//!   checkpoint key for `ask` and `block`, then chained by the importer.
+//!
+//! Only Claude Code's protocol is implemented so far (C1b adds Codex,
+//! Cursor and Gemini CLI). See `docs/enforcement.md`.
+
+pub mod claude;
+pub mod pause;
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use glassbox_core::policy::{
+    CallSummary, Decision, DecisionReceipt, FailInfo, FailMode, IntegrityReceipt, Phase, PolicyRef,
+    Receipt, ReceiptSig, Verdict,
+};
+use glassbox_core::risk::{RiskInput, RuleSet, Seen};
+use glassbox_core::{Event, EventKind};
+
+/// Spool file for integrity receipts that belong to no session.
+pub const INTEGRITY_SPOOL: &str = "glassbox-integrity.jsonl";
+/// Internal budget for a decision, far below every agent's hook timeout, so
+/// a slow decision never turns into the agent's own fail-open timeout.
+pub const BUDGET: Duration = Duration::from_secs(2);
+/// Longest action summary kept in a receipt.
+const SUMMARY_CHARS: usize = 300;
+
+#[derive(Debug)]
+pub enum HookError {
+    Io(std::io::Error),
+    Json(serde_json::Error),
+    BadState(&'static str),
+    Rules(String),
+}
+
+impl std::fmt::Display for HookError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            HookError::Io(e) => write!(f, "{e}"),
+            HookError::Json(e) => write!(f, "{e}"),
+            HookError::BadState(what) => write!(f, "the {what} file is unreadable or corrupt"),
+            HookError::Rules(e) => write!(f, "{e}"),
+        }
+    }
+}
+
+impl std::error::Error for HookError {}
+
+impl From<std::io::Error> for HookError {
+    fn from(e: std::io::Error) -> Self {
+        HookError::Io(e)
+    }
+}
+impl From<serde_json::Error> for HookError {
+    fn from(e: serde_json::Error) -> Self {
+        HookError::Json(e)
+    }
+}
+
+pub(crate) fn random_hex(bytes: usize) -> Result<String, HookError> {
+    let mut buf = vec![0u8; bytes];
+    getrandom::fill(&mut buf).map_err(|e| HookError::Io(std::io::Error::other(e.to_string())))?;
+    Ok(hex::encode(buf))
+}
+
+/// Append a receipt line to a spool file in `<root>/spool`.
+pub(crate) fn append_receipt(root: &Path, file: &str, r: &Receipt) -> Result<(), HookError> {
+    let spool = root.join("spool");
+    if !spool.is_dir() {
+        std::fs::create_dir_all(&spool)?;
+        glassbox_store::paths::restrict_dir(&spool)?;
+    }
+    glassbox_ingest::hook::append_line(&spool, file, &r.to_line(), Instant::now() + BUDGET)?;
+    Ok(())
+}
+
+// ---- policy ------------------------------------------------------------------
+
+/// The policy a decision is made under.
+pub struct LoadedPolicy {
+    pub rules: RuleSet,
+    /// `user`, `last_known_good` or `builtin`.
+    pub source: &'static str,
+    /// Why the user's `rules.toml` wasn't used, if it wasn't.
+    pub error: Option<String>,
+}
+
+/// Load `rules.toml` from the data directory. A broken file never silently
+/// weakens enforcement: it falls back to the last policy that compiled
+/// (`policy.lkg.toml`), then to the built-in rules, and the fallback is
+/// reported once as an integrity receipt.
+pub fn load_policy(root: &Path, now: i64) -> LoadedPolicy {
+    let user_path = root.join("rules.toml");
+    let lkg_path = root.join("policy.lkg.toml");
+    let user = match std::fs::read_to_string(&user_path) {
+        Ok(t) => Some(t),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            return fallback(
+                root,
+                &lkg_path,
+                format!("rules.toml is unreadable: {e}"),
+                now,
+            );
+        }
+    };
+    let Some(text) = user else {
+        return LoadedPolicy {
+            rules: builtin(),
+            source: "builtin",
+            error: None,
+        };
+    };
+    match RuleSet::load(Some(&text)) {
+        Ok(rules) => {
+            // Keep a last-known-good copy (only rewritten when it changed).
+            if std::fs::read_to_string(&lkg_path).ok().as_deref() != Some(text.as_str()) {
+                let tmp = root.join("policy.lkg.toml.tmp");
+                if std::fs::write(&tmp, &text).is_ok() {
+                    let _ = std::fs::rename(&tmp, &lkg_path);
+                }
+            }
+            let _ = std::fs::remove_file(root.join("policy.error"));
+            LoadedPolicy {
+                rules,
+                source: "user",
+                error: None,
+            }
+        }
+        Err(e) => fallback(root, &lkg_path, format!("rules.toml: {e}"), now),
+    }
+}
+
+fn builtin() -> RuleSet {
+    // The built-in rules are compiled into the binary and tested to load.
+    RuleSet::builtin().unwrap_or_else(|_| {
+        RuleSet::load(Some("disable = []")).unwrap_or_else(|e| panic!("built-in rules: {e}"))
+    })
+}
+
+fn fallback(root: &Path, lkg_path: &Path, error: String, now: i64) -> LoadedPolicy {
+    // Report each distinct error once, not on every hook call.
+    let marker = root.join("policy.error");
+    let digest = glassbox_core::ids::sha256_hex(error.as_bytes());
+    if std::fs::read_to_string(&marker).ok().as_deref() != Some(digest.as_str()) {
+        let _ = std::fs::write(&marker, &digest);
+        if let Ok(id) = random_hex(12) {
+            let _ = append_receipt(
+                root,
+                INTEGRITY_SPOOL,
+                &Receipt::Integrity(IntegrityReceipt {
+                    id: format!("int_{id}"),
+                    time: now,
+                    kind: "policy_fallback".into(),
+                    agent: None,
+                    session: None,
+                    detail: error.clone(),
+                }),
+            );
+        }
+    }
+    if let Some(rules) = std::fs::read_to_string(lkg_path)
+        .ok()
+        .and_then(|t| RuleSet::load(Some(&t)).ok())
+    {
+        return LoadedPolicy {
+            rules,
+            source: "last_known_good",
+            error: Some(error),
+        };
+    }
+    LoadedPolicy {
+        rules: builtin(),
+        source: "builtin",
+        error: Some(error),
+    }
+}
+
+// ---- deciding ----------------------------------------------------------------
+
+/// The action a hook call is about, in agent-neutral terms.
+#[derive(Debug, Clone)]
+pub struct Action {
+    pub agent: &'static str,
+    pub session: String,
+    pub phase: Phase,
+    pub event: Event,
+    pub project: Option<String>,
+}
+
+/// A hook that can't learn whether something is new answers "no": first-seen
+/// conditions need session context, which arrives with C2.
+struct NeverFirst;
+impl Seen for NeverFirst {
+    fn first_sighting(&mut self, _: &str, _: &str) -> bool {
+        false
+    }
+}
+
+/// Evaluate `action` under `rules` (pure; no I/O).
+pub fn evaluate(rules: &RuleSet, action: &Action) -> Verdict {
+    let e = &action.event;
+    let input = RiskInput {
+        kind: e.kind,
+        tool_name: e.tool_name.as_deref(),
+        input: e.input.as_ref(),
+        file_path: e.file.as_ref().map(|f| f.path.as_str()),
+        output: e.output.as_ref().map(|o| o.preview.as_str()),
+        project_path: action.project.as_deref(),
+        secret_flow: None,
+        inventory_changes: &[],
+    };
+    let matches: Vec<(String, glassbox_core::policy::RulePolicy, String)> = rules
+        .evaluate_phase(action.phase, &input, &mut NeverFirst)
+        .into_iter()
+        .map(|(tag, p, layer)| (tag.rule_id, p, layer.to_owned()))
+        .collect();
+    glassbox_core::policy::combine(&matches, action.phase)
+}
+
+/// What the hook decided, before it is rendered for an agent.
+#[derive(Debug, Clone)]
+pub struct Outcome {
+    pub verdict: Verdict,
+    /// Whether the agent is told to stop or wait (false when paused, or for
+    /// decisions that never stop anything).
+    pub enforced: bool,
+    pub paused: bool,
+    pub fail: Option<FailInfo>,
+}
+
+/// Decide, with fail modes: run `eval` within [`BUDGET`]; if it panics or
+/// runs out of time, apply the configured fail mode for the strictest rule
+/// that could apply to this action.
+pub fn decide_with(
+    rules: &RuleSet,
+    action: &Action,
+    paused: bool,
+    eval: impl FnOnce() -> Verdict + Send + 'static,
+) -> Outcome {
+    let (tx, rx) = std::sync::mpsc::channel();
+    let spawned = std::thread::Builder::new()
+        .name("glassbox-decide".into())
+        .spawn(move || {
+            let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(eval));
+            let _ = tx.send(r);
+        });
+    let result = match spawned {
+        Ok(_) => rx
+            .recv_timeout(BUDGET)
+            .map_err(|_| "the decision ran out of time".to_owned()),
+        Err(e) => Err(format!("couldn't start the decision: {e}")),
+    }
+    .and_then(|r| r.map_err(|_| "the decision crashed".to_owned()));
+    match result {
+        Ok(verdict) => {
+            let enforced = verdict.decision.prevents() && !paused;
+            Outcome {
+                verdict,
+                enforced,
+                paused,
+                fail: None,
+            }
+        }
+        Err(reason) => fail_outcome(rules, action, paused, reason),
+    }
+}
+
+fn fail_outcome(rules: &RuleSet, action: &Action, paused: bool, reason: String) -> Outcome {
+    let e = &action.event;
+    let strictest = rules.strictest_for(action.phase, e.kind, e.tool_name.as_deref());
+    let mode = rules.fail_policy().for_decision(strictest);
+    let closed = mode == FailMode::Closed && strictest.prevents() && !paused;
+    let message = if closed {
+        format!(
+            "glassbox couldn't check this action ({reason}), and your policy fails closed for {} rules. Run `glassbox doctor`, or ask the user to run `glassbox pause` to suspend enforcement.",
+            strictest.as_str()
+        )
+    } else {
+        String::new()
+    };
+    Outcome {
+        verdict: Verdict {
+            decision: if closed {
+                Decision::Block
+            } else {
+                Decision::Observe
+            },
+            rules: Vec::new(),
+            message,
+            guidance: String::new(),
+        },
+        enforced: closed,
+        paused,
+        fail: Some(FailInfo { mode, reason }),
+    }
+}
+
+/// A short, redacted description of the action for receipts.
+pub fn summarize(e: &Event) -> String {
+    let s = |k: &str| {
+        e.input
+            .as_ref()
+            .and_then(|i| i.get(k))
+            .and_then(serde_json::Value::as_str)
+            .map(str::to_owned)
+    };
+    let raw = match e.kind {
+        EventKind::ShellCommand => s("command"),
+        _ => None,
+    }
+    .or_else(|| e.file.as_ref().map(|f| f.path.clone()))
+    .or_else(|| s("url"))
+    .or_else(|| e.text.clone())
+    .or_else(|| e.tool_name.clone())
+    .unwrap_or_default();
+    let red = glassbox_core::redact::redact(&raw).into_owned();
+    let mut out: String = red
+        .chars()
+        .filter(|c| !c.is_control())
+        .take(SUMMARY_CHARS)
+        .collect();
+    if red.chars().count() > SUMMARY_CHARS {
+        out.push('…');
+    }
+    out
+}
+
+/// Build the receipt for an outcome, signed for `ask` and `block`.
+pub fn receipt(
+    root: Option<&Path>,
+    action: &Action,
+    outcome: &Outcome,
+    policy_fingerprint: &str,
+    policy_source: &str,
+    now: i64,
+    started: Instant,
+) -> Result<DecisionReceipt, HookError> {
+    let e = &action.event;
+    let mut r = DecisionReceipt {
+        id: format!("dec_{}", random_hex(12)?),
+        time: now,
+        agent: action.agent.to_owned(),
+        session: action.session.clone(),
+        call: CallSummary {
+            tool_use_id: e.tool_use_id.clone(),
+            tool: e.tool_name.clone(),
+            kind: e.kind.as_str().to_owned(),
+            summary: summarize(e),
+        },
+        phase: action.phase,
+        decision: outcome.verdict.decision,
+        enforced: outcome.enforced,
+        rules: outcome.verdict.rules.clone(),
+        message: outcome.verdict.message.clone(),
+        guidance: outcome.verdict.guidance.clone(),
+        policy: PolicyRef {
+            fingerprint: policy_fingerprint.to_owned(),
+            source: policy_source.to_owned(),
+            paused: outcome.paused,
+        },
+        fail: outcome.fail.clone(),
+        latency_us: u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
+        sig: None,
+    };
+    if r.decision.prevents()
+        && let Some(key) = root.and_then(|d| {
+            glassbox_store::ledger::read_signing_key(
+                &glassbox_store::DataDir::at(d).signing_key_path(),
+            )
+        })
+        && let Some(bytes) = r.signed_bytes()
+    {
+        use ed25519_dalek::Signer;
+        r.sig = Some(ReceiptSig {
+            key_id: glassbox_core::ledger::key_id(&key.verifying_key()),
+            ed25519: hex::encode(key.sign(bytes.as_bytes()).to_bytes()),
+        });
+    }
+    Ok(r)
+}
+
+/// What the `glassbox hook` process should print and exit with.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Reply {
+    pub stdout: Vec<u8>,
+    pub exit_code: i32,
+}
+
+/// Run one hook call end to end: spool the payload (as before Phase C),
+/// decide, write the receipt, and return the agent's reply. `root` is the
+/// data directory; without one, the payload is still answered (built-in
+/// rules, which only observe) but nothing is recorded.
+pub fn run(root: Option<&Path>, payload: &[u8], now: i64, started: Instant) -> Reply {
+    let deadline = started + glassbox_ingest::hook::DEADLINE;
+    let spool_line = glassbox_ingest::hook::spool_line(payload, now);
+    let spool_file = glassbox_ingest::hook::spool_file_name(payload);
+    // Spool first: a crash below still leaves the record.
+    if let Some(root) = root {
+        let spool = root.join("spool");
+        if spool.is_dir() || std::fs::create_dir_all(&spool).is_ok() {
+            let _ = glassbox_store::paths::restrict_dir(&spool);
+            let _ = glassbox_ingest::hook::append_line(&spool, &spool_file, &spool_line, deadline);
+        }
+    }
+    let Some(action) = claude::action(&spool_line) else {
+        return Reply::default();
+    };
+    let policy = match root {
+        Some(r) => load_policy(r, now),
+        None => LoadedPolicy {
+            rules: builtin(),
+            source: "builtin",
+            error: None,
+        },
+    };
+    let paused = root.and_then(|r| pause::active(r, now)).is_some();
+    let e = &action.event;
+    // Fast path: nothing above observe could apply, and nothing to report.
+    if policy
+        .rules
+        .strictest_for(action.phase, e.kind, e.tool_name.as_deref())
+        == Decision::Observe
+    {
+        return Reply::default();
+    }
+    let fingerprint = policy.rules.fingerprint().to_owned();
+    let source = policy.source;
+    let rules = std::sync::Arc::new(policy.rules);
+    let (r2, a2) = (rules.clone(), action.clone());
+    let outcome = decide_with(&rules, &action, paused, move || evaluate(&r2, &a2));
+    if (outcome.verdict.decision > Decision::Observe || outcome.fail.is_some())
+        && let Some(root) = root
+        && let Ok(r) = receipt(
+            Some(root),
+            &action,
+            &outcome,
+            &fingerprint,
+            source,
+            now,
+            started,
+        )
+    {
+        let _ = append_receipt(root, &spool_file, &Receipt::Decision(Box::new(r)));
+    }
+    claude::render(&action, &outcome, payload)
+}
+
+/// For `glassbox policy test`: decide `payload` without spooling or
+/// recording anything. Returns the action, the outcome and the reply.
+pub fn simulate(
+    root: Option<&Path>,
+    payload: &[u8],
+    now: i64,
+) -> Option<(Action, Outcome, Reply, &'static str)> {
+    let line = glassbox_ingest::hook::spool_line(payload, now);
+    let action = claude::action(&line)?;
+    let policy = match root {
+        Some(r) => load_policy_quiet(r),
+        None => LoadedPolicy {
+            rules: builtin(),
+            source: "builtin",
+            error: None,
+        },
+    };
+    let paused = root.and_then(|r| pause::active(r, now)).is_some();
+    let verdict = evaluate(&policy.rules, &action);
+    let outcome = Outcome {
+        enforced: verdict.decision.prevents() && !paused,
+        verdict,
+        paused,
+        fail: None,
+    };
+    let reply = claude::render(&action, &outcome, payload);
+    Some((action, outcome, reply, policy.source))
+}
+
+/// Load policy without touching the last-known-good copy or reporting.
+fn load_policy_quiet(root: &Path) -> LoadedPolicy {
+    match std::fs::read_to_string(root.join("rules.toml")) {
+        Err(_) => LoadedPolicy {
+            rules: builtin(),
+            source: "builtin",
+            error: None,
+        },
+        Ok(t) => match RuleSet::load(Some(&t)) {
+            Ok(rules) => LoadedPolicy {
+                rules,
+                source: "user",
+                error: None,
+            },
+            Err(e) => LoadedPolicy {
+                rules: builtin(),
+                source: "builtin",
+                error: Some(e.to_string()),
+            },
+        },
+    }
+}
+
+/// The spool directory of a data dir (for tests and tools).
+pub fn spool_dir(root: &Path) -> PathBuf {
+    root.join("spool")
+}

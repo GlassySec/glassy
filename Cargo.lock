@@ -622,9 +622,11 @@ dependencies = [
  "clap",
  "directories",
  "glassbox-core",
+ "glassbox-hooks",
  "glassbox-ingest",
  "glassbox-server",
  "glassbox-store",
+ "rusqlite",
  "serde_json",
  "tempfile",
  "tracing",
@@ -644,6 +646,21 @@ dependencies = [
  "serde_json",
  "sha2",
  "toml",
+]
+
+[[package]]
+name = "glassbox-hooks"
+version = "0.2.0"
+dependencies = [
+ "ed25519-dalek",
+ "getrandom 0.4.3",
+ "glassbox-core",
+ "glassbox-ingest",
+ "glassbox-store",
+ "hex",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]

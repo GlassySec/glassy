@@ -243,6 +243,7 @@ impl ClaudeCodeAdapter {
             usage: out.usage,
             blobs: out.blobs,
             tools: Vec::new(),
+            receipts: Vec::new(),
         })
     }
 

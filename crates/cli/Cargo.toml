@@ -18,6 +18,7 @@ glassbox-core.workspace = true
 glassbox-ingest.workspace = true
 glassbox-store.workspace = true
 glassbox-server.workspace = true
+glassbox-hooks.workspace = true
 anyhow.workspace = true
 directories.workspace = true
 serde_json.workspace = true
@@ -29,6 +30,7 @@ tracing-subscriber.workspace = true
 [dev-dependencies]
 tempfile.workspace = true
 serde_json.workspace = true
+rusqlite.workspace = true
 
 [lints]
 workspace = true

@@ -4,6 +4,13 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
+### Enforcement (Phase C, in progress; see docs/enforcement.md)
+- Decisions before the action in Claude Code: every rule can `observe` (the default), `warn`, `guide`, `ask` or `block`, switched per rule in `rules.toml` (`[decisions]`). Every built-in rule has a written message and guidance telling the agent what to do instead.
+- `glassbox setup claude-code` now installs a synchronous `PreToolUse` hook (re-run it after upgrading); the other hooks stay in the background.
+- Receipts: every decision above observe is recorded, chained in the ledger, and stored in a new `decisions` table; `ask` and `block` receipts are signed, and a checkpoint is forced after each block.
+- Fail modes (open for observe/warn/guide, closed for ask/block, configurable in `[fail]`); a broken `rules.toml` falls back to the last good policy.
+- `glassbox pause` / `resume` (enforcement only; recording continues) and `glassbox policy test`.
+
 ### Team server (V1, feature-complete; see docs/team-server.md and docs/v1-dod.md)
 - Storage interfaces, so the same API and UI read from SQLite or Postgres; a Postgres backend (one schema per organization) tested for identical results against SQLite; S3-compatible blob storage (AWS S3, R2, MinIO) with integrity checks on every read.
 - `glassbox server`: local accounts (argon2id), organizations, owner/admin/member roles and projects; members see their own and their projects' sessions, owners and admins see everything, enforced by Postgres row-level security; an append-only access log of every view and export.

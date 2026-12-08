@@ -53,6 +53,7 @@ fn info(event: &str, ts: i64, version: &str, description: &str) -> Observation {
             timestamp: ts,
             event_id: Some(EventId(event.into())),
         }],
+        receipts: Vec::new(),
     }
 }
 

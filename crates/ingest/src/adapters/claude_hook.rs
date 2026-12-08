@@ -117,6 +117,24 @@ fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 /// prompt and tool hooks). `None` if the line isn't a spool record.
 #[doc(hidden)]
 pub fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observation> {
+    // Phase C: typed receipts (decisions, integrity events) written by the
+    // hook next to the payloads. Chained in the ledger like any record.
+    if let Some(receipt) = glassbox_core::policy::Receipt::from_line(bytes) {
+        return Some(Observation {
+            source: Source::Hook,
+            raw: RawRecord {
+                bytes: bytes.to_vec(),
+                origin: origin.to_owned(),
+                line: Some(line_no),
+            },
+            session: None,
+            events: Vec::new(),
+            usage: None,
+            blobs: Vec::new(),
+            tools: Vec::new(),
+            receipts: vec![receipt],
+        });
+    }
     let rec: Value = serde_json::from_slice(bytes).ok()?;
     let ts: TimestampMs = rec.get("received_at")?.as_i64()?;
     let p = rec.get("payload")?;
@@ -269,6 +287,7 @@ pub fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observatio
         usage: None,
         blobs,
         tools: Vec::new(),
+        receipts: Vec::new(),
     })
 }
 

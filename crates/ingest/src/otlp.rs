@@ -848,6 +848,7 @@ fn map_span(
         usage,
         blobs,
         tools,
+        receipts: Vec::new(),
     })
 }
 
@@ -984,6 +985,7 @@ fn map_log(
         usage: None,
         blobs: Vec::new(),
         tools,
+        receipts: Vec::new(),
     })
 }
 

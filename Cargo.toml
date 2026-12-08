@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ingest", "crates/store", "crates/server", "crates/cli"]
+members = ["crates/core", "crates/ingest", "crates/store", "crates/hooks", "crates/server", "crates/cli"]
 exclude = ["fuzz"]
 
 [workspace.package]
@@ -25,6 +25,7 @@ unwrap_used = "warn"
 glassbox-core = { path = "crates/core" }
 glassbox-ingest = { path = "crates/ingest" }
 glassbox-store = { path = "crates/store" }
+glassbox-hooks = { path = "crates/hooks" }
 glassbox-server = { path = "crates/server" }
 
 serde = { version = "1.0.229", features = ["derive"] }             # (de)serialization of every model type

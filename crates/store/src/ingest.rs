@@ -282,8 +282,17 @@ impl<'a> IngestWriter<'a> {
                     to_i64(u.usage.cache_creation),
                 ])?;
         }
+        let mut must_checkpoint = false;
+        for r in &obs.receipts {
+            must_checkpoint |= record_receipt(self.conn, r, &raw_hash)?;
+        }
         // Last, so the record lists exactly what was stored above.
         self.chain(&obs, &raw_hash)?;
+        // Sign a checkpoint right after a block: the records that matter
+        // most are never in the "newer than the last checkpoint" gap.
+        if must_checkpoint && let Some(id) = self.identity {
+            ledger::maybe_checkpoint(self.conn, id, now_ms(), true)?;
+        }
         Ok(())
     }
 
@@ -721,6 +730,87 @@ fn refresh_session_aggregates(conn: &Connection, sid: &str, now: i64) -> Result<
     Ok(())
 }
 
+/// Store one enforcement receipt (Phase C). Returns whether it calls for an
+/// immediate checkpoint (an enforced block).
+fn record_receipt(
+    conn: &Connection,
+    r: &glassbox_core::policy::Receipt,
+    receipt_hash: &str,
+) -> Result<bool, Error> {
+    use glassbox_core::policy::{Decision, Receipt};
+    match r {
+        Receipt::Decision(d) => {
+            // The call's event id is the transcript's and the hook's (same
+            // dedupe key), so the link holds whichever is imported first.
+            let event_id = (d.agent == glassbox_core::Agent::ClaudeCode.as_str())
+                .then_some(d.call.tool_use_id.as_ref())
+                .flatten()
+                .map(|id| {
+                    glassbox_core::ids::DedupeKey::Tool {
+                        session_id: d.session.clone(),
+                        tool_use_id: id.clone(),
+                        phase: glassbox_core::ids::Phase::Call,
+                    }
+                    .event_id()
+                    .as_str()
+                    .to_owned()
+                });
+            conn.prepare_cached(
+                "INSERT OR IGNORE INTO decisions (id, event_id, tool_use_id, session_id, agent, ts,
+                   phase, decision, enforced, kind, tool_name, summary, rules, message, guidance,
+                   policy_fingerprint, policy_source, paused, fail_mode, fail_reason, latency_us,
+                   signed, receipt_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16,
+                   ?17, ?18, ?19, ?20, ?21, ?22, ?23)",
+            )?
+            .execute(params![
+                d.id,
+                event_id,
+                d.call.tool_use_id,
+                d.session,
+                d.agent,
+                d.time,
+                d.phase.as_str(),
+                d.decision.as_str(),
+                d.enforced,
+                d.call.kind,
+                d.call.tool,
+                glassbox_core::redact::redact(&d.call.summary),
+                serde_json::to_string(&d.rules)?,
+                (!d.message.is_empty()).then_some(&d.message),
+                (!d.guidance.is_empty()).then_some(&d.guidance),
+                d.policy.fingerprint,
+                d.policy.source,
+                d.policy.paused,
+                d.fail.as_ref().map(|f| match f.mode {
+                    glassbox_core::policy::FailMode::Open => "open",
+                    glassbox_core::policy::FailMode::Closed => "closed",
+                }),
+                d.fail.as_ref().map(|f| f.reason.as_str()),
+                i64::try_from(d.latency_us).unwrap_or(i64::MAX),
+                d.sig.is_some(),
+                receipt_hash,
+            ])?;
+            Ok(d.enforced && d.decision == Decision::Block)
+        }
+        Receipt::Integrity(i) => {
+            conn.prepare_cached(
+                "INSERT OR IGNORE INTO integrity_events (id, ts, kind, agent, session_id, detail, receipt_hash)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            )?
+            .execute(params![
+                i.id,
+                i.time,
+                i.kind,
+                i.agent,
+                i.session,
+                glassbox_core::redact::redact(&i.detail),
+                receipt_hash
+            ])?;
+            Ok(false)
+        }
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;

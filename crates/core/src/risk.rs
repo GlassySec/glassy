@@ -18,6 +18,7 @@ use serde_json::Value;
 use crate::ids::sha256_hex;
 use crate::injection::Confidence;
 use crate::model::{EventKind, RiskTag, Severity};
+use crate::policy::{Decision, FailPolicy, Phase, RulePolicy};
 use crate::redact::redact;
 use crate::secrets::{Channel, SecretFlow};
 use crate::shell::{self, Flavor};
@@ -99,6 +100,34 @@ struct RuleDef {
     /// reported with the event (`server_version`, `tool_description`).
     #[serde(default)]
     inventory_change: Vec<crate::inventory::InventoryChange>,
+    /// What happens when the rule matches (Phase C); default `observe`.
+    #[serde(default)]
+    decision: Option<Decision>,
+    /// Shown to the user, and to the agent on `block` or a denied `ask`.
+    #[serde(default)]
+    message: Option<String>,
+    /// Returned to the agent: what to do instead.
+    #[serde(default)]
+    guidance: Option<String>,
+    /// When the rule is evaluated (default: `post` for rules that need a
+    /// tool's output, `pre` otherwise).
+    #[serde(default)]
+    phase: Option<Phase>,
+}
+
+/// An entry of `[decisions]`: a decision, or a table that also overrides the
+/// message or guidance.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(untagged)]
+enum DecisionOverride {
+    Plain(Decision),
+    Full {
+        decision: Decision,
+        #[serde(default)]
+        message: Option<String>,
+        #[serde(default)]
+        guidance: Option<String>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -115,11 +144,20 @@ struct RuleFile {
     rule: Vec<RuleDef>,
     #[serde(default)]
     disable: Vec<String>,
+    /// Switch rules to enforce without restating them: `"id" = "block"`.
+    #[serde(default)]
+    decisions: std::collections::BTreeMap<String, DecisionOverride>,
+    /// What happens when the hook can't decide (Phase C fail modes).
+    #[serde(default)]
+    fail: Option<FailPolicy>,
 }
 
 #[derive(Debug)]
 struct Rule {
     def: RuleDef,
+    policy: RulePolicy,
+    /// Where the decision came from: `builtin` or `user`.
+    layer: &'static str,
     tool: Vec<Regex>,
     command: Vec<Regex>,
     path: Vec<Regex>,
@@ -146,6 +184,7 @@ impl std::error::Error for RulesError {}
 pub struct RuleSet {
     rules: Vec<Rule>,
     fingerprint: String,
+    fail: FailPolicy,
 }
 
 fn compile(rule_id: &str, field: &str, patterns: &[String]) -> Result<Vec<Regex>, RulesError> {
@@ -158,7 +197,115 @@ fn compile(rule_id: &str, field: &str, patterns: &[String]) -> Result<Vec<Regex>
         .collect()
 }
 
+/// The rule's enforcement settings: its own fields, then `[decisions]`.
+/// Refuses `ask`/`block` on a rule that can only see the action afterwards.
+fn rule_policy(def: &RuleDef, o: Option<&DecisionOverride>) -> Result<RulePolicy, RulesError> {
+    // Rules that need a tool's output can only run after the tool did.
+    let needs_output = !def.output.is_empty()
+        || def.detector.is_some()
+        || (!def.kinds.is_empty() && def.kinds.iter().all(|k| *k == EventKind::ToolResult));
+    let phase = def.phase.unwrap_or(if needs_output {
+        Phase::Post
+    } else {
+        Phase::Pre
+    });
+    let (mut decision, mut message, mut guidance) = (
+        def.decision.unwrap_or_default(),
+        def.message.clone(),
+        def.guidance.clone(),
+    );
+    match o {
+        Some(DecisionOverride::Plain(d)) => decision = *d,
+        Some(DecisionOverride::Full {
+            decision: d,
+            message: m,
+            guidance: g,
+        }) => {
+            decision = *d;
+            message = m.clone().or(message);
+            guidance = g.clone().or(guidance);
+        }
+        None => {}
+    }
+    if phase != Phase::Pre && decision.prevents() {
+        return Err(RulesError(format!(
+            "rule {}: `{}` needs a rule checked before the action, but this rule is checked {} (it needs {}); use observe, warn or guide",
+            def.id,
+            decision.as_str(),
+            if phase == Phase::Post {
+                "after the tool ran"
+            } else {
+                "on the prompt"
+            },
+            if phase == Phase::Post {
+                "the tool's output"
+            } else {
+                "the prompt"
+            },
+        )));
+    }
+    Ok(RulePolicy {
+        decision,
+        phase,
+        message: message
+            .unwrap_or_else(|| format!("glassbox policy: {} (rule {}).", def.title, def.id)),
+        guidance: guidance.unwrap_or_default(),
+    })
+}
+
 impl RuleSet {
+    /// Enforcement settings of one rule, and the layer they came from.
+    pub fn rule_policy(&self, id: &str) -> Option<(&RulePolicy, &'static str)> {
+        self.rules
+            .iter()
+            .find(|r| r.def.id == id)
+            .map(|r| (&r.policy, r.layer))
+    }
+
+    /// Every rule id with its enforcement settings, in rule order.
+    pub fn policies(&self) -> impl Iterator<Item = (&str, &RulePolicy, &'static str)> {
+        self.rules
+            .iter()
+            .map(|r| (r.def.id.as_str(), &r.policy, r.layer))
+    }
+
+    /// What happens when the hook can't decide (`[fail]`).
+    pub fn fail_policy(&self) -> FailPolicy {
+        self.fail
+    }
+
+    /// The strictest decision any rule of `phase` could reach for an event
+    /// of this kind and tool (a cheap prefilter: kinds and tool only). The
+    /// hook uses it for the fast path and to pick a fail mode.
+    pub fn strictest_for(&self, phase: Phase, kind: EventKind, tool: Option<&str>) -> Decision {
+        self.rules
+            .iter()
+            .filter(|r| r.policy.phase == phase)
+            .filter(|r| r.def.kinds.is_empty() || r.def.kinds.contains(&kind))
+            .filter(|r| r.tool.is_empty() || tool.is_some_and(|t| any(&r.tool, t)))
+            .map(|r| r.policy.decision)
+            .max()
+            .unwrap_or_default()
+    }
+
+    /// The tags of one event's rules of `phase`, with each rule's policy.
+    pub fn evaluate_phase(
+        &self,
+        phase: Phase,
+        input: &RiskInput<'_>,
+        seen: &mut dyn Seen,
+    ) -> Vec<(RiskTag, RulePolicy, &'static str)> {
+        let facts = Facts::of(input);
+        self.rules
+            .iter()
+            .filter(|r| r.policy.phase == phase)
+            .filter_map(|r| {
+                r.check(input, &facts, seen)
+                    .map(|t| (t, r.policy.clone(), r.layer))
+            })
+            .collect()
+    }
+
     /// The built-in rules only.
     pub fn builtin() -> Result<Self, RulesError> {
         Self::load(None)
@@ -175,19 +322,37 @@ impl RuleSet {
             Some(src) => parse(src, "rules.toml")?,
             None => RuleFile::default(),
         };
-        let mut defs: Vec<RuleDef> = builtin.rule;
+        if !builtin.decisions.is_empty() || builtin.fail.is_some() {
+            return Err(RulesError(
+                "built-in rules: [decisions] and [fail] belong in rules.toml".into(),
+            ));
+        }
+        let mut defs: Vec<(RuleDef, &'static str)> =
+            builtin.rule.into_iter().map(|d| (d, "builtin")).collect();
         for def in user_file.rule {
-            match defs.iter_mut().find(|d| d.id == def.id) {
-                Some(existing) => *existing = def,
-                None => defs.push(def),
+            match defs.iter_mut().find(|(d, _)| d.id == def.id) {
+                Some(existing) => *existing = (def, "user"),
+                None => defs.push((def, "user")),
             }
         }
         let disabled: HashSet<&str> = user_file.disable.iter().map(String::as_str).collect();
-        defs.retain(|d| !disabled.contains(d.id.as_str()));
+        defs.retain(|(d, _)| !disabled.contains(d.id.as_str()));
+        for id in user_file.decisions.keys() {
+            if !defs.iter().any(|(d, _)| &d.id == id) {
+                return Err(RulesError(format!(
+                    "rules.toml: [decisions] names unknown or disabled rule {id:?}"
+                )));
+            }
+        }
 
         let mut seen_ids = HashSet::new();
         let mut rules = Vec::with_capacity(defs.len());
-        for def in defs {
+        for (def, mut layer) in defs {
+            let override_ = user_file.decisions.get(&def.id);
+            if override_.is_some() {
+                layer = "user";
+            }
+            let policy = rule_policy(&def, override_)?;
             if !seen_ids.insert(def.id.clone()) {
                 return Err(RulesError(format!("duplicate rule id {}", def.id)));
             }
@@ -209,6 +374,8 @@ impl RuleSet {
                     .map_err(|e| RulesError(format!("rule {}: {e}", def.id)))?;
             }
             rules.push(Rule {
+                policy,
+                layer,
                 tool: compile(&def.id, "tool", &def.tool)?,
                 command: compile(&def.id, "command", &def.command)?,
                 path: compile(&def.id, "path", &def.path)?,
@@ -226,7 +393,11 @@ impl RuleSet {
             )
             .as_bytes(),
         );
-        Ok(Self { rules, fingerprint })
+        Ok(Self {
+            rules,
+            fingerprint,
+            fail: user_file.fail.unwrap_or_default(),
+        })
     }
 
     /// Changes whenever the effective rules or the engine change.
@@ -1270,6 +1441,124 @@ mod readme_example {
         assert!(
             eval("npm install left-pad").is_empty(),
             "disabled rule stays off"
+        );
+        Ok(())
+    }
+
+    // ---- Phase C: decisions -------------------------------------------------
+
+    #[test]
+    fn every_builtin_rule_observes_by_default_and_explains_itself() -> Result<(), RulesError> {
+        let rules = RuleSet::builtin()?;
+        for (id, p, layer) in rules.policies() {
+            assert_eq!(
+                p.decision,
+                Decision::Observe,
+                "{id} must observe by default"
+            );
+            assert_eq!(layer, "builtin");
+            assert!(
+                p.message.len() > 20 && !p.message.contains("(rule "),
+                "{id} needs a written message"
+            );
+            assert!(p.guidance.len() > 20, "{id} needs guidance");
+        }
+        let phase = |id: &str| rules.rule_policy(id).map(|(p, _)| p.phase);
+        assert_eq!(phase("secret-read.ssh"), Some(Phase::Pre));
+        assert_eq!(phase("injection.instructions-in-output"), Some(Phase::Post));
+        Ok(())
+    }
+
+    #[test]
+    fn decisions_table_switches_rules_and_is_validated() -> Result<(), RulesError> {
+        let rules = RuleSet::load(Some(
+            r#"
+[decisions]
+"secret-read.ssh" = "block"
+"rce.pipe-to-shell" = { decision = "ask", guidance = "Show the script first." }
+
+[fail]
+block = "open"
+"#,
+        ))?;
+        let (ssh, layer) = rules
+            .rule_policy("secret-read.ssh")
+            .ok_or(RulesError("ssh".into()))?;
+        assert_eq!((ssh.decision, layer), (Decision::Block, "user"));
+        let (rce, _) = rules
+            .rule_policy("rce.pipe-to-shell")
+            .ok_or(RulesError("rce".into()))?;
+        assert_eq!(rce.decision, Decision::Ask);
+        assert_eq!(rce.guidance, "Show the script first.");
+        assert!(
+            rce.message.contains("Piping downloaded code"),
+            "message kept: {}",
+            rce.message
+        );
+        assert_eq!(rules.fail_policy().block, crate::policy::FailMode::Open);
+        assert_eq!(rules.fail_policy().ask, crate::policy::FailMode::Closed);
+        assert_ne!(rules.fingerprint(), RuleSet::builtin()?.fingerprint());
+
+        // The prefilter sees the block for file reads, not for prompts.
+        assert_eq!(
+            rules.strictest_for(Phase::Pre, EventKind::FileRead, Some("Read")),
+            Decision::Block
+        );
+        assert_eq!(
+            rules.strictest_for(Phase::Pre, EventKind::UserPrompt, None),
+            Decision::Observe
+        );
+
+        for (src, want) in [
+            ("[decisions]\n\"no.such-rule\" = \"block\"\n", "unknown"),
+            (
+                "[decisions]\n\"injection.instructions-in-output\" = \"block\"\n",
+                "after the tool ran",
+            ),
+            (
+                "[decisions]\n\"secret-read.ssh\" = \"maybe\"\n",
+                "rules.toml",
+            ),
+            ("[fail]\nblock = \"sometimes\"\n", "rules.toml"),
+        ] {
+            let err = RuleSet::load(Some(src))
+                .err()
+                .map(|e| e.0)
+                .unwrap_or_default();
+            assert!(err.contains(want), "{src:?} -> {err}");
+        }
+        // A post rule may still warn or guide.
+        assert!(
+            RuleSet::load(Some(
+                "[decisions]\n\"injection.instructions-in-output\" = \"guide\"\n"
+            ))
+            .is_ok()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn evaluate_phase_reports_matches_with_their_policy() -> Result<(), RulesError> {
+        let rules = RuleSet::load(Some("[decisions]\n\"secret-read.ssh\" = \"block\"\n"))?;
+        let input = json!({"file_path": "/tmp/demo-home/.ssh/id_rsa"});
+        let hits = rules.evaluate_phase(
+            Phase::Pre,
+            &RiskInput {
+                kind: EventKind::FileRead,
+                tool_name: Some("Read"),
+                input: Some(&input),
+                file_path: Some("/tmp/demo-home/.ssh/id_rsa"),
+                output: None,
+                project_path: Some("/tmp/demo-home/proj"),
+                secret_flow: None,
+                inventory_changes: &[],
+            },
+            &mut MemorySeen::default(),
+        );
+        let ssh = hits.iter().find(|(t, _, _)| t.rule_id == "secret-read.ssh");
+        assert!(
+            ssh.is_some_and(|(_, p, l)| p.decision == Decision::Block && *l == "user"),
+            "{hits:?}"
         );
         Ok(())
     }

@@ -638,3 +638,22 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
      - **D15:** the IANA private enterprise number and ASIM vendor registration are optional maintainer actions.
      - **D16:** team approvals post a Slack link to the Approvals page; interactive buttons come later.
      - A later entry can still change any of these, as long as it comes before the milestone that depends on it starts.
+
+## Phase C, milestone C1a: the decision engine
+
+138. **C1a builds policy decisions into `glassbox hook` for Claude Code, as designed in #125–#126 and #132, with these implementation choices:**
+     - **Where the code lives:**
+       - `core::policy` (decisions, phases, fail modes, receipts, combining matches);
+       - the rule engine (`decision`, `message`, `guidance` and `phase` per rule, `[decisions]` and `[fail]` in `rules.toml`);
+       - a new crate `glassbox-hooks` (policy loading with last-known-good, pause, the Claude Code protocol, receipts).
+
+       The hook parses payloads with the importer's own parser, so the hook and the importer always see the same event.
+     - **Receipts only when they say something:** a receipt is written when the decision is above `observe`, or a fail mode applied. An action no rule could stop takes the fast path and leaves only its payload, as before Phase C. With the default policy, nothing changes.
+     - **Phases are inferred:** a rule that needs a tool's output (`output` patterns, a detector, or only `tool_result` kinds) is `post`. `ask` or `block` on a `post` or `prompt` rule is refused when the policy loads, and `combine` also downgrades them to `guide` after the fact.
+     - **Session-history conditions** (`first_seen`, `secret_flow`, inventory changes) never match inside the hook until C2 provides session context. They still flag at import.
+     - **`PreToolUse` is now synchronous** in `setup claude-code` (it was asynchronous, which can't enforce). The other hooks stay asynchronous; `setup` upgrades old installs.
+     - **`ask` when Claude Code won't prompt** (`bypassPermissions`, `dontAsk`) denies with an explanation, rather than silently allowing, until out-of-band approval arrives in C3.
+     - **Fail modes:** the decision runs in a thread with a 2 s budget; a panic or timeout applies `[fail]` for the strictest rule the kind and tool prefilter says could apply. A panic *outside* the decision (reading stdin, loading policy) ends silently with exit 0, i.e. open, so a glassbox bug never breaks the agent.
+     - **The pause file** is MAC'd with `keys/state.key` (created on first pause, owner-only), and its length is capped at 24 h when written and re-checked when read.
+     - **Receipt signatures:** `ask` and `block` receipts are signed with the existing checkpoint key when it exists; the hook never creates keys. A checkpoint is forced after each enforced block.
+     - **Not changed yet:** the spool file name stays `<session>.jsonl`; the agent prefix comes with C1b's caller identification.

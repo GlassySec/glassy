@@ -128,6 +128,7 @@ pub(crate) fn observation(
         usage: None,
         blobs,
         tools: Vec::new(),
+        receipts: Vec::new(),
     }
 }
 

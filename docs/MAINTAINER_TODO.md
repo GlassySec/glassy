@@ -19,7 +19,8 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 - [x] **V1 plan approved;** Phase A is done.
 - [x] **Phase B decisions** made 2026-12-04: Apache-2.0, raw records never sync, own+project visibility, Postgres + SQLite (DECISIONS #104).
 - [x] **Phase C plan (enforcement, approvals, SIEM) approved** 2026-12-07, with every recommended decision adopted (DECISIONS #137, `docs/plan-phase-c.md`). To change one, tell the agent before the milestone that depends on it starts.
-- [ ] **Merge the `docs/phase-c-plan` branch** into `main`. **You.**
+- [x] **Merged the `docs/phase-c-plan` branch** into `main` (2026-12-08). The remote branch can be deleted on GitHub (Branches page); it is fully contained in `main`.
+- [ ] **Re-run `glassbox setup claude-code` after upgrading** (anyone using the hook): Phase C makes the `PreToolUse` hook synchronous so policy can act before a tool runs; older installs keep the asynchronous one until setup runs again.
 - [ ] **Later in Phase C (You):** one session per agent to capture synthetic hook payloads (C1b), and one manual run against each real SIEM (C7b).
 - [ ] **Optional (You):** an IANA private enterprise number and Microsoft's ASIM vendor registration (D15).
 - [ ] **Confirm the name.** The package is `glassbox-agent` and the command is `glassbox` (DECISIONS #82). If it changes again, tell the agent; `docs/RENAMING.md` describes how.

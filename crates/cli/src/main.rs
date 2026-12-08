@@ -10,6 +10,7 @@ mod agents;
 mod demo;
 mod doctor;
 mod login;
+mod policy;
 mod server;
 mod setup;
 
@@ -82,7 +83,9 @@ enum Command {
         no_redact: bool,
     },
     /// Hook entrypoint for Claude Code (reads a hook payload on stdin).
-    /// Never blocks the agent: hard timeout, always exits 0.
+    /// Records the payload, and enforces your policy before tool calls: with
+    /// the default policy (everything observes) it never changes what the
+    /// agent does. Hard time limit; never hangs the agent.
     Hook,
     /// Configure an agent to report to glassbox.
     Setup {
@@ -123,6 +126,22 @@ enum Command {
         port: u16,
         #[arg(long)]
         no_open: bool,
+    },
+    /// Suspend enforcement (not recording) for a while, e.g. during an
+    /// incident. Default 1 hour, at most 24.
+    Pause {
+        /// How long: 30m, 2h, 90s (default 1h).
+        #[arg(long = "for")]
+        for_: Option<String>,
+        #[arg(long)]
+        reason: Option<String>,
+    },
+    /// End a pause early.
+    Resume,
+    /// Check what your policy decides, without running anything.
+    Policy {
+        #[command(subcommand)]
+        cmd: policy::PolicyCmd,
     },
     /// Connect this computer to a team server (opens a browser approval).
     Login {
@@ -167,8 +186,7 @@ fn main() -> ExitCode {
     // The hook must never fail or slow the agent, so it bypasses everything
     // else (including logging setup) and always exits 0.
     if matches!(command, Command::Hook) {
-        run_hook();
-        return ExitCode::SUCCESS;
+        return ExitCode::from(run_hook());
     }
 
     tracing_subscriber::fmt()
@@ -225,6 +243,9 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Server { cmd } => server::run(cmd),
         Command::Login { server, name } => login::login(&server, name),
         Command::Logout => login::logout(),
+        Command::Pause { for_, reason } => policy::pause(for_, reason),
+        Command::Resume => policy::resume(),
+        Command::Policy { cmd } => policy::run(cmd),
         Command::Sync => login::sync_cmd(),
         Command::Hook => Ok(ExitCode::SUCCESS),
     }
@@ -293,28 +314,36 @@ fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
 /// `glassbox hook`: spool one Claude Code hook payload. Never fails, never
 /// blocks past the deadline, never prints, always exits 0 (see
 /// `glassbox_ingest::hook`).
-fn run_hook() {
+/// `glassbox hook`: spool the payload, decide (Phase C), reply. Prints the
+/// agent's reply on stdout and returns the exit code. Any panic outside the
+/// decision itself (which has its own fail modes) ends silently with 0, so
+/// a glassbox bug never breaks the agent.
+fn run_hook() -> u8 {
     use glassbox_ingest::hook;
+    use std::io::Write;
     std::panic::set_hook(Box::new(|_| {}));
-    let _ = std::panic::catch_unwind(|| {
-        let deadline = Instant::now() + hook::DEADLINE;
-        let Some(payload) = hook::read_stdin_until(deadline) else {
-            return;
-        };
-        let Ok(dir) = DataDir::resolve() else {
-            return;
-        };
-        let spool = dir.spool_dir();
-        if !spool.is_dir() && dir.ensure().is_err() {
-            return;
-        }
+    let started = Instant::now();
+    let reply = std::panic::catch_unwind(|| {
+        let payload = hook::read_stdin_until(started + hook::DEADLINE)?;
+        let dir = DataDir::resolve().ok();
+        let root = dir.as_ref().and_then(|d| {
+            (d.spool_dir().is_dir() || d.ensure().is_ok()).then(|| d.root().to_path_buf())
+        });
         let now = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
             .unwrap_or(0);
-        let line = hook::spool_line(&payload, now);
-        let _ = hook::append_line(&spool, &hook::spool_file_name(&payload), &line, deadline);
+        Some(glassbox_hooks::run(root.as_deref(), &payload, now, started))
     });
+    match reply {
+        Ok(Some(r)) => {
+            let mut out = std::io::stdout().lock();
+            let _ = out.write_all(&r.stdout);
+            let _ = out.flush();
+            u8::try_from(r.exit_code).unwrap_or(0)
+        }
+        _ => 0,
+    }
 }
 
 /// Import everything new under the adapter root and in the hook spool, with

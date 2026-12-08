@@ -1,0 +1,25 @@
+[package]
+name = "glassbox-hooks"
+description = "Hook runtime for glassbox: evaluate policy before an agent's action, reply in the agent's protocol, record receipts."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+glassbox-core.workspace = true
+glassbox-ingest.workspace = true
+glassbox-store.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+hex.workspace = true
+getrandom.workspace = true
+ed25519-dalek.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

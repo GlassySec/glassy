@@ -91,6 +91,9 @@ pub struct Observation {
     /// Tool and MCP server metadata a source reported (versions,
     /// descriptions). Tool *use* is derived from events by the store.
     pub tools: Vec<ToolInfo>,
+    /// Enforcement receipts (decisions, integrity events) from the hook
+    /// spool (Phase C). The store records them and the ledger chains them.
+    pub receipts: Vec<glassbox_core::policy::Receipt>,
 }
 
 /// What a source reported about a tool or MCP server (e.g. from OTLP
