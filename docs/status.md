@@ -1,6 +1,6 @@
 # Status and handoff
 
-_Last updated: 2026-12-08: **Phase C is in progress. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `glassbox install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `glassbox hook-fields`. C1c (latency, DECISIONS #140) is done on Linux, with macOS and Windows measured in CI. C4 (self-protection, DECISIONS #141 and #142) is done: the guard (C4a), and hook integrity in `doctor`, the settings watcher and enforcement gaps (C4b). C2 (provenance) is next.**_
+_Last updated: 2026-12-08: **Phase C is in progress. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `glassbox install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `glassbox hook-fields`. C1c (latency, DECISIONS #140) is done on Linux, with macOS and Windows measured in CI. C4 (self-protection, DECISIONS #141 and #142) is done: the guard (C4a), and hook integrity in `doctor`, the settings watcher and enforcement gaps (C4b). C2 (provenance, DECISIONS #143) is done: the hero rule blocks a secret sent after a prompt injection, and tampering with a session's history is detected. C3 (informed approvals) is next.**_
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For Phase C, start with the next section.
 
 ## Resume here: Phase C (state at end of 2026-12-07)
@@ -16,7 +16,8 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
   - **C4a is done** (DECISIONS #141): agents can't read glassbox's data, change policy or hooks, or run its state-changing commands, even while paused (`docs/self-protection.md`).
   - **C4b is done** (DECISIONS #142): `doctor` checks every agent's hooks (`--fix` reinstalls), `up` watches them and records `integrity.hook_removed`, and Claude Code tool calls that ran without reaching the hook are `integrity.enforcement_gap` findings. Every known technique is in `docs/bypass-catalog.md` with its outcome and test.
   - **Found on the way:** the spool append spun until its deadline on Windows (about 2 s per hook call); fixed in its own commit.
-  - **Next: C2** (provenance). Fix anything `hook-fields` shows as different when the maintainer reports.
+  - **C2 is done** (DECISIONS #143): session context (`core::context`, folded by the hook in `crates/hooks/src/context.rs` and by the importer in `crates/store/src/context.rs`), `[rule.context]` conditions, pre-execution secret references, `secret-destinations.toml`, the hero rule `exfil.secret-after-injection` and a sixth demo session (`docs/provenance.md`).
+  - **Next: C3** (informed approvals). Fix anything `hook-fields` shows as different when the maintainer reports.
 - **V1 Phases A and B are done** (see "Earlier handoff" below). Nothing in Phase C changes them yet.
 - **Read in this order:**
   1. `docs/plan-phase-c.md`, the design. Its last three sections ("Milestones", "Decisions (adopted 2026-12-07)", "What Phase C does not do") are the short version.
@@ -49,7 +50,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
 | 2 | C1b Codex, Cursor and Gemini CLI protocols, caller identification, `install` for all four | L | **code done** (#139); confirming the formats against the real agents waits on the maintainer (`glassbox hook-fields`) |
 | 3 | C1c hook latency benchmark and fast path | M | **done on Linux** (#140: p99 4.8 ms fast path, ≤11 ms all rules blocking); macOS and Windows numbers from the CI `bench` job |
 | 4 | C4 self-protection | L | **Done** (#141 guard, edit simulation, unwrapping, path forms, `--data-dir`; #142 `doctor` integrity and `--fix`, settings watcher, enforcement gaps, bypass catalog) |
-| 5 | C2 provenance (session context, named conditions) | M | not started |
+| 5 | C2 provenance (session context, named conditions) | M | **Done** (#143) |
 | 6 | C3 informed approvals | L | not started |
 | 7 | C6 simulator and presets | M | not started |
 | 8 | C7a SIEM framework (outbox, OCSF, S3, OTLP, webhook) | L | not started |
@@ -86,7 +87,7 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
    - **Its done-when:** `crates/cli/tests/enforce.rs`, the real binary blocking `cat ~/.ssh/id_rsa` at `block`, allowing and flagging it at `observe`, with the decision in the ledger.
    - **Golden protocol tests:** `crates/hooks/tests/claude.rs`.
 2. **Changing a decision is still possible.** Append a new DECISIONS entry before the milestone that depends on it starts. Don't edit #124–#138, because DECISIONS is append-only. Then update the plan to match.
-3. **C1b's code is done, C1c and C4 are done, and C2 (provenance) is next.** It needs the dev container; check `GLASSBOX_IN_CONTAINER` first.
+3. **C1b's code is done, C1c, C4 and C2 are done, and C3 (informed approvals) is next.** It needs the dev container; check `GLASSBOX_IN_CONTAINER` first.
    - **Where C1b lives:** protocols in `crates/hooks/src/agents.rs`, the runtime in `run_for`, `install` in `crates/cli/src/install.rs`, and `hook-fields` in `crates/cli/src/policy.rs`.
    - **Its tests:** `crates/hooks/tests/agents.rs` (golden), and `crates/cli/tests/enforce.rs` (install, then the real binary as each agent's hook).
    - **When the maintainer shares `hook-fields` output:** adjust the parsers (`codex_action`, `cursor_action`, `gemini_action`) and add golden cases built from the reported field names, never from raw payloads.

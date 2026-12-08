@@ -26,9 +26,15 @@ pub const HOOK_TIMEOUT_SECS: u64 = 5;
 
 /// Whether Claude Code may run the hook in the background. `PreToolUse` must
 /// be synchronous: it is where policy decides before the tool runs (Phase
-/// C). The others only record, so they never slow the agent.
-pub fn is_async(event: &str) -> bool {
-    event != "PreToolUse"
+/// C). The others only record, so they never slow the agent, unless
+/// provenance rules enforce (`sync_context`, Phase C, C2): then prompts and
+/// tool results must be in the spool before the next tool call is decided.
+pub fn is_async_with(event: &str, sync_context: bool) -> bool {
+    match event {
+        "PreToolUse" => false,
+        "UserPromptSubmit" | "PostToolUse" | "PostToolUseFailure" => !sync_context,
+        _ => true,
+    }
 }
 
 /// The settings file: `$CLAUDE_CONFIG_DIR/settings.json` (Claude Code's own
@@ -85,7 +91,18 @@ impl Plan {
 }
 
 /// Apply the install (or removal) to parsed settings. Pure: easy to test.
+#[cfg(test)]
 pub fn apply(settings: &mut Value, command: Option<&str>) -> Result<Plan, String> {
+    apply_with(settings, command, false)
+}
+
+/// [`apply`], with prompt and result hooks synchronous when provenance
+/// rules enforce (see [`is_async_with`]).
+pub fn apply_with(
+    settings: &mut Value,
+    command: Option<&str>,
+    sync_context: bool,
+) -> Result<Plan, String> {
     let root = settings
         .as_object_mut()
         .ok_or("settings.json must contain a JSON object")?;
@@ -121,7 +138,8 @@ pub fn apply(settings: &mut Value, command: Option<&str>) -> Result<Plan, String
                 // write (an old async PreToolUse can't enforce: replace it).
                 let keep = Some(cmd) == command
                     && !current_kept
-                    && h.get("async").and_then(Value::as_bool).unwrap_or(false) == is_async(event);
+                    && h.get("async").and_then(Value::as_bool).unwrap_or(false)
+                        == is_async_with(event, sync_context);
                 current_kept |= keep;
                 keep
             });
@@ -139,7 +157,7 @@ pub fn apply(settings: &mut Value, command: Option<&str>) -> Result<Plan, String
                         "type": "command",
                         "command": cmd,
                         "timeout": HOOK_TIMEOUT_SECS,
-                        "async": is_async(event),
+                        "async": is_async_with(event, sync_context),
                     }]
                 });
                 if matcher {

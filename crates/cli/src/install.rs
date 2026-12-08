@@ -269,6 +269,17 @@ pub fn after_install_note(t: Target) -> Option<&'static str> {
     }
 }
 
+/// Whether a provenance rule enforces (Claude Code's prompt and result
+/// hooks then run synchronously; Phase C, C2).
+pub fn policy_needs_context() -> bool {
+    let Ok(dir) = glassbox_store::DataDir::resolve() else {
+        return false;
+    };
+    glassbox_hooks::load_policy(dir.root(), 0)
+        .rules
+        .needs_context(glassbox_core::policy::Phase::Pre)
+}
+
 /// Whether any rule could stop an action (switches on fail-closed hooks).
 pub fn policy_enforces() -> bool {
     let Ok(dir) = glassbox_store::DataDir::resolve() else {
@@ -307,6 +318,7 @@ pub fn run(
     let exe = crate::setup::current_exe().context("can't determine this binary's path")?;
     let base = crate::setup::hook_command(&exe);
     let fail_closed = !remove && policy_enforces();
+    let sync_context = !remove && policy_needs_context();
     let data_root = glassbox_store::DataDir::resolve()
         .context("can't determine glassbox's data directory")?
         .root()
@@ -332,9 +344,11 @@ pub fn run(
         };
         let command = pinned_command(&base, t, &data_root);
         let plan = match t {
-            Target::ClaudeCode => {
-                crate::setup::apply(&mut value, (!remove).then_some(command.as_str()))
-            }
+            Target::ClaudeCode => crate::setup::apply_with(
+                &mut value,
+                (!remove).then_some(command.as_str()),
+                sync_context,
+            ),
             _ => apply(
                 t,
                 &mut value,

@@ -4,8 +4,8 @@ glassbox can now act **before** an agent's tool call runs, not only record it af
 
 **Status (Phase C):**
 - **Supported now:** Claude Code (C1a); Codex CLI, Cursor and Gemini CLI (C1b). The last three follow their documented hook formats and are still to be confirmed against the real agents (see "Checking the formats" below).
-- **Also done:** hook latency (C1c), self-protection (C4a) and its detection side (C4b: `doctor`, the settings watcher, enforcement gaps).
-- **Next:** provenance rules (C2), informed approvals (C3), SIEM export and the rest of Phase C. See [plan-phase-c.md](plan-phase-c.md).
+- **Also done:** hook latency (C1c), self-protection (C4a) and its detection side (C4b: `doctor`, the settings watcher, enforcement gaps), and provenance rules (C2, [provenance.md](provenance.md)).
+- **Next:** informed approvals (C3), SIEM export and the rest of Phase C. See [plan-phase-c.md](plan-phase-c.md).
 
 ## Decisions
 
@@ -46,7 +46,7 @@ It prints the decision, the matched rules, the message and the exact reply Claud
 
 - **Before a tool runs** (`PreToolUse`), rules on the command, path, URL or tool can do anything up to `block`.
 - **After a tool runs:** rules that need the tool's output (`output` patterns and the prompt-injection detector) can only `observe`, `warn` or `guide`. Setting `ask` or `block` on such a rule is refused when the policy loads, because it would promise prevention that can't happen. Their receipts say **detected, not prevented**.
-- **Not yet available in the hook:** conditions that need session history (`first_seen`, `secret_flow`, inventory changes) don't match before the action until milestone C2 adds session context. They still flag at import.
+- **Session history (provenance):** rules can decide on what happened earlier in the session, for example "a secret leaves after a prompt injection" ([provenance.md](provenance.md)). `secret_flow` works before the action too. `first_seen` and inventory changes still flag only at import; before the action, use `first_contact`.
 
 ## Setup
 
@@ -95,6 +95,7 @@ The Codex, Cursor and Gemini CLI formats come from their documentation (checked 
   | Every built-in rule at `block`, matching command | 6.4 | 10.7 |
   | Every built-in rule at `block`, harmless file read | 2.5 | 6.4 |
   | Every built-in rule at `block`, Codex argv command | 3.1 | 7.9 |
+  | Provenance rule at `block`, session with 500 tool results | 6.7 | 13.2 |
 
 - **macOS and Windows:** CI runs the same benchmark on every push to `main` (GitHub-hosted runners, 300 runs per scenario, 2026-12-08):
 

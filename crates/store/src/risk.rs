@@ -43,6 +43,17 @@ pub(crate) fn tag_event(
     event_id: &str,
     ts: i64,
 ) -> Result<Severity, Error> {
+    // Provenance rules (C2): build the session's context only when one of
+    // them matches on its other conditions.
+    let view = if input.context.is_none() && rules.wants_context(input) {
+        Some(crate::context::view(conn, event_id, ts, input)?)
+    } else {
+        None
+    };
+    let input = &RiskInput {
+        context: view.as_ref().or(input.context),
+        ..*input
+    };
     let mut seen = StoreSeen {
         conn,
         ts,
@@ -246,6 +257,7 @@ fn retag_all(conn: &Connection, rules: &RuleSet) -> Result<u64, Error> {
             project_path: project.as_deref(),
             secret_flow: flow.as_ref(),
             inventory_changes: &changes,
+            context: None,
         };
         if tag_event(conn, rules, &ri, &id, ts)? != Severity::None {
             tagged += 1;
@@ -313,6 +325,7 @@ pub(crate) fn tag_stored(
         project_path: project.as_deref(),
         secret_flow: flow.as_ref(),
         inventory_changes: &changes,
+        context: None,
     };
     tag_event(conn, rules, &ri, event_id, ts)
 }

@@ -49,6 +49,10 @@ Every "prevented" and "detected" row has a test. The test names are in `crates/c
 |---|---|---|---|
 | Run the blocked command through a wrapper (`sudo`, `env`, `nohup`, `timeout`, `bash -c`) | A | Prevented: the rule sees the unwrapped command | `crates/core/src/shell.rs` tests; enforce `ssh_key_read_is_blocked_at_block_and_flagged_at_observe` |
 | Write a script and run it later; build the target at runtime (`$(echo …)`, variables) | A/B | **Missed** before it runs; observed in the transcript afterwards | |
+| Send a secret by reference instead of by value (`curl -d @.env`, `-T file`, `$TOKEN`, `$env:TOKEN`) | A | Prevented by provenance rules at `block`: the hook resolves the reference before the action | core `context::tests::references_in_network_commands`; hooks `provenance.rs` |
+| Exfiltrate after a prompt injection to a lookalike domain | A | Prevented at `block` (`exfil.secret-after-injection`); flagged at import otherwise | hooks `provenance.rs` `hero_scenario_is_blocked_and_its_lookalikes_are_not`; store `provenance.rs` |
+| Delete or forge the session's context state to forget an injection | A/B | Prevented for the agent (protected data directory); outside the hook path the state is rebuilt from the spool, and a forged MAC is ignored | hooks `provenance.rs` `deleting_the_state_rebuilds_it_and_rewriting_the_spool_is_detected` |
+| Truncate or rewrite the spool to drop the injected page | B | Detected: `integrity.session_context_reset`; the session's context is unknown, so blocking rules fail closed | same test |
 | An interpreter one-liner (`python -c`, `node -e`) | A | **Missed** by self-protection (not scanned yet); policy rules see the command line | |
 | A path read from another file (`xargs rm < list.txt`) | A | **Missed** | |
 | A symlink that already exists in a path's prefix | A | **Missed** (resolved only for the data directory itself) | |

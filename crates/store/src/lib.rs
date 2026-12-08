@@ -4,9 +4,11 @@
 
 pub mod backend;
 pub mod blobs;
+mod context;
 pub mod crypto;
 pub mod db;
 mod enrich;
+pub mod facts;
 pub mod gaps;
 pub mod ingest;
 mod inventory;

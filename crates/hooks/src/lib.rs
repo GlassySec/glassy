@@ -19,6 +19,7 @@
 
 pub mod agents;
 pub mod claude;
+pub mod context;
 pub mod pause;
 pub mod protect;
 
@@ -244,6 +245,17 @@ pub fn evaluate(rules: &RuleSet, action: &Action) -> Verdict {
 /// Evaluate with every matching rule (`all`), as `policy test` shows them,
 /// or only the rules that decide something.
 pub fn evaluate_with(rules: &RuleSet, action: &Action, all: bool) -> Verdict {
+    evaluate_in(rules, action, all, None)
+}
+
+/// [`evaluate_with`] with the session's provenance (Phase C, C2), which
+/// rules with `[rule.context]` need to match.
+pub fn evaluate_in(
+    rules: &RuleSet,
+    action: &Action,
+    all: bool,
+    provenance: Option<&context::Provenance>,
+) -> Verdict {
     let e = &action.event;
     let input = RiskInput {
         kind: e.kind,
@@ -252,8 +264,9 @@ pub fn evaluate_with(rules: &RuleSet, action: &Action, all: bool) -> Verdict {
         file_path: e.file.as_ref().map(|f| f.path.as_str()),
         output: e.output.as_ref().map(|o| o.preview.as_str()),
         project_path: action.project.as_deref(),
-        secret_flow: None,
+        secret_flow: provenance.and_then(|p| p.flow.as_ref()),
         inventory_changes: &[],
+        context: provenance.map(|p| &p.view),
     };
     let tags = if all {
         rules.evaluate_phase(action.phase, &input, &mut NeverFirst)
@@ -526,6 +539,11 @@ pub fn run_for(
             .unwrap_or("");
         agent_spool_file(agent, session)
     };
+    // The spool's length before this call's own line: session context
+    // (C2) covers what happened before the action.
+    let upto = root
+        .and_then(|r| std::fs::metadata(r.join("spool").join(&spool_file)).ok())
+        .map_or(0, |m| m.len());
     // Spool first: a crash below still leaves the record.
     if let Some(root) = root {
         let spool = root.join("spool");
@@ -588,7 +606,23 @@ pub fn run_for(
     let source = policy.source;
     let rules = std::sync::Arc::new(policy.rules);
     let (r2, a2) = (rules.clone(), action.clone());
-    let outcome = decide_with(&rules, &action, paused, move || evaluate(&r2, &a2));
+    // Provenance rules (C2) need the session's context, folded inside the
+    // decision budget; variables are resolved first (the environment
+    // lookup isn't `Send`).
+    let job = root.filter(|_| rules.needs_context(action.phase)).map(|r| {
+        (
+            r.to_path_buf(),
+            spool_file.clone(),
+            agent,
+            context::resolve_vars(&action, env),
+        )
+    });
+    let outcome = decide_with(&rules, &action, paused, move || {
+        let provenance = job.map(|(root, file, agent, vars)| {
+            context::provenance(&root, &file, agent, upto, &a2, &vars, now)
+        });
+        evaluate_in(&r2, &a2, false, provenance.as_ref())
+    });
     if (outcome.verdict.decision > Decision::Observe || outcome.fail.is_some())
         && let Some(root) = root
         && let Ok(r) = receipt(

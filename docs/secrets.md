@@ -16,6 +16,7 @@ Agents read secrets all the time: `.env` files, cloud credentials, tokens in com
 |---|---|---|
 | `secret-exposure.sent` | high | sent over the network or to an MCP server |
 | `secret-exposure.written` | medium | written into a file (where it may be committed or shared) |
+| `exfil.secret-after-injection` | critical | sent to a destination that isn't the secret's own service, after content that looked like a prompt injection ([provenance](provenance.md)) |
 
 Each finding explains what kind of secret it was and where it was seen. The event's [causal chain](api.md) shows the exact event where the agent first saw it, even in another session. A secret that was never seen before isn't flagged by these rules.
 

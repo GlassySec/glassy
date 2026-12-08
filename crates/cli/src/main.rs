@@ -743,7 +743,11 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0);
-    let plan = match setup::apply(&mut value, (!remove).then_some(command.as_str())) {
+    let plan = match setup::apply_with(
+        &mut value,
+        (!remove).then_some(command.as_str()),
+        !remove && install::policy_needs_context(),
+    ) {
         Ok(p) => p,
         Err(e) => {
             eprintln!("{}: {e}; nothing was changed", product::NAME);

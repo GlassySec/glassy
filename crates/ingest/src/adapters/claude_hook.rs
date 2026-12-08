@@ -309,7 +309,8 @@ pub fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observatio
 }
 
 /// What the agent saw from a tool, as text.
-fn response_text(resp: Option<&Value>) -> String {
+/// Public for the hook's session context (Phase C, C2).
+pub fn response_text(resp: Option<&Value>) -> String {
     match resp {
         None | Some(Value::Null) => String::new(),
         Some(Value::String(s)) => s.clone(),

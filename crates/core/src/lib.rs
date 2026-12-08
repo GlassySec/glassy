@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod chain;
+pub mod context;
 pub mod controls;
 pub mod guard;
 pub mod ids;

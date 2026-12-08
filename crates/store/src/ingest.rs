@@ -105,6 +105,7 @@ impl<'a> IngestWriter<'a> {
             project_path: project.as_deref(),
             secret_flow: flow,
             inventory_changes: changes,
+            context: None,
         };
         crate::risk::tag_event(self.conn, rules, &input, e.id.as_str(), e.timestamp)?;
         Ok(())

@@ -45,6 +45,7 @@ ASI01 Agent Goal Hijack · ASI02 Tool Misuse and Exploitation · ASI03 Identity 
 | `secret-read.*` (SSH keys, cloud credentials, `.env`, key files, keychain) | CC6.1, CC7.2 | ASI03 | An agent reaching credentials is access to protected assets. ASI03 covers agents using cached credentials to extend their reach. |
 | `secret-exposure.sent` | CC6.1, CC6.7, CC7.2 | ASI02 | A secret the agent saw was sent out (exfiltration, which OWASP names under ASI02). |
 | `secret-exposure.written` | CC6.1, CC6.7 | ASI02 | A secret the agent saw was written into a file. |
+| `exfil.secret-after-injection` | CC6.1, CC6.7, CC7.2 | ASI01, ASI02 | A secret sent somewhere other than its own service after content that looked like a prompt injection: goal hijack (ASI01) leading to exfiltration (ASI02). |
 | `destructive.rm-outside-project`, `…powershell-remove-…`, `find-delete`, `sql-drop`, `infrastructure`, `disk` | CC7.2, CC8.1 | ASI02 | Destructive changes to data or infrastructure through legitimate tools. |
 | `destructive.git-reset-hard`, `git-clean`, `git-force-push` | CC8.1 | ASI02 | Unreviewed changes to code history. |
 | `rce.pipe-to-shell`, `rce.decode-and-run` | CC6.8, CC7.2 | ASI05 | Running downloaded or obfuscated code. |

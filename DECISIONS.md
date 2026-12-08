@@ -756,3 +756,32 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
        - Cause: an append-only handle lacks the access `LockFileEx` needs.
        - Fix: open with read access too, and retry only on `WouldBlock` (separate commit, with a regression test).
        - This, not `icacls`, was the real cause of the earlier Windows timing failure (#140).
+
+## Phase C, milestone C2: provenance
+
+143. **Provenance rules: a session context folded from the hook spool, named conditions in `[rule.context]`, pre-execution secret references, and expected destinations per secret kind** (as designed in #126 and D5/D6; `docs/provenance.md`).
+     - **One fold, two callers.** `core::context::SessionContext::fold` is the only place history becomes context. It tracks the turn, injection findings (the existing detector, on outputs capped at 1 MiB), untrusted inputs, secret fingerprints and contacts.
+       - The hook folds spool payloads.
+       - The importer folds stored events, from previews. Secrets come from the store's sightings there, because previews are redacted.
+       - Rules see a `ContextView` built by `ContextView::build`, the same for both.
+     - **Conditions:** `after_injection`, `untrusted_input`, `secret_destination` (`unexpected`/`unverified`) and `first_contact` (`session`/`ever`), as in the plan. `canary` waits for C9.
+       - `secret_flow` now works before the action: the hook computes the secrets the action sends (including references) and matches them against the session's fingerprints and the store's sightings.
+       - `first_seen` stays import-only, because it records sightings as it matches. `first_contact` is the pre-execution equivalent.
+     - **The hook's state:** `state/<spool name>.context.json`, MAC'd with the existing state key. It covers the spool up to a length, with SHA-256 of the first and last 4 KiB at that length.
+       - **Missing or forged state:** rebuilt from the spool.
+       - **Shrunk or changed spool:** a `session_context_reset` integrity event, and `reset` is set permanently for that session, so the context is unknown from then on.
+       - **Unknown context:** rules that ask or block treat their context conditions as matched, and every secret the action sends counts as seen; other rules don't match (D2).
+       - Hashing only the edges (not the whole prefix) keeps each call proportional to what was added. A rewrite that keeps the length, the first 4 KiB and the last 4 KiB is not detected. That rewrite needs write access to the protected data directory.
+     - **Fingerprint keys.**
+       - Within a session, the hook fingerprints secrets under a key derived from its private state key, so it works from the first call, before any import has created the store's key.
+       - "Seen in an earlier session" fingerprints the value under the store's key and looks it up read-only (`store::facts::HookFacts`).
+       - Values are passed only in memory and never written.
+     - **Cost control:**
+       - The hook builds context only when an enforcing rule has context conditions (`RuleSet::needs_context`) and the fast path didn't apply.
+       - The importer builds it only when a context rule matches on its other conditions (`RuleSet::wants_context`, a probe view that satisfies every condition).
+       - The hook's fold reads only new spool bytes. Linux p99 is about 13 ms for a session with 500 tool results.
+     - **Synchronous prompt and result hooks (D6):** `install`/`setup` make Claude Code's `UserPromptSubmit`, `PostToolUse` and `PostToolUseFailure` synchronous only when a provenance rule enforces (`setup::apply_with`). `doctor` reports an install that doesn't match as stale.
+     - **Expected destinations:** `rules/secret-destinations.toml` (Stripe, GitHub, Anthropic, OpenAI, Slack, Google, AWS). A user's `[secret_destinations]` in `rules.toml` extends the lists. It's part of the rules fingerprint, so a change retags.
+     - **The hero rule** `exfil.secret-after-injection` (critical; ASI01 and ASI02) observes by default, per D1; the C6 developer-safe preset will block it. `glassbox demo` has a sixth session showing it.
+     - **References resolved before the action:** `@file`, `-T`/`--upload-file`, `< file`, `$VAR`/`${VAR}`/`%VAR%`/`$env:VAR`, in network commands only. Files are read up to 1 MiB, relative to the action's working directory. Variables come from the hook's environment, which is the agent's.
+     - **Not in C2:** context from transcripts for agents whose post hooks carry no output (none of the four supported needs it, pending `hook-fields` confirmation); `policy test` with a session (the simulator, C6, replays history).
