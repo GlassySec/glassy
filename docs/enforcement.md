@@ -96,7 +96,17 @@ The Codex, Cursor and Gemini CLI formats come from their documentation (checked 
   | Every built-in rule at `block`, harmless file read | 2.5 | 6.4 |
   | Every built-in rule at `block`, Codex argv command | 3.1 | 7.9 |
 
-- **macOS and Windows:** CI runs the same benchmark on every push to `main`. The numbers are in each run's summary ("Hook latency"), and CI fails if any scenario's p99 passes 60 ms (shared runners are noisy, so the gate is looser than the target). Process start-up is slower on Windows, and the agent's own overhead (Git Bash, PowerShell) comes on top.
+- **macOS and Windows:** CI runs the same benchmark on every push to `main` (GitHub-hosted runners, 300 runs per scenario, 2026-12-08):
+
+  | Scenario | macOS p50 ms | macOS p99 ms | Windows p50 ms | Windows p99 ms |
+  |---|---|---|---|---|
+  | Default policy (fast path) | 6.6 | 15.8 | 15.1 | 19.6 |
+  | One rule at `block`, matching command | 9.1 | 17.8 | 21.3 | 26.9 |
+  | Every built-in rule at `block`, matching command | 9.5 | 15.1 | 21.5 | 25.5 |
+  | Every built-in rule at `block`, harmless file read | 6.9 | 10.5 | 16.8 | 20.9 |
+  | Every built-in rule at `block`, Codex argv command | 6.9 | 10.0 | 16.9 | 20.2 |
+
+  Each run's summary ("Hook latency") has the latest numbers, and CI fails if any scenario's p99 passes 60 ms (shared runners are noisy, so the gate is looser than the target). Process start-up is slower on Windows, and the agent's own overhead (Git Bash, PowerShell) comes on top.
 - **How it stays fast:** a rule's patterns are compiled only when the rule is actually checked, and the hook checks only rules whose decision is above `observe`. Observe-only matches are flagged when the session is imported, as before.
 
 To run the benchmark yourself:

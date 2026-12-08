@@ -164,8 +164,10 @@ fn settings_edits_that_keep_the_hooks_pass() -> R {
     assert!(denied(&run(
         &h,
         AgentKind::ClaudeCode,
+        // Quoted: unquoted, a shell (and the guard) would eat a Windows
+        // path's backslashes.
         bash(&format!(
-            "sed -i 's/hook/x/' {}",
+            "sed -i 's/hook/x/' '{}'",
             settings.to_string_lossy()
         ))
     )));

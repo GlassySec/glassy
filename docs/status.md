@@ -90,7 +90,7 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
    - **Where C1b lives:** protocols in `crates/hooks/src/agents.rs`, the runtime in `run_for`, `install` in `crates/cli/src/install.rs`, and `hook-fields` in `crates/cli/src/policy.rs`.
    - **Its tests:** `crates/hooks/tests/agents.rs` (golden), and `crates/cli/tests/enforce.rs` (install, then the real binary as each agent's hook).
    - **When the maintainer shares `hook-fields` output:** adjust the parsers (`codex_action`, `cursor_action`, `gemini_action`) and add golden cases built from the reported field names, never from raw payloads.
-   - **C1c (DECISIONS #140):** `crates/cli/examples/bench_hook.rs` and the CI `bench` job. The Linux numbers are in `docs/enforcement.md`; copy the macOS and Windows numbers there from the first green `bench` run.
+   - **C1c (DECISIONS #140):** `crates/cli/examples/bench_hook.rs` and the CI `bench` job. All three OSes are in `docs/enforcement.md` (Windows p99 about 20 to 27 ms once the spool-lock fix landed).
    - **C4 (DECISIONS #141, #142):** the guard is `crates/core/src/guard.rs` and `crates/hooks/src/protect.rs`; integrity is `crates/cli/src/integrity.rs` (used by `doctor`, `install` and `up`); gaps are `crates/store/src/gaps.rs`. Deferred: Claude Code's `ConfigChange` hook (confirm its payload first), Gemini folder trust in `doctor`, and gaps for the other agents once `hook-fields` confirms their call ids.
 4. **Then the remaining milestones**, in the order above. Each one ends with the usual `CLAUDE.md` workflow: checks, docs, README, this file, and a commit.
 5. **Some steps need the maintainer** (accounts and services glassbox doesn't have):
