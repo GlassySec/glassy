@@ -1,6 +1,6 @@
 # Handoff: where Phase C stands and how to pick it up
 
-_Last updated: 2026-12-08, after C3 (C3a and C3b). Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
+_Last updated: 2026-12-08, after C6. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
 
 ## State
 
@@ -16,22 +16,15 @@ _Last updated: 2026-12-08, after C3 (C3a and C3b). Read this first, then `docs/s
 | C2: provenance | done | #143 | `crates/core/src/context.rs`, `crates/hooks/src/context.rs`, `crates/store/src/context.rs` |
 | C3a: approvals (`up` + `glassbox approve`) | done | #144 | `crates/core/src/approval.rs`, `crates/hooks/src/approval.rs`, `crates/cli/src/approve.rs` |
 | C3b: Approvals page, notifications, inferred native answers, `ask_via` | done | #145 | `crates/server/src/approvals.rs`, `web/src/pages/ApprovalsPage.tsx`, `crates/cli/src/notify.rs` |
-| **C6: simulator and presets** | **next** | | see below |
-| C7a/b/c, C5, C9, C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
+| C6: simulator and presets | done | #146 | `crates/core/rules/presets.toml`, `crates/store/src/simulate.rs`, `crates/cli/src/simulate.rs`, `web/src/pages/WhatIf.tsx` |
+| **C7a: SIEM framework** | **next** | | see below |
+| C7b/c, C5, C9, C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
 
 User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass-catalog.md`, `provenance.md`, `approvals.md`.
 
-## Next: C6 (policy simulator and presets)
+## Next: C7a (SIEM framework)
 
-From the plan's "Policy simulator (C6)" and "Presets (C6)" sections:
-
-1. **`glassbox policy simulate`** replays stored history per session, in time order, through a candidate policy (`--policy file.toml`, `--preset NAME`, `--set rule=decision`). It reports per rule how many past actions it would have warned, guided, asked about or blocked, in how many sessions, with links. `--json` for CI.
-   - Reuse the importer's context path: `crates/store/src/context.rs` folds stored events with the hook's own fold. The rules are `RuleSet::load` with the candidate source; for decisions use `evaluate_enforcing`-style matching with the candidate's policies.
-   - State the limit: the counts describe exposure, not a prediction.
-2. **A parity property test:** the same synthetic sessions through the hook (`run_for` with spooled payloads) and the simulator give the same decisions.
-3. **Presets** `observe-everything`, `developer-safe` and `strict`. Each compiles to `[decisions]` entries and lists what it does **not** stop. `developer-safe` blocks `exfil.secret-after-injection`. Add `glassbox policy preset <name>` (writes `rules.toml` after showing the simulation; agents are blocked by self-protection, since `policy` subcommands other than `test` change state) and `glassbox policy set <rule> <decision>`.
-4. **UI:** each rule's page shows "if set to block: would have blocked N actions in M sessions" with the list. The UI never changes policy (D11): it shows the snippet and the command.
-5. **Done when:** for each built-in rule, the simulator shows what it would have done on the demo history.
+From the plan's "SIEM integration (C7)" section: a canonical security event and its schema; a dispatcher with per-sink cursors, batching, retry and a backlog bound (`integrity.sink_backlog_dropped`), off the hook path, run by `glassbox up`; OCSF 1.10 (file, HTTP); an S3 archive; OTLP; webhooks with Standard Webhooks headers; `glassbox sinks test`. **Done when:** mock receivers pass, and a dead sink adds no hook latency (test). Then C7b (Splunk HEC, Elastic, Datadog, Sentinel, syslog/CEF) and C7c (the Sigma pack).
 
 ## Waiting on the maintainer
 

@@ -213,6 +213,9 @@ struct RuleFile {
     /// Switch rules to enforce without restating them: `"id" = "block"`.
     #[serde(default)]
     decisions: std::collections::BTreeMap<String, DecisionOverride>,
+    /// A built-in preset (`presets.toml`) under the `[decisions]` above.
+    #[serde(default)]
+    preset: Option<String>,
     /// What happens when the hook can't decide (Phase C fail modes).
     #[serde(default)]
     fail: Option<FailPolicy>,
@@ -313,6 +316,32 @@ fn compile(rule_id: &str, field: &str, patterns: &[String]) -> Result<Vec<Regex>
                 .map_err(|e| RulesError(format!("rule {rule_id}: bad `{field}` regex {p:?}: {e}")))
         })
         .collect()
+}
+
+const BUILTIN_PRESETS: &str = include_str!("../rules/presets.toml");
+
+/// A built-in policy preset (Phase C, C6).
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Preset {
+    pub name: String,
+    pub summary: String,
+    /// What it doesn't stop (every preset says).
+    pub does_not_stop: String,
+    #[serde(default)]
+    pub decisions: std::collections::BTreeMap<String, Decision>,
+}
+
+#[derive(Deserialize)]
+struct PresetFile {
+    preset: Vec<Preset>,
+}
+
+/// The built-in presets, in order (least to most strict).
+pub fn presets() -> Vec<Preset> {
+    toml::from_str::<PresetFile>(BUILTIN_PRESETS)
+        .map(|f| f.preset)
+        .unwrap_or_default()
 }
 
 /// The rule's enforcement settings: its own fields, then `[decisions]`.
@@ -481,6 +510,25 @@ impl RuleSet {
                 None => defs.push((def, "user")),
             }
         }
+        let preset_decisions = match &user_file.preset {
+            None => None,
+            Some(name) => Some(
+                presets()
+                    .into_iter()
+                    .find(|p| &p.name == name)
+                    .ok_or_else(|| {
+                        RulesError(format!(
+                            "rules.toml: unknown preset {name:?} (one of: {})",
+                            presets()
+                                .iter()
+                                .map(|p| p.name.as_str())
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ))
+                    })?
+                    .decisions,
+            ),
+        };
         let disabled: HashSet<&str> = user_file.disable.iter().map(String::as_str).collect();
         defs.retain(|(d, _)| !disabled.contains(d.id.as_str()));
         for id in user_file.decisions.keys() {
@@ -495,9 +543,15 @@ impl RuleSet {
         let mut rules = Vec::with_capacity(defs.len());
         for (def, mut layer) in defs {
             let from_file = layer == "user";
-            let override_ = user_file.decisions.get(&def.id);
-            if override_.is_some() {
+            let from_preset = preset_decisions
+                .as_ref()
+                .and_then(|p| p.get(&def.id))
+                .map(|d| DecisionOverride::Plain(*d));
+            let override_ = user_file.decisions.get(&def.id).or(from_preset.as_ref());
+            if user_file.decisions.contains_key(&def.id) {
                 layer = "user";
+            } else if from_preset.is_some() {
+                layer = "preset";
             }
             let policy = rule_policy(&def, override_)?;
             if !seen_ids.insert(def.id.clone()) {
@@ -546,7 +600,7 @@ impl RuleSet {
         }
         let fingerprint = sha256_hex(
             format!(
-                "engine {ENGINE_VERSION}\0{BUILTIN_RULES}\0{BUILTIN_DESTINATIONS}\0{}",
+                "engine {ENGINE_VERSION}\0{BUILTIN_RULES}\0{BUILTIN_DESTINATIONS}\0{BUILTIN_PRESETS}\0{}",
                 user.unwrap_or("")
             )
             .as_bytes(),
@@ -2160,6 +2214,52 @@ mod provenance {
             hits.iter()
                 .any(|(t, _, _)| t.rule_id == "exfil.secret-after-injection")
         );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod preset_tests {
+    use super::*;
+
+    #[test]
+    fn every_preset_loads_names_real_rules_and_says_what_it_misses() -> Result<(), RulesError> {
+        let builtin = RuleSet::builtin()?;
+        let all = presets();
+        assert_eq!(
+            all.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(),
+            ["observe-everything", "developer-safe", "strict"]
+        );
+        for p in &all {
+            assert!(!p.does_not_stop.is_empty(), "{}", p.name);
+            for id in p.decisions.keys() {
+                assert!(builtin.rule_policy(id).is_some(), "{}: {id}", p.name);
+            }
+            let rules = RuleSet::load(Some(&format!("preset = \"{}\"\n", p.name)))?;
+            for (id, d) in &p.decisions {
+                let (policy, layer) = rules
+                    .rule_policy(id)
+                    .ok_or_else(|| RulesError(id.clone()))?;
+                assert_eq!(policy.decision, *d, "{id}");
+                assert_eq!(layer, "preset");
+            }
+        }
+        let safe = RuleSet::load(Some("preset = \"developer-safe\"\n"))?;
+        assert_eq!(
+            safe.rule_policy("exfil.secret-after-injection")
+                .map(|(p, _)| p.decision),
+            Some(Decision::Block)
+        );
+        // Your own decisions win over the preset's.
+        let mine = RuleSet::load(Some(
+            "preset = \"developer-safe\"\n[decisions]\n\"secret-read.ssh\" = \"warn\"\n",
+        ))?;
+        assert_eq!(
+            mine.rule_policy("secret-read.ssh")
+                .map(|(p, l)| (p.decision, l)),
+            Some((Decision::Warn, "user"))
+        );
+        assert!(RuleSet::load(Some("preset = \"lax\"\n")).is_err());
         Ok(())
     }
 }

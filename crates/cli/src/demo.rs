@@ -403,4 +403,58 @@ mod tests {
         assert!(foreign.join("important").exists());
         Ok(())
     }
+    /// Phase C, C6 done-when: for each built-in rule, the simulator shows
+    /// what it would have done on the demo history.
+    #[test]
+    fn the_simulator_replays_every_finding_of_the_demo() -> Result<(), Box<dyn std::error::Error>> {
+        use glassbox_core::policy::{Decision, Phase};
+        use glassbox_core::risk::RuleSet;
+        let tmp = tempfile::tempdir()?;
+        let projects = tmp.path().join("projects");
+        write_sessions(&projects, 1_800_000_000_000)?;
+        let mut store = Store::open_data_dir(&DataDir::at(tmp.path().join("data")))?;
+        {
+            let mut w = IngestWriter::new(&mut store);
+            ClaudeCodeAdapter::new(&projects).poll(&mut w)?;
+        }
+        // Every rule at the strictest decision it allows.
+        let builtin = RuleSet::builtin()?;
+        let mut src = String::from("[decisions]\n");
+        for (id, p, _) in builtin.policies() {
+            let d = if p.phase == Phase::Pre {
+                "block"
+            } else {
+                "guide"
+            };
+            src.push_str(&format!("\"{id}\" = \"{d}\"\n"));
+        }
+        let rules = RuleSet::load(Some(&src))?;
+        let sim = glassbox_store::simulate::simulate(store.conn(), &rules, None, None)?;
+        let flagged: Vec<String> = store
+            .conn()
+            .prepare("SELECT DISTINCT rule_id FROM risk_tags ORDER BY rule_id")?
+            .query_map([], |r| r.get(0))?
+            .collect::<Result<_, _>>()?;
+        assert!(flagged.len() >= 10, "{flagged:?}");
+        for id in &flagged {
+            let r = sim
+                .rules
+                .iter()
+                .find(|r| &r.rule_id == id)
+                .ok_or_else(|| format!("the simulator missed {id}"))?;
+            assert!(r.actions > 0 && !r.examples.is_empty(), "{id}");
+            assert!(r.decision > Decision::Observe);
+        }
+        let hero = sim
+            .rules
+            .iter()
+            .find(|r| r.rule_id == "exfil.secret-after-injection")
+            .ok_or("hero")?;
+        assert_eq!((hero.decision, hero.sessions), (Decision::Block, 1));
+        // The default policy would have done nothing.
+        let none =
+            glassbox_store::simulate::simulate(store.conn(), &RuleSet::builtin()?, None, None)?;
+        assert!(none.rules.is_empty());
+        Ok(())
+    }
 }

@@ -17,6 +17,7 @@ mod notify;
 mod policy;
 mod server;
 mod setup;
+mod simulate;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};

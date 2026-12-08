@@ -20,6 +20,7 @@ pub mod read;
 pub mod risk;
 pub mod search;
 mod secrets;
+pub mod simulate;
 pub mod sync;
 pub mod team;
 

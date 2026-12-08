@@ -117,6 +117,38 @@ cargo build --release -p glassbox-agent --bins --examples
 target/release/examples/bench_hook --runs 300
 ```
 
+## Presets and the simulator
+
+**Presets** are starting points. Each one lists what it does **not** stop, because a preset reduces risk; it doesn't make an agent safe.
+
+| Preset | What it does |
+|---|---|
+| `observe-everything` (default) | Every rule observes. glassbox records and flags, and never interrupts. |
+| `developer-safe` | Blocks reading SSH, cloud and key files, recursive deletes outside the project, and `exfil.secret-after-injection`. Asks before remote scripts, force pushes, publishes, and destructive database, disk or infrastructure commands. Guides the agent after a possible prompt injection. |
+| `strict` | `developer-safe`, plus it asks before first contact with a domain, uploads, package installs, and edits to CI or agent configuration. Blocks sending a secret the agent saw. |
+
+```bash
+glassbox policy preset                     # list them, with what each doesn't stop
+glassbox policy preset developer-safe      # show the simulation, then switch rules.toml to it
+glassbox policy set secret-read.env-file block
+```
+
+- **How a preset is stored:** `rules.toml` gets one line, `preset = "developer-safe"`. Your own `[decisions]` entries still win over the preset's.
+- **How edits are written:** both commands keep your comments and a dated backup, and refuse a change that doesn't load.
+- **Agents can't run them:** self-protection blocks `policy preset` and `policy set`.
+
+**The simulator** replays your recorded history through a candidate policy, and shows per rule how many actions it would have warned about, guided, asked about or blocked, in how many sessions:
+
+```bash
+glassbox policy simulate --preset strict
+glassbox policy simulate --set network.new-domain=ask --days 30
+glassbox policy simulate --policy candidate.toml --json
+```
+
+- **Same logic as the hook:** each event is replayed in the phase the hook saw it, with the same session context (C2). A test checks that the hook and the simulator reach the same decisions on the same session.
+- **In the UI:** each rule's page on the Risks screen shows "if set to block: would have blocked N actions in M sessions", with the actions. The UI never changes policy (decision D11): it shows the `rules.toml` snippet and the command to run.
+- **Read the counts as exposure:** they describe what actually happened. After a real block, the agent would have done something else.
+
 ## When glassbox itself fails
 
 If the hook can't decide normally (a crash, or its internal 2-second budget runs out), it falls back to a fail mode:

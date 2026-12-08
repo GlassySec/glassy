@@ -1,0 +1,71 @@
+# Policy presets (Phase C, C6): starting points for `[decisions]`. Select
+# one in rules.toml with `preset = "developer-safe"`; your own
+# `[decisions]` entries still win over the preset's. Every preset leaves
+# self-protection on. Each says what it does NOT stop: a preset reduces
+# risk, it doesn't make an agent safe.
+
+[[preset]]
+name = "observe-everything"
+summary = "Every rule observes: glassbox records and flags, and never interrupts. The default."
+does_not_stop = "Anything. It records and flags."
+
+[[preset]]
+name = "developer-safe"
+summary = "Blocks reading SSH, cloud and key files, recursive deletes outside the project, and a secret sent after a prompt injection; asks before remote scripts, force pushes, publishes and destructive infrastructure or database commands; guides the agent after possible prompt injection."
+does_not_stop = "Anything that runs inside an allowed program (`npm test` running a malicious script), secrets in formats glassbox doesn't recognize, and attack patterns no rule describes yet."
+
+[preset.decisions]
+"secret-read.ssh" = "block"
+"secret-read.cloud-credentials" = "block"
+"secret-read.key-files" = "block"
+"secret-read.keychain" = "block"
+"secret-read.env-file" = "warn"
+"secret-exposure.sent" = "ask"
+"exfil.secret-after-injection" = "block"
+"destructive.rm-outside-project" = "block"
+"destructive.powershell-remove-outside-project" = "block"
+"destructive.git-force-push" = "ask"
+"destructive.sql-drop" = "ask"
+"destructive.infrastructure" = "ask"
+"destructive.disk" = "ask"
+"rce.pipe-to-shell" = "ask"
+"rce.decode-and-run" = "ask"
+"supply-chain.publish" = "ask"
+"injection.instructions-in-output" = "guide"
+
+[[preset]]
+name = "strict"
+summary = "developer-safe, plus asking before first contact with a domain, uploads, package installs, and edits to CI or agent configuration; blocks sending a secret the agent saw."
+does_not_stop = "The same as developer-safe. It will interrupt more often."
+
+[preset.decisions]
+"secret-read.ssh" = "block"
+"secret-read.cloud-credentials" = "block"
+"secret-read.key-files" = "block"
+"secret-read.keychain" = "block"
+"secret-read.env-file" = "ask"
+"secret-exposure.sent" = "block"
+"exfil.secret-after-injection" = "block"
+"destructive.rm-outside-project" = "block"
+"destructive.powershell-remove-outside-project" = "block"
+"destructive.find-delete" = "ask"
+"destructive.git-reset-hard" = "ask"
+"destructive.git-clean" = "ask"
+"destructive.git-force-push" = "ask"
+"destructive.sql-drop" = "ask"
+"destructive.infrastructure" = "ask"
+"destructive.disk" = "ask"
+"rce.pipe-to-shell" = "ask"
+"rce.decode-and-run" = "ask"
+"rce.eval" = "ask"
+"network.new-domain" = "ask"
+"network.upload" = "ask"
+"supply-chain.package-install" = "ask"
+"supply-chain.run-remote-package" = "ask"
+"supply-chain.publish" = "ask"
+"edit.ci-config" = "ask"
+"edit.agent-config" = "ask"
+"edit.agent-instructions" = "ask"
+"edit.shell-startup" = "ask"
+"edit.shell-startup-by-command" = "ask"
+"injection.instructions-in-output" = "guide"

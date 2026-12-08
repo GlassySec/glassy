@@ -16,6 +16,7 @@ pub mod jcs;
 pub mod ledger;
 pub mod model;
 pub mod policy;
+pub mod policy_text;
 pub mod preview;
 pub mod product;
 pub mod redact;

@@ -612,3 +612,29 @@ export async function answerApproval(
     return `HTTP ${resp.status}`;
   }
 }
+
+/** What one rule would have done on the recorded history (Phase C, C6). */
+export interface RuleSimulation {
+  rule_id: string;
+  decision: string;
+  days: number;
+  events: number;
+  actions: number;
+  sessions: number;
+  projects: number;
+  examples: { session_id: string; event_id: string; ts: number; kind: string; summary: string }[];
+  snippet: string;
+  command: string;
+}
+
+/** `null` on the team server (simulation runs on the local app). */
+export async function fetchRuleSimulation(rule: string, decision: string): Promise<RuleSimulation | null> {
+  try {
+    return await getJson<RuleSimulation>(
+      `/api/v1/simulate?rule=${encodeURIComponent(rule)}&decision=${encodeURIComponent(decision)}`,
+    );
+  } catch (e) {
+    if (e instanceof NotFound) return null;
+    throw e;
+  }
+}

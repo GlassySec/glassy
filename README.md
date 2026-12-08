@@ -100,6 +100,8 @@ If `glassbox` isn't found afterwards, open a new terminal (it's installed to `~/
 | `demo` | Six synthetic sessions in a throwaway temp folder. Your data is never touched. |
 | `purge [--yes]` | Delete glassbox's own data after a typed confirmation. |
 | `policy test '<command>'` | Show what your policy would decide for an action (also `--read PATH`, `--url URL`), without running it ([docs/enforcement.md](docs/enforcement.md)). |
+| `policy simulate [--preset X] [--set rule=decision]` | Replay your recorded history through a candidate policy: what each rule would have done ([docs/enforcement.md](docs/enforcement.md)). |
+| `policy preset [NAME]` / `policy set RULE DECISION` | Switch to a preset (`observe-everything`, `developer-safe`, `strict`) or set one rule, after showing the simulation. |
 | `pause [--for 30m]` / `resume` | Suspend enforcement (not recording) for a while, at most 24 hours. |
 | `approve [ID] [--deny] [--scope once\|session\|window]` | Answer an approval request, with the code `glassbox up` shows ([docs/approvals.md](docs/approvals.md)). Needs your own terminal. |
 | `install [--agent X] [--dry-run] [--remove]` | Install glassbox's hooks in Claude Code, Codex CLI, Cursor and Gemini CLI, so your policy decides before tool calls. |
@@ -174,6 +176,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] Policy decisions (observe, warn, guide, ask, block) in Claude Code, with receipts in the ledger, fail modes, `pause`, and `policy test` ([docs/enforcement.md](docs/enforcement.md)). Observe stays the default.
 - [x] The same decisions in Codex CLI, Cursor and Gemini CLI, with `glassbox install` for all four agents (formats from their docs; confirming against the real agents is in progress).
 - [x] Measured hook latency: p99 under 5 ms on the fast path and under 12 ms with every rule blocking (Linux); macOS and Windows measured in CI.
+- [x] Presets (`developer-safe`, `strict`), each listing what it doesn't stop, and a policy simulator that replays your history before you change anything.
 - [x] Provenance-aware rules, for example "no secret leaves after a prompt injection" ([docs/provenance.md](docs/provenance.md)); tampering with a session's history is detected.
 - [x] Informed approvals: the agent's own prompt where it has one, otherwise glassbox asks (an Approvals page, desktop notifications, `glassbox approve`), each showing why the agent wants to act, with grants and signed receipts ([docs/approvals.md](docs/approvals.md)).
 - [x] Self-protection: agents can't read glassbox's data, change your policy, remove its hooks or run its state-changing commands, even while paused ([docs/self-protection.md](docs/self-protection.md)).

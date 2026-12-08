@@ -88,16 +88,69 @@ pub enum PolicyCmd {
         #[arg(long, default_value = ".")]
         cwd: String,
     },
+    /// Replay your recorded history through a candidate policy and show what
+    /// each rule would have done (nothing is changed).
+    Simulate {
+        /// A candidate rules file (default: your current rules.toml).
+        #[arg(long)]
+        policy: Option<std::path::PathBuf>,
+        /// Apply a preset on top (observe-everything, developer-safe, strict).
+        #[arg(long)]
+        preset: Option<String>,
+        /// Override one rule: --set rule-id=decision (repeatable).
+        #[arg(long = "set")]
+        set: Vec<String>,
+        /// Only the last N days.
+        #[arg(long)]
+        days: Option<u64>,
+        /// Machine-readable output.
+        #[arg(long)]
+        json: bool,
+    },
+    /// List the presets, or switch rules.toml to one (after showing its
+    /// simulation).
+    Preset {
+        name: Option<String>,
+        /// Show the simulation without changing anything.
+        #[arg(long)]
+        dry_run: bool,
+    },
+    /// Set one rule's decision in rules.toml.
+    Set {
+        rule: String,
+        /// observe, warn, guide, ask or block.
+        decision: String,
+    },
 }
 
 pub fn run(cmd: PolicyCmd) -> anyhow::Result<ExitCode> {
-    let PolicyCmd::Test {
-        command,
-        read,
-        url,
-        payload,
-        cwd,
-    } = cmd;
+    match cmd {
+        PolicyCmd::Test {
+            command,
+            read,
+            url,
+            payload,
+            cwd,
+        } => test(command, read, url, payload, cwd),
+        PolicyCmd::Simulate {
+            policy,
+            preset,
+            set,
+            days,
+            json,
+        } => crate::simulate::simulate_cmd(policy, preset, set, days, json),
+        PolicyCmd::Preset { name, dry_run } => crate::simulate::preset_cmd(name, dry_run),
+        PolicyCmd::Set { rule, decision } => crate::simulate::set_cmd(&rule, &decision),
+    }
+}
+
+fn test(
+    command: Option<String>,
+    read: Option<String>,
+    url: Option<String>,
+    payload: Option<String>,
+    cwd: String,
+) -> anyhow::Result<ExitCode> {
     let cwd = std::fs::canonicalize(&cwd)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or(cwd);

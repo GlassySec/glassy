@@ -1,4 +1,5 @@
 import { useQuery } from "@tanstack/react-query";
+import { WhatIf } from "@/pages/WhatIf";
 import { ShieldCheck } from "lucide-react";
 
 import { Chip, ControlTags, RiskBadge } from "@/components/Chips";
@@ -81,6 +82,7 @@ export function RisksPage() {
         )}
       </nav>
       <div className="min-h-0 flex-1 overflow-auto">
+        {view === "rules" && rule ? <WhatIf key={rule} rule={rule} /> : null}
         {view === "controls" && controls.data ? (
           <p className="border-b bg-muted/40 px-4 py-2 text-xs text-muted-foreground" role="note">
             {controls.data.disclaimer}

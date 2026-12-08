@@ -818,3 +818,19 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
      - **Notifications** use the OS's own tool: `osascript` with `on run argv`, `notify-send --`, or a PowerShell toast reading environment variables and XML-escaping them. Text is always data, never script. They're best effort and fire-and-forget.
      - **Native answers are inferred.** When the agent prompts itself, the hook records `requested` (channel `native`) and keeps a marker keyed by session and call id. The call's next post event records `answered`: approved if it ran, denied on `PostToolUseFailure`. The answerer is "the user at the agent's prompt (inferred)". A refused call that never produces a post event stays `requested`.
      - **`ask_via`** (`native` default, `glassbox`, `team` = glassbox until C8) is on rule definitions and on `[decisions]` table entries. When several asking rules match, any non-native preference wins.
+
+## Phase C, milestone C6: simulator and presets
+
+146. **Presets are a `preset = "<name>"` line in `rules.toml` under the user's own `[decisions]`. The simulator replays stored events through `RuleSet::evaluate_phase` with the importer's inputs and context fold, and the UI shows a simulation but never writes policy.**
+     - **Presets live in `rules/presets.toml`** (built in, part of the rules fingerprint). Selecting one adds a `preset` layer between built-in and user. The user's `[decisions]` entries win, so tightening one rule doesn't mean copying a preset.
+       - `developer-safe` blocks `exfil.secret-after-injection` (the hero rule), per the plan.
+       - `strict` asks before first contact. That rule uses `first_seen`, which doesn't match in the hook (C2: `first_contact` is the pre-execution form), so in `strict` it acts at import and in the simulator. A later preset revision can switch to a `first_contact` rule.
+       - Every preset states what it doesn't stop, and a test checks that each loads and names only real rules.
+     - **`policy preset` and `policy set` edit text, not TOML trees,** so comments and layout survive (`core::policy_text`). The result must load before it's written, and the old file is kept as a dated backup. Self-protection already blocked every `policy` subcommand but `test` and `simulate`.
+     - **The simulator** (`store::simulate`) replays events in global time order.
+       - Each event is checked in its hook phase: calls pre, results post, prompts prompt. Its inputs are the stored previews or full inputs, the store's secret flows, inventory changes, and the C2 context view.
+       - `first_seen` starts empty and fills as the replay goes.
+       - It counts per rule (decision, layer, actions, sessions, projects, up to 20 examples) and per strictest decision.
+       - **Parity** is a test, not a hope: the same synthetic session, decided live by `run_for` and replayed after import, yields identical pre-tool decisions (`crates/hooks/tests/parity.rs`).
+       - The done-when test replays the demo with every rule at its strictest allowed decision and requires every import-time finding to appear.
+     - **UI:** `GET /api/v1/simulate?rule&decision&days` (local only) drives a "what if" panel on each rule's Risks page. It shows the snippet and `glassbox policy set …` and never writes (D11).

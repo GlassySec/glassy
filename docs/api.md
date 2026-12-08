@@ -78,6 +78,12 @@ To link to one event in the UI, use `/sessions/<session id>?event=<event id>`.
 | `GET /api/v1/approvals` | `{csrf, approvals: [{id, created, expires, agent, session, project, kind, tool, summary, why, rules[], code}]}`: requests waiting for an answer, newest first. `summary` is the redacted, truncated action: render it as text. `csrf` is the token for answering. `404` on the team server. |
 | `POST /api/v1/approvals/{id}` | Body `{verdict: "approved"\|"denied", scope: "once"\|"session"\|"window", window_minutes?, automated}`. Header `X-Glassbox-Csrf: <csrf>` and a same-origin `Origin` are required. `automated: true` (the browser's `navigator.webdriver`) is refused with `403`. Returns `{id, verdict, scope, until, suspicious}`, or `409 {error}` if the request is unknown, expired or already answered. See `docs/approvals.md`. |
 
+## Policy simulation (Phase C, C6)
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/simulate?rule=ID&decision=block&days=30` | What that rule would have done at that decision on the last `days` days (default 30) of recorded history: `{rule_id, decision, days, events, actions, sessions, projects, examples: [{session_id, event_id, ts, kind, summary}], snippet, command}`. `snippet` and `command` show how to apply it; the API never changes policy. `404` on the team server. |
+
 ## Export
 
 `GET /api/v1/sessions/{id}/export?format=html|md|json` returns the session as a download (`Content-Disposition: attachment`). Exports from the API are always redacted.

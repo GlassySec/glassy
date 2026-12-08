@@ -17,6 +17,7 @@ mod approvals;
 mod assets;
 pub mod export;
 pub mod otlp;
+mod simulate;
 pub mod team;
 
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
@@ -179,6 +180,7 @@ pub fn api_routes() -> Router<AppState> {
         .route("/api/v1/files/touches", get(file_touches))
         .route("/api/v1/stream", get(stream))
         .route("/api/v1/approvals", get(approvals::list))
+        .route("/api/v1/simulate", get(simulate::rule))
         .route(
             "/api/v1/approvals/{id}",
             axum::routing::post(approvals::answer),

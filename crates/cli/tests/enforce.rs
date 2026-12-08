@@ -465,3 +465,60 @@ fn doctor_reports_a_removed_hook_and_fix_restores_it() -> R {
     );
     Ok(())
 }
+
+/// C6: `policy set` and `policy preset` edit rules.toml safely; `policy
+/// simulate` replays the history.
+#[test]
+fn policy_set_preset_and_simulate() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    std::fs::create_dir_all(&data)?;
+    std::fs::write(data.join("rules.toml"), "# mine\n")?;
+    let run = |args: &[&str]| glassbox(&data).arg("policy").args(args).output();
+
+    assert!(run(&["set", "secret-read.ssh", "block"])?.status.success());
+    let text = std::fs::read_to_string(data.join("rules.toml"))?;
+    assert!(
+        text.contains("# mine") && text.contains("\"secret-read.ssh\" = \"block\""),
+        "{text}"
+    );
+    // Invalid changes are refused and leave the file alone.
+    assert!(!run(&["set", "no.such-rule", "block"])?.status.success());
+    assert!(
+        !run(&["set", "injection.instructions-in-output", "block"])?
+            .status
+            .success()
+    );
+    assert_eq!(std::fs::read_to_string(data.join("rules.toml"))?, text);
+
+    let out = run(&["preset"])?;
+    assert!(String::from_utf8_lossy(&out.stdout).contains("Doesn't stop"));
+    assert!(run(&["preset", "strict", "--dry-run"])?.status.success());
+    assert_eq!(std::fs::read_to_string(data.join("rules.toml"))?, text);
+    assert!(run(&["preset", "developer-safe"])?.status.success());
+    let text = std::fs::read_to_string(data.join("rules.toml"))?;
+    assert!(text.starts_with("preset = \"developer-safe\""), "{text}");
+    assert!(text.contains("\"secret-read.ssh\" = \"block\""));
+
+    // A blocked ssh read, recorded through the hook, shows in the replay.
+    hook(&data, &cat_ssh_key("sim-1"))?;
+    assert!(glassbox(&data).arg("import").output()?.status.success());
+    let out = run(&["simulate", "--json"])?;
+    let v: Value = serde_json::from_slice(&out.stdout)?;
+    assert!(v["events"].as_u64().unwrap_or(0) > 0, "{v}");
+    assert!(
+        v["rules"].as_array().is_some_and(|r| r
+            .iter()
+            .any(|r| r["rule_id"] == "secret-read.ssh" && r["decision"] == "block")),
+        "{v}"
+    );
+    let out = run(&["simulate", "--set", "secret-read.ssh=observe", "--json"])?;
+    let v: Value = serde_json::from_slice(&out.stdout)?;
+    assert!(
+        !v["rules"]
+            .as_array()
+            .is_some_and(|r| r.iter().any(|r| r["rule_id"] == "secret-read.ssh")),
+        "{v}"
+    );
+    Ok(())
+}
