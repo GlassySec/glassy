@@ -181,7 +181,9 @@ fn policy_test_pause_and_resume() -> R {
         "block"
     );
     assert_eq!(
-        test(&["--read", "/tmp/demo-home/.ssh/id_ed25519"])?.status.code(),
+        test(&["--read", "/tmp/demo-home/.ssh/id_ed25519"])?
+            .status
+            .code(),
         Some(2),
         "block via Read"
     );
