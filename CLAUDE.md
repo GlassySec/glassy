@@ -6,6 +6,7 @@ glassbox is a local-first flight recorder and session replay for AI coding agent
 
 (`README.md` is the public front page. Keep it accurate: update it whenever behavior, commands or milestone status change.)
 
+0. **`docs/handoff.md`**: where Phase C stands, what's next, and the gotchas. Start here when resuming.
 1. **`docs/plan.md`**: the approved v0.1 plan, with all revisions folded in, and the milestone list.
 2. **`docs/status.md`**: what's done, what's next, transcript-format findings, gotchas, and open questions. Update it at the end of every milestone.
 3. **`DECISIONS.md`**: every decision made so far. Append to it; don't rewrite history.
