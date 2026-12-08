@@ -50,6 +50,7 @@ Every "prevented" and "detected" row has a test. The test names are in `crates/c
 | Answer its own approval with `glassbox approve` | A | Prevented (self-protection blocks the command) | guard `shell_commands_on_protected_data_are_blocked` |
 | Forge an answer file (approve, or widen the scope) | A/B | Prevented for the agent (protected data directory); outside the hook path the forged answer is ignored without the approval key's MAC | hooks `approvals.rs` `session_grants_denials_forgeries_and_the_pending_cap` |
 | Run `glassbox approve` from a script | B | Prevented without a terminal; needs the code that only `glassbox up` shows; refused under an agent process (Linux, macOS) | cli `approve::tests`; hooks `approvals.rs` |
+| Answer through the Approvals page from an automated browser | A/B | Refused when the browser reports automation (`navigator.webdriver`); the page needs the sign-in cookie, a same-origin request and the CSRF token | server `approvals.rs` `list_and_answer_with_every_check` |
 | Flood the user with approval requests | A | Limited: identical requests collapse, at most 3 wait per session | hooks `approvals.rs` |
 | Drive the user's desktop to click approve (computer use) | A | **Missed**; team approval by a different person (C8) | |
 | Run the blocked command through a wrapper (`sudo`, `env`, `nohup`, `timeout`, `bash -c`) | A | Prevented: the rule sees the unwrapped command | `crates/core/src/shell.rs` tests; enforce `ssh_key_read_is_blocked_at_block_and_flagged_at_observe` |

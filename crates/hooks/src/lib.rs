@@ -632,6 +632,16 @@ pub fn run_for(
         }
         return render(agent, &action, &outcome, payload, &value);
     }
+    // A call the agent asked the user about finished: record the answer.
+    if action.phase == Phase::Post
+        && let Some(root) = root
+    {
+        let failed = value
+            .get("hook_event_name")
+            .and_then(serde_json::Value::as_str)
+            == Some("PostToolUseFailure");
+        approval::native_outcome(root, &action, &spool_file, failed, now);
+    }
     let e = &action.event;
     // Fast path: nothing above observe could apply, and nothing to report.
     if policy
@@ -700,11 +710,22 @@ pub fn run_for(
             rules: outcome.verdict.rules.iter().map(|r| r.id.clone()).collect(),
             summary,
             why,
-            native: agents::native_ask(agent, &value, payload),
+            native: rules.ask_via(
+                &outcome
+                    .verdict
+                    .rules
+                    .iter()
+                    .map(|r| r.id.clone())
+                    .collect::<Vec<_>>(),
+            ) == glassbox_core::policy::AskVia::Native
+                && agents::native_ask(agent, &value, payload),
             settings: rules.approvals(),
         };
         let resolved = match approval::decide(root, &ask, now) {
-            approval::Flow::Native => outcome,
+            approval::Flow::Native => {
+                approval::native_asked(root, &ask, now);
+                outcome
+            }
             approval::Flow::Allow(note) => Outcome {
                 verdict: Verdict {
                     decision: Decision::Warn,

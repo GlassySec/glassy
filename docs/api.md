@@ -1,6 +1,6 @@
 # Local HTTP API (v1)
 
-`glassbox up` serves the API and the embedded UI on `127.0.0.1` only (`--port`, default: any free port). Everything is read-only `GET`.
+`glassbox up` serves the API and the embedded UI on `127.0.0.1` only (`--port`, default: any free port). Everything is read-only `GET`, except answering an approval (below).
 
 ## Authentication and request rules
 
@@ -10,7 +10,7 @@
 4. On every request, including `/auth`:
    - `Host` must be exactly `127.0.0.1:<port>` or `localhost:<port>`, otherwise `403`. This defeats DNS rebinding.
    - If `Origin` is present, it must be `http://127.0.0.1:<port>` or `http://localhost:<port>`. `Sec-Fetch-Site: cross-site` is refused. Both return `403`.
-   - Methods other than `GET`/`HEAD` return `405`.
+   - Methods other than `GET`/`HEAD` return `405`. The one exception is `POST /api/v1/approvals/{id}`, which also needs a present same-origin `Origin` and the per-launch CSRF token in `X-Glassbox-Csrf`; without them it's `405` too.
 5. Every response carries `Content-Security-Policy: default-src 'self'; img-src 'self' data:; connect-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`, plus `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cross-Origin-{Opener,Resource}-Policy: same-origin`. API responses use `Cache-Control: no-store`.
 
 All text in responses comes from **preview columns** (redacted, at most 4 KiB). It is untrusted data: clients must render it as text, never as HTML.
@@ -70,6 +70,13 @@ The UI is served from the same origin. Unknown extension-less paths return `inde
 - Anything else with a colon (for example a URL) is plain text.
 
 To link to one event in the UI, use `/sessions/<session id>?event=<event id>`.
+
+## Approvals (Phase C, C3)
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/approvals` | `{csrf, approvals: [{id, created, expires, agent, session, project, kind, tool, summary, why, rules[], code}]}`: requests waiting for an answer, newest first. `summary` is the redacted, truncated action: render it as text. `csrf` is the token for answering. `404` on the team server. |
+| `POST /api/v1/approvals/{id}` | Body `{verdict: "approved"\|"denied", scope: "once"\|"session"\|"window", window_minutes?, automated}`. Header `X-Glassbox-Csrf: <csrf>` and a same-origin `Origin` are required. `automated: true` (the browser's `navigator.webdriver`) is refused with `403`. Returns `{id, verdict, scope, until, suspicious}`, or `409 {error}` if the request is unknown, expired or already answered. See `docs/approvals.md`. |
 
 ## Export
 

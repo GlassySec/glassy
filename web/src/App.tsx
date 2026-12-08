@@ -19,6 +19,7 @@ import { SessionsPage } from "@/pages/SessionsPage";
 import { OverviewPage } from "@/pages/OverviewPage";
 import { ChainPage } from "@/pages/ChainPage";
 import { ToolsPage } from "@/pages/ToolsPage";
+import { ApprovalsPage } from "@/pages/ApprovalsPage";
 import { DevicePage } from "@/pages/DevicePage";
 import { AccessLogPage, DevicesPage } from "@/pages/TeamPages";
 import { SignInForm } from "@/components/SignInForm";
@@ -33,6 +34,7 @@ function Routes({ team }: { team: TeamMe | null }) {
   if (path === "/risks") return <RisksPage />;
   if (path === "/files") return <FilesPage />;
   if (path === "/tools") return <ToolsPage />;
+  if (!team && path === "/approvals") return <ApprovalsPage />;
   if (team && path === "/devices") return <DevicesPage />;
   if (team && isAdmin(team) && path === "/access-log") return <AccessLogPage />;
   const ch = matchPath("/chain/:id", path);
@@ -64,7 +66,7 @@ function isAdmin(team: TeamMe): boolean {
 }
 
 function teamNav(team: TeamMe | null) {
-  if (!team) return NAV;
+  if (!team) return [...NAV, { to: "/approvals", label: "Approvals", match: (p: string) => p === "/approvals" }];
   const extra: { to: string; label: string; match: (p: string) => boolean }[] = [
     { to: "/devices", label: "Computers", match: (p: string) => p === "/devices" },
   ];

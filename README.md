@@ -175,8 +175,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] The same decisions in Codex CLI, Cursor and Gemini CLI, with `glassbox install` for all four agents (formats from their docs; confirming against the real agents is in progress).
 - [x] Measured hook latency: p99 under 5 ms on the fast path and under 12 ms with every rule blocking (Linux); macOS and Windows measured in CI.
 - [x] Provenance-aware rules, for example "no secret leaves after a prompt injection" ([docs/provenance.md](docs/provenance.md)); tampering with a session's history is detected.
-- [x] Informed approvals, part 1: the agent's own prompt where it has one, otherwise `glassbox up` asks and you answer with `glassbox approve`, with the reason, grants and signed receipts ([docs/approvals.md](docs/approvals.md)).
-- [ ] Informed approvals, part 2: an Approvals page in the UI and desktop notifications.
+- [x] Informed approvals: the agent's own prompt where it has one, otherwise glassbox asks (an Approvals page, desktop notifications, `glassbox approve`), each showing why the agent wants to act, with grants and signed receipts ([docs/approvals.md](docs/approvals.md)).
 - [x] Self-protection: agents can't read glassbox's data, change your policy, remove its hooks or run its state-changing commands, even while paused ([docs/self-protection.md](docs/self-protection.md)).
 - [x] Hook integrity in `glassbox doctor` (with `--fix`), a settings watcher in `glassbox up`, and findings for tool calls that ran without a decision ([bypass catalog](docs/bypass-catalog.md)).
 - [ ] SIEM export (Splunk, Microsoft Sentinel, Elastic, Datadog, syslog/CEF, OCSF, S3, OTLP, webhooks) with a tested Sigma detection pack.

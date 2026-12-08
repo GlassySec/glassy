@@ -553,3 +553,62 @@ export interface TeamDirectory {
 export function fetchDirectory(): Promise<TeamDirectory> {
   return getJson<TeamDirectory>("/api/v1/team/directory");
 }
+
+/** An approval request waiting for a person (Phase C, C3). */
+export interface ApprovalRequest {
+  id: string;
+  created: number;
+  expires: number;
+  agent: string;
+  session: string;
+  project: string | null;
+  kind: string;
+  tool: string | null;
+  /** The action, redacted and truncated; shown as inert text. */
+  summary: string;
+  /** One sentence of why, from glassbox's own facts. */
+  why: string;
+  rules: string[];
+  /** The code `glassbox approve` asks for (only shown to people). */
+  code: string;
+}
+
+export interface ApprovalList {
+  csrf: string;
+  approvals: ApprovalRequest[];
+}
+
+export function fetchApprovals(): Promise<ApprovalList> {
+  return getJson<ApprovalList>("/api/v1/approvals");
+}
+
+export type ApprovalScope = "once" | "session" | "window";
+
+/** Answer a request. Returns an error message, or null on success. */
+export async function answerApproval(
+  id: string,
+  csrf: string,
+  approve: boolean,
+  scope: ApprovalScope,
+  windowMinutes?: number,
+): Promise<string | null> {
+  const resp = await fetch(`/api/v1/approvals/${encodeURIComponent(id)}`, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json", Accept: "application/json", "X-Glassbox-Csrf": csrf },
+    body: JSON.stringify({
+      verdict: approve ? "approved" : "denied",
+      scope,
+      window_minutes: windowMinutes,
+      // An agent driving the browser reports itself here (a speed bump).
+      automated: navigator.webdriver === true,
+    }),
+  });
+  if (resp.ok) return null;
+  try {
+    const body = (await resp.json()) as { error?: string };
+    return body.error ?? `HTTP ${resp.status}`;
+  } catch {
+    return `HTTP ${resp.status}`;
+  }
+}

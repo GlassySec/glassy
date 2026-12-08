@@ -13,6 +13,7 @@
 #![forbid(unsafe_code)]
 
 pub mod alerts;
+mod approvals;
 mod assets;
 pub mod export;
 pub mod otlp;
@@ -49,6 +50,13 @@ struct Inner {
     cookie_name: String,
     cookie_value: String,
     port: u16,
+    /// The local data directory (approvals live there); `None` on the team
+    /// server.
+    data_root: Option<PathBuf>,
+    /// Per-launch token the Approvals page sends back when answering.
+    csrf: String,
+    /// When each approval request was first shown (time-to-answer checks).
+    shown: std::sync::Mutex<std::collections::HashMap<String, i64>>,
 }
 
 /// Shared server state. Cheap to clone.
@@ -61,7 +69,11 @@ impl AppState {
     /// State backed by the local SQLite database at `db_path`.
     pub fn new(db_path: impl Into<PathBuf>, token: String, port: u16) -> std::io::Result<Self> {
         let path: PathBuf = db_path.into();
-        Self::with_backend(Arc::new(SqliteBackend::new(&path)), token, port)
+        let mut state = Self::with_backend(Arc::new(SqliteBackend::new(&path)), token, port)?;
+        if let Some(inner) = Arc::get_mut(&mut state.0) {
+            inner.data_root = path.parent().map(Path::to_path_buf);
+        }
+        Ok(state)
     }
 
     /// State backed by any storage backend (`docs/storage.md`).
@@ -76,6 +88,9 @@ impl AppState {
             cookie_name: format!("glassbox_{port}"),
             cookie_value: random_hex(32)?,
             port,
+            data_root: None,
+            csrf: random_hex(32)?,
+            shown: std::sync::Mutex::new(std::collections::HashMap::new()),
         })))
     }
 
@@ -163,6 +178,11 @@ pub fn api_routes() -> Router<AppState> {
         .route("/api/v1/files", get(files))
         .route("/api/v1/files/touches", get(file_touches))
         .route("/api/v1/stream", get(stream))
+        .route("/api/v1/approvals", get(approvals::list))
+        .route(
+            "/api/v1/approvals/{id}",
+            axum::routing::post(approvals::answer),
+        )
         .route("/api/{*rest}", get(api_not_found))
 }
 
@@ -223,6 +243,21 @@ fn has_session_cookie(headers: &HeaderMap, name: &str, value: &str) -> bool {
         .any(|(k, v)| k == name && ct_eq(v, value))
 }
 
+/// The one state-changing request the local server accepts (C3b): a POST
+/// answering an approval, with a present same-origin `Origin` and the
+/// per-launch CSRF token. The cookie is still checked by the guard.
+fn answer_ok(req: &Request, s: &Inner) -> bool {
+    let h = req.headers();
+    *req.method() == Method::POST
+        && s.data_root.is_some()
+        && req.uri().path().starts_with("/api/v1/approvals/")
+        && h.contains_key(header::ORIGIN)
+        && origin_ok(h, s.port)
+        && h.get("x-glassbox-csrf")
+            .and_then(|v| v.to_str().ok())
+            .is_some_and(|v| ct_eq(v, &s.csrf))
+}
+
 /// Host/Origin/fetch-site checks, authentication, and security headers.
 async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Response {
     let s = &state.0;
@@ -238,7 +273,7 @@ async fn guard(State(state): State<AppState>, req: Request, next: Next) -> Respo
             .is_some_and(|v| v.as_bytes() == b"cross-site")
     {
         plain(StatusCode::FORBIDDEN, "Forbidden: cross-site request.\n")
-    } else if !matches!(*req.method(), Method::GET | Method::HEAD) {
+    } else if !matches!(*req.method(), Method::GET | Method::HEAD) && !answer_ok(&req, s) {
         plain(StatusCode::METHOD_NOT_ALLOWED, "Method not allowed.\n")
     } else if req.uri().path() == "/auth"
         || has_session_cookie(headers, &s.cookie_name, &s.cookie_value)

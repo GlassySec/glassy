@@ -222,3 +222,60 @@ fn session_grants_denials_forgeries_and_the_pending_cap() -> R {
     );
     Ok(())
 }
+
+fn claude(d: &Data, payload: Value) -> Reply {
+    glassbox_hooks::run_for(
+        AgentKind::ClaudeCode,
+        &|_| None,
+        Some(&d.root),
+        payload.to_string().as_bytes(),
+        now(),
+        Instant::now(),
+    )
+}
+
+#[test]
+fn native_prompt_outcomes_are_inferred_and_ask_via_glassbox_skips_the_prompt() -> R {
+    let d = data(false)?;
+    // Claude Code prompts itself; the call then ran: approved (inferred).
+    let mut pre = call("n", RISKY);
+    pre["tool_use_id"] = json!("toolu_n1");
+    let r = claude(&d, pre.clone());
+    let v: Value = serde_json::from_slice(&r.stdout)?;
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "ask");
+    let mut post = pre.clone();
+    post["hook_event_name"] = json!("PostToolUse");
+    post["tool_response"] = json!("installed");
+    claude(&d, post);
+    let mut answers = Vec::new();
+    for f in std::fs::read_dir(d.root.join("spool"))?.flatten() {
+        for l in std::fs::read_to_string(f.path())?.lines() {
+            if let Some(Receipt::Approval(a)) = Receipt::from_line(l.as_bytes()) {
+                answers.push((a.step, a.channel, a.verdict));
+            }
+        }
+    }
+    assert!(
+        answers.contains(&("requested".into(), "native".into(), None)),
+        "{answers:?}"
+    );
+    assert!(
+        answers.contains(&("answered".into(), "native".into(), Some(Verdict::Approved))),
+        "{answers:?}"
+    );
+
+    // `ask_via = "glassbox"`: glassbox asks even though Claude Code could.
+    std::fs::write(
+        d.root.join("rules.toml"),
+        "[decisions]\n\"rce.pipe-to-shell\" = { decision = \"ask\", ask_via = \"glassbox\" }\n",
+    )?;
+    let r = claude(&d, call("g", RISKY));
+    let v: Value = serde_json::from_slice(&r.stdout)?;
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+    assert!(
+        v["hookSpecificOutput"]["permissionDecisionReason"]
+            .as_str()
+            .is_some_and(|s| s.contains("glassbox up"))
+    );
+    Ok(())
+}

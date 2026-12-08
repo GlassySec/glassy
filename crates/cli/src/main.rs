@@ -13,6 +13,7 @@ mod doctor;
 mod install;
 mod integrity;
 mod login;
+mod notify;
 mod policy;
 mod server;
 mod setup;
@@ -1179,6 +1180,7 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
         .ok()
         .flatten();
     let mut announced: std::collections::HashSet<String> = std::collections::HashSet::new();
+    let ui_base = format!("http://127.0.0.1:{}", server.addr.port());
     roots.extend(others.roots());
     let root_refs: Vec<&std::path::Path> = roots.iter().map(PathBuf::as_path).collect();
     let data_root = dir.root().to_path_buf();
@@ -1199,9 +1201,16 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
         if let Some(key) = &approval_key {
             for r in glassbox_hooks::approval::pending(&data_root, key, now_ms()) {
                 if announced.insert(r.id.clone()) {
+                    notify::desktop(
+                        "glassbox: approval needed",
+                        &format!(
+                            "{} Code {}. Answer in the Approvals page or with `glassbox approve`.",
+                            r.why, r.code
+                        ),
+                    );
                     println!(
-                        "\nApproval needed ({}, code {}): {}\n  Action: {}\n  Answer with `glassbox approve {}` in your own terminal.",
-                        r.id, r.code, r.why, r.summary, r.id
+                        "\nApproval needed ({}, code {}): {}\n  Action: {}\n  Answer in the Approvals page ({}/approvals) or with `glassbox approve {}` in your own terminal.",
+                        r.id, r.code, r.why, r.summary, ui_base, r.id
                     );
                 }
             }

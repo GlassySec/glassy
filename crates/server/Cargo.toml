@@ -13,6 +13,7 @@ build = "build.rs"
 glassbox-core.workspace = true
 glassbox-store.workspace = true
 glassbox-ingest.workspace = true
+glassbox-hooks.workspace = true
 axum.workspace = true
 tokio.workspace = true
 futures-util.workspace = true

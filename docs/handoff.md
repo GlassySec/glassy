@@ -1,10 +1,10 @@
 # Handoff: where Phase C stands and how to pick it up
 
-_Last updated: 2026-12-08, after C3a. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
+_Last updated: 2026-12-08, after C3 (C3a and C3b). Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
 
 ## State
 
-- **Branch `main`, pushed.** The last commit is C3a (`f5cfc88`), and CI is green on Linux, macOS and Windows (every job, including hook latency).
+- **Branch `main`.** C3b is the latest milestone; check `git log` and the latest CI run before going on.
 - **The working tree is clean.**
 - **Phase C progress,** in the adopted order C1 → C4 → C2 → C3 → C6 → C7 → C5 → C9 → C8 → C10:
 
@@ -15,27 +15,23 @@ _Last updated: 2026-12-08, after C3a. Read this first, then `docs/status.md`, `d
 | C4b: hook integrity, watcher, enforcement gaps | done | #142 | `crates/cli/src/integrity.rs`, `crates/store/src/gaps.rs` |
 | C2: provenance | done | #143 | `crates/core/src/context.rs`, `crates/hooks/src/context.rs`, `crates/store/src/context.rs` |
 | C3a: approvals (`up` + `glassbox approve`) | done | #144 | `crates/core/src/approval.rs`, `crates/hooks/src/approval.rs`, `crates/cli/src/approve.rs` |
-| **C3b: UI Approvals page, notifications** | **next** | | see below |
-| C6, C7a/b/c, C5, C9, C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
+| C3b: Approvals page, notifications, inferred native answers, `ask_via` | done | #145 | `crates/server/src/approvals.rs`, `web/src/pages/ApprovalsPage.tsx`, `crates/cli/src/notify.rs` |
+| **C6: simulator and presets** | **next** | | see below |
+| C7a/b/c, C5, C9, C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
 
 User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass-catalog.md`, `provenance.md`, `approvals.md`.
 
-## Next: C3b (informed approvals, part 2)
+## Next: C6 (policy simulator and presets)
 
-From the plan's "Approvals (C3)" section, minus what C3a did:
+From the plan's "Policy simulator (C6)" and "Presets (C6)" sections:
 
-1. **Approvals page in the local UI.**
-   - `GET /api/v1/approvals`, the pending requests. Read them with `glassbox_hooks::approval::pending(root, key, now)`; the server needs the data dir root and the approval key.
-   - Live updates over the existing SSE stream (`/api/v1/stream`).
-   - **The first state-changing local endpoint,** `POST /api/v1/approvals/{id}`. It needs the sign-in cookie and a CSRF defense (same-origin check plus a token). It refuses browsers reporting `navigator.webdriver`.
-   - It answers with `approval::answer(.., channel "ui", ..)` and shows the code; the UI asks you to confirm it.
-   - Raw HTML stays banned in `web/`: show every field as inert text.
-2. **Desktop notification** from `up` when a request appears: macOS `osascript`, Linux `notify-send`, Windows toast through PowerShell. Best effort, no new dependency. The hook in `up`'s watch loop that prints new requests is in `crates/cli/src/main.rs` (search for `Approval needed`).
-3. **Native-prompt outcome inference:** after a native `ask` (Claude Code, Cursor shell and MCP), record approved when the post-tool event arrives, and denied otherwise. Mark it **inferred** in an approval receipt.
-4. **`ask_via = "native" | "glassbox" | "team"` per rule:** a `RuleDef` field, carried to the verdict, used in `agents::native_ask`.
-5. **Done when** (from the plan): native ask in Claude Code; out-of-band approval for Codex **through the UI**; grants per scope; timeouts deny; forged answers refused; every answer in the ledger. Most of these are tested in `crates/hooks/tests/approvals.rs`; add a server test for the POST path and an e2e check if practical.
-
-Then C6 (simulator and presets): the hero rule should be at `block` in the `developer-safe` preset.
+1. **`glassbox policy simulate`** replays stored history per session, in time order, through a candidate policy (`--policy file.toml`, `--preset NAME`, `--set rule=decision`). It reports per rule how many past actions it would have warned, guided, asked about or blocked, in how many sessions, with links. `--json` for CI.
+   - Reuse the importer's context path: `crates/store/src/context.rs` folds stored events with the hook's own fold. The rules are `RuleSet::load` with the candidate source; for decisions use `evaluate_enforcing`-style matching with the candidate's policies.
+   - State the limit: the counts describe exposure, not a prediction.
+2. **A parity property test:** the same synthetic sessions through the hook (`run_for` with spooled payloads) and the simulator give the same decisions.
+3. **Presets** `observe-everything`, `developer-safe` and `strict`. Each compiles to `[decisions]` entries and lists what it does **not** stop. `developer-safe` blocks `exfil.secret-after-injection`. Add `glassbox policy preset <name>` (writes `rules.toml` after showing the simulation; agents are blocked by self-protection, since `policy` subcommands other than `test` change state) and `glassbox policy set <rule> <decision>`.
+4. **UI:** each rule's page shows "if set to block: would have blocked N actions in M sessions" with the list. The UI never changes policy (D11): it shows the snippet and the command.
+5. **Done when:** for each built-in rule, the simulator shows what it would have done on the demo history.
 
 ## Waiting on the maintainer
 

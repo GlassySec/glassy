@@ -149,6 +149,23 @@ pub struct RulePolicy {
     pub message: String,
     /// Returned to the agent: what to do instead.
     pub guidance: String,
+    /// Who asks for an `ask` (Phase C, C3).
+    pub ask_via: AskVia,
+}
+
+/// Who asks the user when a rule asks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AskVia {
+    /// The agent's own prompt where it has one, glassbox otherwise.
+    #[default]
+    Native,
+    /// Always glassbox (`glassbox up`, the Approvals page,
+    /// `glassbox approve`), even where the agent could prompt: answers are
+    /// then signed and attributed.
+    Glassbox,
+    /// The team server (C8); until then, the same as `glassbox`.
+    Team,
 }
 
 /// One matched rule, as listed in a receipt.
@@ -412,6 +429,7 @@ mod tests {
             phase: Phase::Pre,
             message: msg.into(),
             guidance: guide.into(),
+            ask_via: AskVia::Native,
         }
     }
 

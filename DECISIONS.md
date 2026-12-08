@@ -805,3 +805,16 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
      - **Receipts.** `Receipt::Approval` (signed with the checkpoint key) has the steps `requested`, `answered`, `used`, `timed_out` and `refused`. They're stored in a new `approvals` table (migration 0012), and a checkpoint is forced after an answer.
      - **Hook options.** `install`/`setup` now derive `HookOptions` from the policy: fail-closed (D2), synchronous context hooks (D6), and a pre-tool timeout of the inline wait plus 30 s once any rule asks. `doctor` compares against the same options.
      - **`[approvals]` in `rules.toml`:** `inline_wait_secs` (60), `request_ttl_secs` (900), `max_window_hours` (24), `max_pending_per_session` (3), per D8.
+
+## Phase C, milestone C3b: informed approvals, part 2
+
+145. **The Approvals page, desktop notifications, inferred native answers, and `ask_via`.** C3 is complete (`docs/approvals.md`).
+     - **The first state-changing local endpoint,** `POST /api/v1/approvals/{id}`. The guard still rejects every other non-GET.
+       - This one passes only with the sign-in cookie, the `Host` check, a **present** same-origin `Origin` (the read API tolerates its absence; this doesn't), and the per-launch CSRF token in `X-Glassbox-Csrf`. A custom header also forces a CORS preflight that the server never answers.
+       - Answers report `navigator.webdriver` and are refused when it's set (a speed bump, stated as such).
+       - The server records when each request was first shown, so a too-fast answer is marked suspicious.
+       - The team server has no data directory, so its approval routes are `404`. Team approvals are C8.
+     - **Live updates need nothing new.** Each request writes a receipt to the spool, which `up` imports, which changes the store's change token, so the existing SSE stream fires. The page also polls every 3 s.
+     - **Notifications** use the OS's own tool: `osascript` with `on run argv`, `notify-send --`, or a PowerShell toast reading environment variables and XML-escaping them. Text is always data, never script. They're best effort and fire-and-forget.
+     - **Native answers are inferred.** When the agent prompts itself, the hook records `requested` (channel `native`) and keeps a marker keyed by session and call id. The call's next post event records `answered`: approved if it ran, denied on `PostToolUseFailure`. The answerer is "the user at the agent's prompt (inferred)". A refused call that never produces a post event stays `requested`.
+     - **`ask_via`** (`native` default, `glassbox`, `team` = glassbox until C8) is on rule definitions and on `[decisions]` table entries. When several asking rules match, any non-native preference wins.

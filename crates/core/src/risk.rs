@@ -116,6 +116,10 @@ struct RuleDef {
     /// Provenance conditions on the session's history (Phase C, C2).
     #[serde(default)]
     context: Option<ContextConds>,
+    /// Who asks when the rule asks (Phase C, C3): `native` (default),
+    /// `glassbox` or `team`.
+    #[serde(default)]
+    ask_via: Option<crate::policy::AskVia>,
 }
 
 /// `[rule.context]`: named conditions on what happened earlier in the
@@ -187,6 +191,8 @@ enum DecisionOverride {
         message: Option<String>,
         #[serde(default)]
         guidance: Option<String>,
+        #[serde(default)]
+        ask_via: Option<crate::policy::AskVia>,
     },
 }
 
@@ -321,10 +327,11 @@ fn rule_policy(def: &RuleDef, o: Option<&DecisionOverride>) -> Result<RulePolicy
     } else {
         Phase::Pre
     });
-    let (mut decision, mut message, mut guidance) = (
+    let (mut decision, mut message, mut guidance, mut ask_via) = (
         def.decision.unwrap_or_default(),
         def.message.clone(),
         def.guidance.clone(),
+        def.ask_via.unwrap_or_default(),
     );
     match o {
         Some(DecisionOverride::Plain(d)) => decision = *d,
@@ -332,10 +339,12 @@ fn rule_policy(def: &RuleDef, o: Option<&DecisionOverride>) -> Result<RulePolicy
             decision: d,
             message: m,
             guidance: g,
+            ask_via: v,
         }) => {
             decision = *d;
             message = m.clone().or(message);
             guidance = g.clone().or(guidance);
+            ask_via = v.unwrap_or(ask_via);
         }
         None => {}
     }
@@ -362,6 +371,7 @@ fn rule_policy(def: &RuleDef, o: Option<&DecisionOverride>) -> Result<RulePolicy
         message: message
             .unwrap_or_else(|| format!("glassbox policy: {} (rule {}).", def.title, def.id)),
         guidance: guidance.unwrap_or_default(),
+        ask_via,
     })
 }
 
@@ -584,6 +594,19 @@ impl RuleSet {
                 )
                 .is_some()
             })
+    }
+
+    /// Who asks for an `ask` matched by these rules: `glassbox` if any of
+    /// them that asks wants glassbox (or the team), else the agent's own
+    /// prompt.
+    pub fn ask_via(&self, ids: &[String]) -> crate::policy::AskVia {
+        use crate::policy::AskVia;
+        self.rules
+            .iter()
+            .filter(|r| r.policy.decision == Decision::Ask && ids.contains(&r.def.id))
+            .map(|r| r.policy.ask_via)
+            .find(|v| *v != AskVia::Native)
+            .unwrap_or_default()
     }
 
     /// Approval timings and limits.

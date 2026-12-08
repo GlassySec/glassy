@@ -2,27 +2,27 @@
 
 When a rule is set to `ask`, the action waits for a person. glassbox makes sure you're asked even when the agent has no prompt of its own, and that the agent can never answer for you.
 
-**Status (Phase C):**
-- **C3a (done):** requests and signed answers, grants, `glassbox approve` at a terminal, and a receipt for every step.
-- **C3b (next):** an Approvals page in the local UI, desktop notifications, and recording answers given at the agent's own prompt.
+**Status (Phase C, C3): done.** Requests and signed answers, grants, the Approvals page, desktop notifications, `glassbox approve` at a terminal, answers given at the agent's own prompt (inferred), and a receipt for every step.
 
 ## Who asks
 
 | Agent | How you're asked |
 |---|---|
-| Claude Code | Claude Code's own permission prompt. In sessions that never prompt (`bypassPermissions`, `dontAsk`), glassbox asks instead. |
+| Claude Code | Claude Code's own permission prompt. In sessions that never prompt (`bypassPermissions`, `dontAsk`), or for rules with `ask_via = "glassbox"`, glassbox asks instead. |
 | Cursor | Cursor's own prompt for shell commands and MCP calls; glassbox asks for everything else. |
 | Codex CLI, Gemini CLI | glassbox asks (these agents can't prompt from a hook). |
 
 **When glassbox asks:**
 1. The hook writes an approval request and waits, 60 seconds by default.
-2. `glassbox up` shows the request in its terminal: the one-sentence "why", the action, and a short code.
-3. In your own terminal, run `glassbox approve <id>`, type the code, and answer.
+2. You see it in three places: the **Approvals** page in glassbox's UI (live), a **desktop notification**, and `glassbox up`'s terminal. Each shows the one-sentence "why", the action, and a short code.
+3. Answer on the Approvals page, or in your own terminal with `glassbox approve <id>` (it asks for the code).
 4. With no answer in time, the agent is told: "Approval requested (id `apr_…`). Tell the user what you need and why, then stop. If they approve, retry the same action." The request stays open for 15 minutes, so if you approve it later, the agent's retry of the same action goes through.
 
 If `glassbox up` isn't running, nobody can be asked. The action is denied at once, and the agent is told to ask you to start `glassbox up`.
 
 ## Answering
+
+On the **Approvals** page, choose the scope and press Approve or Deny. At a terminal:
 
 ```bash
 glassbox approve                      # the only request waiting, or a list
@@ -52,11 +52,27 @@ Each layer below is bypassable by something on its own; together they cover ever
 
 1. **Answers are MAC-signed** with a private approval key (`keys/approval.key`). The hook accepts nothing else, so a forged answer file is ignored.
 2. **Self-protection** keeps agents from reading the key, writing the approvals folder, and running `glassbox approve` or `glassbox up` ([self-protection.md](self-protection.md)).
-3. **`glassbox approve` needs a real terminal.** There's no `--yes`. It also asks for the short code, which only `glassbox up`'s terminal shows, never anything the agent receives.
-4. **It won't run under an agent:** it refuses when a parent process is a known agent (Linux and macOS; best effort).
-5. **Answers record how they were given:** channel, OS user, and time to answer. An answer given within 2 seconds of the request is marked suspicious.
+3. **`glassbox approve` needs a real terminal.** There's no `--yes`. It also asks for the short code, which only people see (the Approvals page, the notification, `glassbox up`'s terminal), never anything the agent receives.
+4. **The Approvals page** needs the sign-in cookie, a same-origin request and a per-launch CSRF token. It refuses answers from a browser that reports automation (`navigator.webdriver`): a speed bump, not a boundary.
+5. **`glassbox approve` won't run under an agent:** it refuses when a parent process is a known agent (Linux and macOS; best effort).
+6. **Answers record how they were given:** channel, OS user, and time to answer. An answer given within 2 seconds of the request is marked suspicious.
 
 **Limit:** an agent that drives your desktop (computer use) can do what you can. Where that matters, team approval by a different person comes in C8.
+
+## Choosing who asks
+
+A rule can insist that glassbox asks, even where the agent has its own prompt. glassbox's answers are signed and say who answered; the agent's prompt is only inferred from what happens next.
+
+```toml
+[decisions]
+"rce.pipe-to-shell" = { decision = "ask", ask_via = "glassbox" }
+```
+
+`ask_via` is `native` (the default: the agent's prompt where it has one), `glassbox`, or `team` (the team server, C8; until then the same as `glassbox`).
+
+## Answers at the agent's own prompt
+
+When the agent asks you itself, glassbox doesn't see your answer. It records the request, then infers the answer from the call's next event: the tool ran (approved), or it failed or was refused (denied). These receipts say "the user at the agent's prompt (inferred)".
 
 ## Flooding
 

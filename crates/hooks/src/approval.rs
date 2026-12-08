@@ -482,3 +482,105 @@ fn create(
     record(root, ask.spool_file, receipt_for(&r, "requested", now)?);
     Ok(r)
 }
+
+// ---- the agent's own prompt (inferred outcomes) ----------------------------------
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct NativeAsk {
+    approval: String,
+    decision: String,
+    summary: String,
+    why: String,
+    created: i64,
+}
+
+fn native_path(root: &Path, session: &str, tool_use_id: &str) -> PathBuf {
+    let h = glassbox_core::ids::sha256_hex(format!("{session}\0{tool_use_id}").as_bytes());
+    dir(root).join("native").join(format!("{}.json", &h[..32]))
+}
+
+/// The agent shows its own prompt: record the request, and remember it so
+/// the call's next event tells how the user answered.
+pub fn native_asked(root: &Path, ask: &Ask<'_>, now: i64) {
+    let Some(call) = ask.action.event.tool_use_id.as_deref() else {
+        return;
+    };
+    let Ok(hex) = random_hex(8) else { return };
+    let n = NativeAsk {
+        approval: format!("apr_{hex}"),
+        decision: ask.decision_id.to_owned(),
+        summary: ask.summary.clone(),
+        why: ask.why.clone(),
+        created: now,
+    };
+    if let Ok(bytes) = serde_json::to_vec(&n)
+        && write_atomic(&native_path(root, &ask.action.session, call), &bytes).is_ok()
+        && let Ok(id) = random_hex(12)
+    {
+        record(
+            root,
+            ask.spool_file,
+            ApprovalReceipt {
+                id: format!("rcp_{id}"),
+                approval: n.approval,
+                time: now,
+                step: "requested".into(),
+                agent: ask.action.agent.to_owned(),
+                session: ask.action.session.clone(),
+                decision: n.decision,
+                summary: n.summary,
+                why: n.why,
+                verdict: None,
+                scope: None,
+                channel: "native".into(),
+                answerer: String::new(),
+                answer_ms: None,
+                suspicious: false,
+                sig: None,
+            },
+        );
+    }
+}
+
+/// A tool call finished (`failed`: it errored or was refused): if the agent
+/// had asked the user about it, record the inferred answer.
+pub fn native_outcome(root: &Path, action: &Action, spool_file: &str, failed: bool, now: i64) {
+    let Some(call) = action.event.tool_use_id.as_deref() else {
+        return;
+    };
+    let path = native_path(root, &action.session, call);
+    let Some(n) = std::fs::read(&path)
+        .ok()
+        .and_then(|b| serde_json::from_slice::<NativeAsk>(&b).ok())
+    else {
+        return;
+    };
+    let _ = std::fs::remove_file(&path);
+    let Ok(id) = random_hex(12) else { return };
+    record(
+        root,
+        spool_file,
+        ApprovalReceipt {
+            id: format!("rcp_{id}"),
+            approval: n.approval,
+            time: now,
+            step: "answered".into(),
+            agent: action.agent.to_owned(),
+            session: action.session.clone(),
+            decision: n.decision,
+            summary: n.summary,
+            why: n.why,
+            verdict: Some(if failed {
+                Verdict::Denied
+            } else {
+                Verdict::Approved
+            }),
+            scope: Some(Scope::Once),
+            channel: "native".into(),
+            answerer: "the user at the agent's prompt (inferred)".into(),
+            answer_ms: Some(now.saturating_sub(n.created)),
+            suspicious: false,
+            sig: None,
+        },
+    );
+}
