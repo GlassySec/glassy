@@ -29,14 +29,17 @@ pub enum Target {
     Cursor,
     #[value(name = "gemini-cli")]
     Gemini,
+    #[value(name = "copilot-cli")]
+    Copilot,
 }
 
 impl Target {
-    pub const ALL: [Target; 4] = [
+    pub const ALL: [Target; 5] = [
         Target::ClaudeCode,
         Target::Codex,
         Target::Cursor,
         Target::Gemini,
+        Target::Copilot,
     ];
 
     pub fn name(self) -> &'static str {
@@ -45,6 +48,7 @@ impl Target {
             Target::Codex => "codex",
             Target::Cursor => "cursor",
             Target::Gemini => "gemini-cli",
+            Target::Copilot => "copilot-cli",
         }
     }
 
@@ -54,6 +58,7 @@ impl Target {
             Target::Codex => "Codex CLI",
             Target::Cursor => "Cursor",
             Target::Gemini => "Gemini CLI",
+            Target::Copilot => "Copilot CLI",
         }
     }
 }
@@ -81,6 +86,7 @@ pub fn config_dir(t: Target) -> Option<PathBuf> {
         Target::Gemini => env_dir("GEMINI_CLI_HOME")
             .or_else(home)
             .map(|h| h.join(".gemini")),
+        Target::Copilot => env_dir("COPILOT_HOME").or_else(|| home().map(|h| h.join(".copilot"))),
     }
 }
 
@@ -91,6 +97,8 @@ pub fn config_file(t: Target) -> Option<PathBuf> {
         Target::ClaudeCode => dir.join("settings.json"),
         Target::Codex | Target::Cursor => dir.join("hooks.json"),
         Target::Gemini => dir.join("settings.json"),
+        // Copilot reads every file in `hooks/`: glassbox has its own.
+        Target::Copilot => dir.join("hooks").join("glassbox.json"),
     })
 }
 
@@ -140,6 +148,15 @@ pub fn events(t: Target) -> &'static [(&'static str, bool)] {
             ("AfterTool", false),
             ("BeforeAgent", false),
         ],
+        // The PascalCase aliases take Claude-style payloads.
+        Target::Copilot => &[
+            ("PreToolUse", true),
+            ("PostToolUse", false),
+            ("PostToolUseFailure", false),
+            ("UserPromptSubmit", false),
+            ("SessionStart", false),
+            ("SessionEnd", false),
+        ],
     }
 }
 
@@ -167,6 +184,11 @@ fn handler(t: Target, command: &str, pre: bool, opts: &HookOptions) -> Value {
         // Gemini: milliseconds; named, so `doctor` can find it by name.
         Target::Gemini => {
             json!({ "type": "command", "name": "glassbox", "command": command, "timeout": secs * 1000 })
+        }
+        // Copilot: one command per shell; PowerShell needs `&` to run a
+        // quoted path. A crash fails closed natively; there's no switch.
+        Target::Copilot => {
+            json!({ "type": "command", "bash": command, "powershell": format!("& {command}"), "timeoutSec": secs })
         }
         Target::ClaudeCode => json!({}),
     }
@@ -202,7 +224,7 @@ pub fn apply_opts(
     let root = config
         .as_object_mut()
         .ok_or("the config file must contain a JSON object")?;
-    if t == Target::Cursor && command.is_some() {
+    if matches!(t, Target::Cursor | Target::Copilot) && command.is_some() {
         root.entry("version").or_insert(json!(1));
     }
     let hooks = root
@@ -221,13 +243,15 @@ pub fn apply_opts(
         let mut had_ours = false;
         let mut kept = false;
         let is_ours = |h: &Value| {
-            h.get("command")
-                .and_then(Value::as_str)
-                .is_some_and(is_glassbox_hook)
+            ["command", "bash"].iter().any(|k| {
+                h.get(*k)
+                    .and_then(Value::as_str)
+                    .is_some_and(is_glassbox_hook)
+            })
         };
         match t {
-            // Cursor: a flat list of handlers per event.
-            Target::Cursor => entries.retain(|h| {
+            // Cursor and Copilot: a flat list of handlers per event.
+            Target::Cursor | Target::Copilot => entries.retain(|h| {
                 if !is_ours(h) {
                     return true;
                 }
@@ -261,7 +285,7 @@ pub fn apply_opts(
         match (&want, kept) {
             (Some(h), false) => {
                 entries.push(match t {
-                    Target::Cursor => h.clone(),
+                    Target::Cursor | Target::Copilot => h.clone(),
                     Target::Gemini => json!({ "matcher": ".*", "hooks": [h] }),
                     _ => json!({ "matcher": "*", "hooks": [h] }),
                 });
@@ -289,6 +313,9 @@ pub fn after_install_note(t: Target) -> Option<&'static str> {
             "Gemini CLI loads hooks at startup and skips them in folders you haven't trusted; restart Gemini CLI.",
         ),
         Target::Cursor => Some("Cursor reloads hooks automatically."),
+        Target::Copilot => Some(
+            "Copilot CLI loads hooks at startup: restart it. It also runs hooks from a repository's .claude/settings*.json; glassbox records those under Claude Code.",
+        ),
         Target::ClaudeCode => None,
     }
 }
@@ -410,6 +437,9 @@ pub fn run(
         }
         let backup = crate::setup::write_settings(&path, &value, &stamp)
             .with_context(|| format!("writing {}", path.display()))?;
+        if !remove {
+            record_written(&data_root, t, &path, backup.as_deref());
+        }
         println!(
             "{}: {} in {}{}",
             t.label(),
@@ -428,6 +458,150 @@ pub fn run(
         println!(
             "Your policy asks or blocks, so pre-tool hooks fail closed where the agent supports it (a broken glassbox install blocks instead of silently allowing). Re-run `glassbox install` after changing that."
         );
+    }
+    Ok(if failed {
+        std::process::ExitCode::FAILURE
+    } else {
+        std::process::ExitCode::SUCCESS
+    })
+}
+
+// ---- uninstall --restore-backup (Phase C, C5) -----------------------------------
+
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Written {
+    config: PathBuf,
+    /// The backup `install` took (none: the file didn't exist).
+    backup: Option<PathBuf>,
+    /// The file exactly as glassbox wrote it.
+    content: String,
+}
+
+fn written_path(root: &std::path::Path, t: Target) -> PathBuf {
+    root.join("installs").join(format!("{}.json", t.name()))
+}
+
+/// Remember what `install` wrote, for `uninstall --restore-backup`.
+fn record_written(
+    root: &std::path::Path,
+    t: Target,
+    config: &std::path::Path,
+    backup: Option<&std::path::Path>,
+) {
+    let Ok(content) = std::fs::read_to_string(config) else {
+        return;
+    };
+    // Keep the first backup: it's the file before glassbox ever touched it.
+    let backup = std::fs::read(written_path(root, t))
+        .ok()
+        .and_then(|b| serde_json::from_slice::<Written>(&b).ok())
+        .map_or(backup.map(std::path::Path::to_path_buf), |w| w.backup);
+    let w = Written {
+        config: config.to_path_buf(),
+        backup,
+        content,
+    };
+    let path = written_path(root, t);
+    if let Some(dir) = path.parent()
+        && std::fs::create_dir_all(dir).is_ok()
+        && let Ok(bytes) = serde_json::to_vec_pretty(&w)
+    {
+        let _ = std::fs::write(path, bytes);
+    }
+}
+
+/// Lines only in `a` (`-`) or only in `b` (`+`), in order: enough to see
+/// what changed since install.
+fn line_diff(a: &str, b: &str) -> String {
+    let (al, bl): (Vec<&str>, Vec<&str>) = (a.lines().collect(), b.lines().collect());
+    let mut out = String::new();
+    for l in &al {
+        if !bl.contains(l) {
+            out.push_str(&format!("- {l}\n"));
+        }
+    }
+    for l in &bl {
+        if !al.contains(l) {
+            out.push_str(&format!("+ {l}\n"));
+        }
+    }
+    out
+}
+
+/// `glassbox uninstall [--agent …] [--dry-run] [--restore-backup]`.
+pub fn uninstall(
+    agents: Vec<Target>,
+    dry_run: bool,
+    restore: bool,
+) -> anyhow::Result<std::process::ExitCode> {
+    if !restore {
+        return run(agents, dry_run, true);
+    }
+    let root = glassbox_store::DataDir::resolve()?.root().to_path_buf();
+    let targets: Vec<Target> = if agents.is_empty() {
+        Target::ALL.to_vec()
+    } else {
+        agents
+    };
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    let mut failed = false;
+    for t in targets {
+        let Some(w) = std::fs::read(written_path(&root, t))
+            .ok()
+            .and_then(|b| serde_json::from_slice::<Written>(&b).ok())
+        else {
+            continue;
+        };
+        let current = std::fs::read_to_string(&w.config).unwrap_or_default();
+        if current != w.content {
+            println!(
+                "{}: {} changed since glassbox installed its hooks, so it wasn't restored. Changes:\n{}Run `glassbox uninstall --agent {}` to remove only glassbox's entries instead.",
+                t.label(),
+                w.config.display(),
+                line_diff(&w.content, &current),
+                t.name()
+            );
+            failed = true;
+            continue;
+        }
+        if dry_run {
+            println!(
+                "{}: would restore {}",
+                t.label(),
+                w.backup
+                    .as_ref()
+                    .map_or("the state before install (no file)".into(), |b| b
+                        .display()
+                        .to_string())
+            );
+            continue;
+        }
+        match &w.backup {
+            Some(b) => {
+                let tmp = w.config.with_extension("glassbox-restore.tmp");
+                std::fs::copy(b, &tmp)?;
+                std::fs::rename(&tmp, &w.config)?;
+                println!(
+                    "{}: restored {} from {}",
+                    t.label(),
+                    w.config.display(),
+                    b.display()
+                );
+            }
+            None => {
+                std::fs::remove_file(&w.config)?;
+                println!(
+                    "{}: removed {} (glassbox created it)",
+                    t.label(),
+                    w.config.display()
+                );
+            }
+        }
+        let _ = std::fs::remove_file(written_path(&root, t));
+        crate::integrity::record_install(&root, t, false, &w.config, now);
     }
     Ok(if failed {
         std::process::ExitCode::FAILURE
@@ -547,5 +721,28 @@ mod tests {
             "/opt/bin/glassbox hook --agent codex --data-dir \"/x y/data\""
         ));
         assert!(!is_glassbox_hook("./other hook --agent codex"));
+    }
+    #[test]
+    fn copilot_install_writes_its_own_flat_hooks_file() -> Result<(), String> {
+        let mut c = json!({});
+        let cmd = command_for(CMD, Target::Copilot);
+        let plan = apply(Target::Copilot, &mut c, Some(&cmd), true)?;
+        assert_eq!(plan.added.len(), 6);
+        assert_eq!(c["version"], 1);
+        let pre = &c["hooks"]["PreToolUse"][0];
+        assert_eq!(pre["bash"], cmd);
+        assert_eq!(pre["powershell"], format!("& {cmd}"));
+        assert!(pre["timeoutSec"].is_number());
+        assert!(
+            apply(Target::Copilot, &mut c, Some(&cmd), true)?.is_empty(),
+            "idempotent"
+        );
+        let plan = apply(Target::Copilot, &mut c, None, true)?;
+        assert_eq!(plan.removed.len(), 6);
+        assert!(
+            c.get("hooks")
+                .is_none_or(|h| h.as_object().is_none_or(|m| m.is_empty()))
+        );
+        Ok(())
     }
 }

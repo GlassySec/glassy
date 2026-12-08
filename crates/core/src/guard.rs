@@ -697,10 +697,12 @@ fn hook_fingerprint(doc: &Value) -> (Vec<String>, bool) {
     fn walk(v: &Value, out: &mut Vec<String>) {
         match v {
             Value::Object(m) => {
-                if m.get("command")
-                    .and_then(Value::as_str)
-                    .is_some_and(is_glassbox_hook_command)
-                {
+                // `bash`: Copilot CLI's handlers (C5).
+                if ["command", "bash"].iter().any(|k| {
+                    m.get(*k)
+                        .and_then(Value::as_str)
+                        .is_some_and(is_glassbox_hook_command)
+                }) {
                     out.push(Value::Object(m.clone()).to_string());
                 }
                 m.values().for_each(|c| walk(c, out));

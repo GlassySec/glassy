@@ -1,6 +1,6 @@
 # Handoff: where Phase C stands and how to pick it up
 
-_Last updated: 2026-12-08, after C7. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
+_Last updated: 2026-12-08, after C5. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
 
 ## State
 
@@ -20,14 +20,15 @@ _Last updated: 2026-12-08, after C7. Read this first, then `docs/status.md`, `do
 | C7a: SIEM framework | done | #147 | `crates/core/src/siem.rs`, `crates/store/src/siem.rs`, `crates/cli/src/sinks.rs` |
 | C7b: SIEM destinations | done | #148 | `crates/cli/src/sinks.rs`, `crates/cli/src/syslog.rs`, `content/sentinel/` |
 | C7c: Sigma detection pack | done | #149 | `content/`, `crates/core/tests/sigma.rs` |
-| **C5: install and coverage** | **next** | | see below |
-| C9, C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
+| C5: install and coverage, Copilot CLI | done | #150 | `crates/cli/src/{install,discover}.rs`, `crates/hooks/src/coverage.rs` |
+| **C9: evidence and conformance** | **next** | | see below |
+| C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
 
 User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass-catalog.md`, `provenance.md`, `approvals.md`.
 
-## Next: C5 (install and coverage)
+## Next: C9 (evidence and conformance)
 
-From the plan's "Install, coverage and discovery (C5)": `glassbox uninstall [--restore-backup]` (restore only if the file is unchanged since install); each agent's coverage declared as data, `glassbox coverage [--markdown|--json]`, and `docs/enforcement-coverage.md` generated with a test that fails when they disagree; `glassbox discover` (agents installed and running, MCP servers configured, hook status), read-only; and **Copilot CLI**: its PascalCase hook aliases take Claude-style payloads, so it can enforce with the Claude protocol and be replayed from the hook spool (its own `events.jsonl` schema is unpublished; confirming the format is a maintainer capture).
+From the plan's C9 section: `glassbox evidence export` (one signed JSON bundle: manifest with section hashes in JCS signed Ed25519, ledger records and covering checkpoints, receipts, policy snapshots, redacted events, public keys); `crates/verify` (`glassbox-verify`, only `sha2`, `ed25519-dalek`, `serde_json` plus shared JCS and chain code); an offline `verify.html` (WebCrypto); `docs/evidence-format.md`; `glassbox canary add` (honeytoken files, `canary.read` and `canary.sent` rules, local only); `docs/aarm.md` (every AARM requirement mapped to a component and test, never claiming conformance). Then C8a and C8b (team policy, team approvals, managed installs) and C10 (the definition-of-done check).
 
 ## Waiting on the maintainer
 

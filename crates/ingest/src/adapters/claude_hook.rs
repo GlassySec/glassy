@@ -140,17 +140,18 @@ pub fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observatio
     // Another agent's payload (Phase C hooks for Codex, Cursor, Gemini CLI,
     // or a caller identified as not Claude Code): its sessions come from
     // that agent's own transcripts, so never read it as Claude Code's.
-    if rec
-        .get("agent")
-        .and_then(Value::as_str)
-        .is_some_and(|a| a != Agent::ClaudeCode.as_str())
-    {
-        return None;
-    }
+    // Copilot CLI (C5) sends Claude-style payloads and has no published
+    // transcript format, so its hook payloads are its sessions.
+    let agent = match rec.get("agent").and_then(Value::as_str) {
+        None => Agent::ClaudeCode,
+        Some(a) if a == Agent::ClaudeCode.as_str() => Agent::ClaudeCode,
+        Some(a) if a == Agent::CopilotCli.as_str() => Agent::CopilotCli,
+        Some(_) => return None,
+    };
     let ts: TimestampMs = rec.get("received_at")?.as_i64()?;
     let p = rec.get("payload")?;
     let session_id = s(p, "session_id")?.to_owned();
-    let mut session = Session::new(&session_id, Agent::ClaudeCode);
+    let mut session = Session::new(&session_id, agent);
     session.project_path = s(p, "cwd").map(str::to_owned);
     session.started_at = Some(ts);
     session.ended_at = Some(ts);

@@ -136,6 +136,7 @@ fn login_approve_and_logout() -> R {
         .env("CODEX_HOME", none.join("codex"))
         .env("GEMINI_CLI_HOME", none.join("gemini"))
         .env("CURSOR_CONFIG_DIR", none.join("cursor"))
+        .env("COPILOT_HOME", none.join("copilot"))
         .env("GLASSBOX_CURSOR_USER_DIR", none.join("cursor-user"))
         .output()?;
     assert!(

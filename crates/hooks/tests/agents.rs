@@ -472,3 +472,56 @@ fn the_importer_takes_receipts_but_never_reads_other_agents_payloads_as_claude_c
     assert!(store.verify()?.problem.is_none());
     Ok(())
 }
+
+/// C5: Copilot CLI's PascalCase hooks send Claude-style payloads; glassbox
+/// answers with the Claude Code protocol and replays the session from them.
+#[test]
+fn copilot_cli_blocks_with_the_claude_protocol_and_is_replayed()
+-> Result<(), Box<dyn std::error::Error>> {
+    let tmp = tempfile::tempdir()?;
+    let root = tmp.path().to_path_buf();
+    std::fs::write(
+        root.join("rules.toml"),
+        "[decisions]\n\"secret-read.ssh\" = \"block\"\n",
+    )?;
+    let payload = serde_json::json!({"session_id": "cp-1", "hook_event_name": "PreToolUse", "cwd": "/tmp/demo",
+        "tool_name": "Bash", "tool_use_id": "c1", "tool_input": {"command": "cat ~/.ssh/id_rsa"}});
+    let r = glassbox_hooks::run_for(
+        AgentKind::Copilot,
+        &|_| None,
+        Some(&root),
+        payload.to_string().as_bytes(),
+        1_790_000_000_000,
+        std::time::Instant::now(),
+    );
+    let v: serde_json::Value = serde_json::from_slice(&r.stdout)?;
+    assert_eq!(v["hookSpecificOutput"]["permissionDecision"], "deny");
+    // Its own spool file, tagged, imported as a Copilot CLI session.
+    let spool = root.join("spool");
+    let file = std::fs::read_dir(&spool)?
+        .flatten()
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .find(|n| n.contains("copilot"))
+        .ok_or("copilot spool file")?;
+    assert!(std::fs::read_to_string(spool.join(&file))?.contains("\"agent\":\"copilot-cli\""));
+    let mut store =
+        glassbox_store::Store::open_data_dir(&glassbox_store::DataDir::at(root.clone()))?;
+    {
+        let mut w = glassbox_store::IngestWriter::new(&mut store);
+        glassbox_ingest::HookSpoolAdapter::new(&spool).poll(&mut w)?;
+    }
+    let agent: String =
+        store
+            .conn()
+            .query_row("SELECT agent FROM sessions WHERE id = 'cp-1'", [], |r| {
+                r.get(0)
+            })?;
+    assert_eq!(agent, "copilot-cli");
+    let decided: String = store.conn().query_row(
+        "SELECT decision FROM decisions WHERE session_id = 'cp-1'",
+        [],
+        |r| r.get(0),
+    )?;
+    assert_eq!(decided, "block");
+    Ok(())
+}

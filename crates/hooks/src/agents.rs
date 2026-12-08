@@ -26,6 +26,9 @@ pub enum AgentKind {
     Codex,
     Cursor,
     Gemini,
+    /// GitHub Copilot CLI (C5): Claude-style payloads through its PascalCase
+    /// hook aliases, so the Claude Code protocol.
+    Copilot,
     /// Recognized when it runs Claude Code's hooks, but no protocol yet.
     Devin,
     /// An `--agent` value glassbox doesn't know: recorded, never enforced.
@@ -33,11 +36,12 @@ pub enum AgentKind {
 }
 
 impl AgentKind {
-    pub const SUPPORTED: [AgentKind; 4] = [
+    pub const SUPPORTED: [AgentKind; 5] = [
         AgentKind::ClaudeCode,
         AgentKind::Codex,
         AgentKind::Cursor,
         AgentKind::Gemini,
+        AgentKind::Copilot,
     ];
 
     pub fn as_str(self) -> &'static str {
@@ -46,6 +50,7 @@ impl AgentKind {
             AgentKind::Codex => "codex",
             AgentKind::Cursor => "cursor",
             AgentKind::Gemini => "gemini-cli",
+            AgentKind::Copilot => "copilot-cli",
             AgentKind::Devin => "devin",
             AgentKind::Unknown => "unknown",
         }
@@ -57,6 +62,7 @@ impl AgentKind {
             "codex" => Some(AgentKind::Codex),
             "cursor" => Some(AgentKind::Cursor),
             "gemini-cli" | "gemini" => Some(AgentKind::Gemini),
+            "copilot-cli" | "copilot" => Some(AgentKind::Copilot),
             _ => None,
         }
     }
@@ -182,7 +188,8 @@ pub fn action(agent: AgentKind, payload: &Value, ts: i64) -> Option<Action> {
         AgentKind::Codex => codex_action(payload, ts),
         AgentKind::Cursor => cursor_action(payload, ts),
         AgentKind::Gemini => gemini_action(payload, ts),
-        AgentKind::ClaudeCode | AgentKind::Devin | AgentKind::Unknown => None,
+        // Claude-style payloads: `claude::action`.
+        AgentKind::ClaudeCode | AgentKind::Copilot | AgentKind::Devin | AgentKind::Unknown => None,
     }
 }
 
@@ -539,7 +546,9 @@ pub fn render(agent: AgentKind, action: &Action, o: &Outcome, payload: &Value) -
                 json_reply(Value::Object(out), 0, None)
             }
         }
-        AgentKind::ClaudeCode | AgentKind::Devin | AgentKind::Unknown => Reply::default(),
+        AgentKind::ClaudeCode | AgentKind::Copilot | AgentKind::Devin | AgentKind::Unknown => {
+            Reply::default()
+        }
     }
 }
 
@@ -597,7 +606,7 @@ pub fn nothing_to_decide(agent: AgentKind, payload: &Value) -> Reply {
 /// shell and MCP. Elsewhere glassbox asks.
 pub fn native_ask(agent: AgentKind, value: &Value, payload: &[u8]) -> bool {
     match agent {
-        AgentKind::ClaudeCode => !crate::claude::never_prompts(payload),
+        AgentKind::ClaudeCode | AgentKind::Copilot => !crate::claude::never_prompts(payload),
         AgentKind::Cursor => matches!(
             value.get("hook_event_name").and_then(Value::as_str),
             Some("beforeShellExecution" | "beforeMCPExecution")

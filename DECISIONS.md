@@ -881,3 +881,22 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
      - **Rule ids** share the fixed synthetic prefix `a11a5e00-0000-4000-8000-`. The public-safety scanner flags UUIDs (real session ids) and now allows exactly that prefix.
      - **Conversion:** `.github/workflows/content.yml` (`workflow_dispatch`, read-only permissions) installs `sigma-cli` and the backends from `content/sigma/requirements.txt`, then runs `sigma check` and the conversions with our pipelines into an artifact, which is reviewed before it's committed. Pinning exact versions with hashes is a maintainer step, since it needs PyPI.
      - **Dashboards:** a Splunk Simple XML dashboard and Sentinel hunting KQL for now. A Sentinel workbook and a Kibana dashboard need a real workspace to export from; they come with the manual SIEM runs. Splunk's `TA-glassbox` add-on is the generated `savedsearches.conf` plus the dashboard, packaged when a maintainer has a Splunk instance to test it.
+
+## Phase C, milestone C5: install and coverage
+
+150. **Copilot CLI is the fifth agent, through its Claude-style PascalCase hooks and replayed from the hook spool. `uninstall --restore-backup` keeps a copy of what install wrote. Coverage is data with a generated doc. `discover` is local and read-only** (D3; `docs/enforcement-coverage.md`).
+     - **Copilot CLI:**
+       - `install` writes glassbox's own file, `~/.copilot/hooks/glassbox.json` (`COPILOT_HOME` honored). It uses the PascalCase events, which take Claude-style payloads. Handlers set `bash`, plus `powershell` with `&` so a quoted path runs, and `timeoutSec`.
+       - The hook identifies it by `--agent copilot-cli` and uses the Claude Code protocol, native ask included.
+       - Its spool lines are tagged `copilot-cli` and imported as Copilot CLI sessions (a new `Agent::CopilotCli`). Its own `events.jsonl` has no published schema; the hook payloads carry everything replay and findings need.
+       - Self-protection and integrity treat its file (and `~/.copilot/config.json`, which can hold `disableAllHooks`) like other agent settings, and recognize `bash` handlers.
+       - **Open:** Copilot also runs hooks from a repository's `.claude/settings*.json`. Those calls arrive as Claude Code with no field yet known to tell them apart. Confirming the payloads (and MCP coverage) is the maintainer's `hook-fields` capture.
+     - **`uninstall`:**
+       - Without flags, it equals `install --remove`.
+       - `--restore-backup` restores the backup taken at the **first** install only if the file is byte-for-byte what glassbox last wrote. Otherwise it refuses and prints the lines that changed.
+       - What was written is kept in `<data dir>/installs/<agent>.json`, in the protected data directory. If install created the file, restoring deletes it.
+     - **Coverage as data** (`glassbox_hooks::coverage::COVERAGE`): `glassbox coverage` prints it, and `docs/enforcement-coverage.md` holds the generated table between markers. Tests fail if the doc differs or an enforcing agent lacks an entry. The UI view of it waits for C8's fleet view.
+     - **`discover`** lists known agents found by binaries on `PATH`, config directories and VS Code extensions. It also lists running processes, MCP servers configured (Claude, Cursor, Gemini, Copilot JSON; Codex TOML; a project's `.mcp.json`) against those seen in use, and hook state (via `integrity::state_of`).
+       - It flags agents without hooks, broken or switched-off hooks, agents glassbox can't hook, and MCP servers never seen in use.
+       - It's read-only and offline. Collecting reports on the team server is C8.
+     - **Test isolation fix:** the CLI test helpers now point `COPILOT_HOME` at a throwaway directory, as they do for the other agents. Before that, a test run wrote a hooks file into the developer's real `~/.copilot` (found and removed).

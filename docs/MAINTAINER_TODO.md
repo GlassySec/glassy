@@ -21,8 +21,8 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 - [x] **Phase C plan (enforcement, approvals, SIEM) approved** 2026-12-07, with every recommended decision adopted (DECISIONS #137, `docs/plan-phase-c.md`). To change one, tell the agent before the milestone that depends on it starts.
 - [x] **Merged the `docs/phase-c-plan` branch** into `main` (2026-12-08). The remote branch can be deleted on GitHub (Branches page); it is fully contained in `main`.
 - [ ] **Re-run `glassbox setup claude-code` after upgrading** (anyone using the hook): Phase C makes the `PreToolUse` hook synchronous so policy can act before a tool runs; older installs keep the asynchronous one until setup runs again. Running `glassbox install` (or `setup`) once also starts watching the hooks for removal and tracking enforcement gaps; `glassbox doctor` says when an install predates that.
-- [ ] **Confirm the Codex, Cursor and Gemini CLI hook formats (You, about 10 minutes per agent you use).** On your machine, in a scratch folder:
-  1. Run `glassbox install`. For Codex, approve the glassbox hook in Codex's `/hooks` screen; for Gemini CLI, restart it and trust the folder.
+- [ ] **Confirm the Codex, Cursor, Gemini CLI and Copilot CLI hook formats (You, about 10 minutes per agent you use).** On your machine, in a scratch folder:
+  1. Run `glassbox install`. For Codex, approve the glassbox hook in Codex's `/hooks` screen; for Gemini CLI, restart it and trust the folder; for Copilot CLI, restart it (and try an MCP tool: its MCP coverage is unverified).
   2. Ask the agent to do a few things: run `ls`, read a file, edit a file.
   3. Run `glassbox hook-fields`, which prints field names only, never values, and paste the output to the agent.
   4. Optional: put `[decisions]` `"secret-read.ssh" = "block"` in `rules.toml` (in the data directory), ask the agent to read `~/.ssh/id_rsa`, and report whether it was stopped.

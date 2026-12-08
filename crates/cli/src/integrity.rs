@@ -75,10 +75,11 @@ fn expected(t: Target) -> Vec<&'static str> {
 fn has_glassbox_command(v: &Value) -> bool {
     match v {
         Value::Object(m) => {
-            m.get("command")
-                .and_then(Value::as_str)
-                .is_some_and(setup::is_glassbox_hook)
-                || m.values().any(has_glassbox_command)
+            ["command", "bash"].iter().any(|k| {
+                m.get(*k)
+                    .and_then(Value::as_str)
+                    .is_some_and(setup::is_glassbox_hook)
+            }) || m.values().any(has_glassbox_command)
         }
         Value::Array(a) => a.iter().any(has_glassbox_command),
         _ => false,
@@ -105,6 +106,12 @@ fn switch_files(t: Target, config: &Path, cwd: Option<&Path>) -> Vec<PathBuf> {
             }
         }
         Target::Cursor => {}
+        // `~/.copilot/config.json` can hold `disableAllHooks`.
+        Target::Copilot => {
+            if let Some(home) = dir.parent() {
+                files.push(home.join("config.json"));
+            }
+        }
     }
     files.sort();
     files.dedup();

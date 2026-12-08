@@ -20,6 +20,8 @@ pub enum Agent {
     Codex,
     Cursor,
     GeminiCli,
+    /// GitHub Copilot CLI (Phase C, C5): replayed from its hook payloads.
+    CopilotCli,
     /// An agent built with an SDK, recorded through OpenTelemetry.
     OtelSdk,
 }
@@ -31,6 +33,7 @@ impl Agent {
             Agent::Codex => "codex",
             Agent::Cursor => "cursor",
             Agent::GeminiCli => "gemini-cli",
+            Agent::CopilotCli => "copilot-cli",
             Agent::OtelSdk => "otel-sdk",
         }
     }

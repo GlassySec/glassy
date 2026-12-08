@@ -20,6 +20,7 @@ fn glassbox(data: &Path) -> Command {
         .env("CODEX_HOME", none.join("codex"))
         .env("GEMINI_CLI_HOME", none.join("gemini"))
         .env("CURSOR_CONFIG_DIR", none.join("cursor"))
+        .env("COPILOT_HOME", none.join("copilot"))
         .env("GLASSBOX_CURSOR_USER_DIR", none.join("cursor-user"));
     c
 }
@@ -519,6 +520,61 @@ fn policy_set_preset_and_simulate() -> R {
             .as_array()
             .is_some_and(|r| r.iter().any(|r| r["rule_id"] == "secret-read.ssh")),
         "{v}"
+    );
+    Ok(())
+}
+
+/// C5: `uninstall --restore-backup` puts back the file as it was before
+/// install, only if nothing changed since; otherwise it shows what did.
+#[test]
+fn uninstall_restores_the_backup_only_if_unchanged() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    let codex = tmp.path().join("homes/codex");
+    std::fs::create_dir_all(&codex)?;
+    let mine = r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./mine.sh"}]}]}}"#;
+    std::fs::write(codex.join("hooks.json"), mine)?;
+    let run = |args: &[&str]| {
+        glassbox(&data)
+            .env("CODEX_HOME", &codex)
+            .args(args)
+            .output()
+    };
+
+    assert!(run(&["install", "--agent", "codex"])?.status.success());
+    assert!(std::fs::read_to_string(codex.join("hooks.json"))?.contains("--agent codex"));
+    let out = run(&["uninstall", "--agent", "codex", "--restore-backup"])?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    assert_eq!(
+        std::fs::read_to_string(codex.join("hooks.json"))?,
+        mine,
+        "restored exactly"
+    );
+
+    // Changed after install: refused, with the change shown.
+    assert!(run(&["install", "--agent", "codex"])?.status.success());
+    let edited =
+        std::fs::read_to_string(codex.join("hooks.json"))?.replace("./mine.sh", "./mine-v2.sh");
+    std::fs::write(codex.join("hooks.json"), &edited)?;
+    let out = run(&["uninstall", "--agent", "codex", "--restore-backup"])?;
+    assert!(!out.status.success());
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(
+        text.contains("wasn't restored") && text.contains("mine-v2.sh"),
+        "{text}"
+    );
+    assert_eq!(std::fs::read_to_string(codex.join("hooks.json"))?, edited);
+
+    // A plain uninstall removes only glassbox's entries.
+    assert!(run(&["uninstall", "--agent", "codex"])?.status.success());
+    let left = std::fs::read_to_string(codex.join("hooks.json"))?;
+    assert!(
+        left.contains("mine-v2.sh") && !left.contains("glassbox"),
+        "{left}"
     );
     Ok(())
 }

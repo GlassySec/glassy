@@ -3,7 +3,7 @@
 glassbox can now act **before** an agent's tool call runs, not only record it afterwards. Every rule has a decision, and **every rule observes by default**: nothing changes until you switch a rule yourself.
 
 **Status (Phase C):**
-- **Supported now:** Claude Code (C1a); Codex CLI, Cursor and Gemini CLI (C1b). The last three follow their documented hook formats and are still to be confirmed against the real agents (see "Checking the formats" below).
+- **Supported now:** Claude Code (C1a); Codex CLI, Cursor and Gemini CLI (C1b); Copilot CLI (C5). What glassbox sees in each is in [enforcement-coverage.md](enforcement-coverage.md), generated from the code. The last four follow their documented hook formats and are still to be confirmed against the real agents (see "Checking the formats" below).
 - **Also done:** hook latency (C1c), self-protection (C4a) and its detection side (C4b: `doctor`, the settings watcher, enforcement gaps), and provenance rules (C2, [provenance.md](provenance.md)).
 - **Next:** informed approvals (C3), SIEM export and the rest of Phase C. See [plan-phase-c.md](plan-phase-c.md).
 

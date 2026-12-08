@@ -23,6 +23,7 @@ fn settings_files(env: &dyn Fn(&str) -> Option<String>, cwd: Option<&str>) -> Ve
     let claude = dir("CLAUDE_CONFIG_DIR", ".claude");
     let codex = dir("CODEX_HOME", ".codex");
     let cursor = dir("CURSOR_CONFIG_DIR", ".cursor");
+    let copilot = dir("COPILOT_HOME", ".copilot");
     let gemini_home = env("GEMINI_CLI_HOME")
         .filter(|v| !v.is_empty())
         .unwrap_or(home);
@@ -33,6 +34,8 @@ fn settings_files(env: &dyn Fn(&str) -> Option<String>, cwd: Option<&str>) -> Ve
         format!("{codex}/config.toml"),
         format!("{cursor}/hooks.json"),
         format!("{gemini_home}/.gemini/settings.json"),
+        format!("{copilot}/hooks/glassbox.json"),
+        format!("{copilot}/config.json"),
     ];
     if let Some(cwd) = cwd {
         for rel in [

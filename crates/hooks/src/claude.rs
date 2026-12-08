@@ -29,6 +29,11 @@ pub fn action(spool_line: &[u8]) -> Option<Action> {
         _ => return None,
     };
     let obs = glassbox_ingest::adapters::claude_hook::parse_line("hook", 0, spool_line)?;
+    let agent = obs
+        .session
+        .as_ref()
+        .map_or(glassbox_core::Agent::ClaudeCode, |s| s.agent)
+        .as_str();
     // Pre: the call. Post: the result (it carries the output), with the
     // call's tool name and input for rules that look at both.
     let mut events = obs.events.into_iter();
@@ -44,7 +49,7 @@ pub fn action(spool_line: &[u8]) -> Option<Action> {
         _ => call,
     };
     Some(Action {
-        agent: glassbox_core::Agent::ClaudeCode.as_str(),
+        agent,
         session: event.session_id.clone(),
         phase,
         project: obs.session.and_then(|s| s.project_path),

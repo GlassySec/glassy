@@ -108,7 +108,7 @@ pub fn fold_line(ctx: &mut SessionContext, line: &[u8], agent: AgentKind, key: O
     let Some(payload) = rec.get("payload") else {
         return;
     };
-    let (phase, event, project) = if agent == AgentKind::ClaudeCode {
+    let (phase, event, project) = if matches!(agent, AgentKind::ClaudeCode | AgentKind::Copilot) {
         let Some(a) = crate::claude::action(line) else {
             return;
         };

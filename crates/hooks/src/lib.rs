@@ -21,6 +21,7 @@ pub mod agents;
 pub mod approval;
 pub mod claude;
 pub mod context;
+pub mod coverage;
 pub mod pause;
 pub mod protect;
 
@@ -599,7 +600,7 @@ pub fn run_for(
         return Reply::default();
     }
     let action = match agent {
-        AgentKind::ClaudeCode => claude::action(&spool_line),
+        AgentKind::ClaudeCode | AgentKind::Copilot => claude::action(&spool_line),
         other => agents::action(other, &value, now),
     };
     let Some(action) = action else {
@@ -762,7 +763,9 @@ fn render(
     value: &serde_json::Value,
 ) -> Reply {
     match agent {
-        agents::AgentKind::ClaudeCode => claude::render(action, outcome, payload),
+        agents::AgentKind::ClaudeCode | agents::AgentKind::Copilot => {
+            claude::render(action, outcome, payload)
+        }
         other => agents::render(other, action, outcome, value),
     }
 }

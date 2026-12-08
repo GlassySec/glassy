@@ -9,6 +9,7 @@ use std::time::{Duration, Instant};
 mod agents;
 mod approve;
 mod demo;
+mod discover;
 mod doctor;
 mod install;
 mod integrity;
@@ -117,6 +118,16 @@ enum Command {
         #[arg(long)]
         remove: bool,
     },
+    /// Take glassbox's hooks out of your agents (`--restore-backup`: put back
+    /// the file as it was before install, if it hasn't changed since).
+    Uninstall {
+        #[arg(long, value_enum)]
+        agent: Vec<install::Target>,
+        #[arg(long)]
+        dry_run: bool,
+        #[arg(long)]
+        restore_backup: bool,
+    },
     /// Configure an agent to report to glassbox.
     Setup {
         #[arg(value_enum)]
@@ -197,6 +208,20 @@ enum Command {
     Policy {
         #[command(subcommand)]
         cmd: policy::PolicyCmd,
+    },
+    /// AI agents on this machine, running ones, their MCP servers and glassbox's
+    /// hook status (read-only, no network).
+    Discover {
+        #[arg(long)]
+        json: bool,
+    },
+    /// What glassbox covers in each agent (hooks, block, ask, failure modes, gaps).
+    Coverage {
+        #[arg(long)]
+        json: bool,
+        /// The table as Markdown (docs/enforcement-coverage.md is generated from it).
+        #[arg(long)]
+        markdown: bool,
     },
     /// SIEM sinks: list them, test one, or deliver what's pending (docs/siem.md).
     Sinks {
@@ -308,6 +333,11 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             dry_run,
             remove,
         } => install::run(agent, dry_run, remove),
+        Command::Uninstall {
+            agent,
+            dry_run,
+            restore_backup,
+        } => install::uninstall(agent, dry_run, restore_backup),
         Command::Pause { for_, reason } => policy::pause(for_, reason),
         Command::Approve {
             id,
@@ -319,6 +349,29 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::HookFields { agent } => policy::hook_fields(agent),
         Command::Policy { cmd } => policy::run(cmd),
         Command::Sinks { cmd } => sinks::run(cmd),
+        Command::Discover { json } => discover::run(json),
+        Command::Coverage { json, markdown } => {
+            use glassbox_hooks::coverage::{COVERAGE, markdown as table};
+            if json {
+                println!("{}", serde_json::to_string_pretty(&COVERAGE)?);
+            } else if markdown {
+                print!("{}", table());
+            } else {
+                for c in &COVERAGE {
+                    println!(
+                        "{}\n  pre-tool hook sees: {}\n  block: {}; native ask: {}\n  on failure: {}\n  replay: {}\n  gaps: {}\n",
+                        c.label,
+                        c.pre_tool_sees,
+                        c.block,
+                        c.native_ask,
+                        c.on_failure,
+                        c.replay,
+                        c.known_gaps.join("; ")
+                    );
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
         Command::Sync => login::sync_cmd(),
         Command::Hook { .. } => Ok(ExitCode::SUCCESS),
     }
