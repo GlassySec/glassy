@@ -91,7 +91,9 @@ pub fn spool_file_name(payload: &[u8]) -> String {
 
 fn open_append(path: &Path) -> io::Result<File> {
     let mut opts = OpenOptions::new();
-    opts.append(true).create(true);
+    // Read access too: on Windows, locking (`LockFileEx`) needs read or
+    // write-data access, which an append-only handle lacks.
+    opts.read(true).append(true).create(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -109,7 +111,11 @@ pub fn append_line(dir: &Path, name: &str, line: &[u8], deadline: Instant) -> io
     let locked = loop {
         match f.try_lock() {
             Ok(()) => break true,
-            Err(_) if Instant::now() < deadline => std::thread::sleep(Duration::from_millis(5)),
+            // Only real contention is worth waiting for; any other error
+            // (no locking on this file system) means write unlocked now.
+            Err(std::fs::TryLockError::WouldBlock) if Instant::now() < deadline => {
+                std::thread::sleep(Duration::from_millis(5))
+            }
             Err(_) => break false,
         }
     };
@@ -198,6 +204,32 @@ mod tests {
                 0o600
             );
         }
+        Ok(())
+    }
+
+    #[test]
+    fn append_line_locks_without_waiting_for_the_deadline() -> io::Result<()> {
+        // Regression (Windows): an append-only handle can't be locked, and
+        // every append used to spin until its deadline.
+        let dir = tempfile::tempdir()?;
+        let started = Instant::now();
+        for _ in 0..3 {
+            append_line(
+                dir.path(),
+                "s.jsonl",
+                b"{}\n",
+                Instant::now() + Duration::from_secs(10),
+            )?;
+        }
+        assert!(
+            started.elapsed() < Duration::from_secs(5),
+            "{:?}",
+            started.elapsed()
+        );
+        assert_eq!(
+            std::fs::read_to_string(dir.path().join("s.jsonl"))?,
+            "{}\n{}\n{}\n"
+        );
         Ok(())
     }
 }
