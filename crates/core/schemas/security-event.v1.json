@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/momo774/glassbox-agent/schemas/security-event.v1.json",
+  "title": "glassbox security event (v1)",
+  "description": "The canonical event glassbox's SIEM sinks encode (docs/siem.md). Already redacted: no tool output, prompts, raw records or secret fingerprints.",
+  "type": "object",
+  "required": ["id", "type", "time", "severity", "agent", "session_id", "product_version"],
+  "properties": {
+    "id": { "type": "string", "description": "Stable across retries: the idempotency key." },
+    "type": { "enum": ["action", "finding", "decision", "approval", "integrity"] },
+    "time": { "type": "integer", "description": "Milliseconds since the Unix epoch (UTC)." },
+    "severity": { "enum": ["info", "low", "medium", "high", "critical"] },
+    "agent": { "type": "string" },
+    "session_id": { "type": "string" },
+    "project": { "type": "string" },
+    "trace_id": { "type": "string", "pattern": "^[0-9a-f]{32}$" },
+    "span_id": { "type": "string", "pattern": "^[0-9a-f]{16}$" },
+    "rules": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id"],
+        "properties": {
+          "id": { "type": "string" },
+          "title": { "type": "string" },
+          "controls": { "type": "array", "items": { "type": "string" } }
+        }
+      }
+    },
+    "decision": { "enum": ["observe", "warn", "guide", "ask", "block"] },
+    "phase": { "enum": ["pre", "post", "prompt"] },
+    "enforced": { "type": "boolean", "description": "false: detected, not prevented (or enforcement paused)." },
+    "action": {
+      "type": "object",
+      "required": ["kind"],
+      "properties": {
+        "kind": { "type": "string" },
+        "tool": { "type": "string" },
+        "summary": { "type": "string", "description": "Redacted and truncated. Render as text." },
+        "event_id": { "type": "string" }
+      }
+    },
+    "why": { "type": "string" },
+    "approval": {
+      "type": "object",
+      "required": ["id", "step"],
+      "properties": {
+        "id": { "type": "string" },
+        "step": { "enum": ["requested", "answered", "used", "timed_out", "refused"] },
+        "verdict": { "enum": ["approved", "denied"] },
+        "scope": { "enum": ["once", "session", "window"] },
+        "channel": { "type": "string" },
+        "answer_ms": { "type": "integer" },
+        "suspicious": { "type": "boolean" }
+      }
+    },
+    "integrity_kind": { "type": "string" },
+    "link": { "type": "string" },
+    "product_version": { "type": "string" }
+  },
+  "additionalProperties": false
+}

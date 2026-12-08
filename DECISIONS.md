@@ -834,3 +834,21 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
        - **Parity** is a test, not a hope: the same synthetic session, decided live by `run_for` and replayed after import, yields identical pre-tool decisions (`crates/hooks/tests/parity.rs`).
        - The done-when test replays the demo with every rule at its strictest allowed decision and requires every import-time finding to appear.
      - **UI:** `GET /api/v1/simulate?rule&decision&days` (local only) drives a "what if" panel on each rule's Risks page. It shows the snippet and `glassbox policy set …` and never writes (D11).
+
+## Phase C, milestone C7a: SIEM framework
+
+147. **SIEM export reads the store, never the hook: a dispatcher in `glassbox up` (and `glassbox sinks flush`) delivers canonical security events to configured sinks, at least once, with per-type cursors in `sinks/<id>.state.json`** (as designed in the plan's "SIEM integration (C7)"; `docs/siem.md`).
+     - **One canonical event, then pure encoders.** `core::siem` holds `SecurityEvent` (schema `crates/core/schemas/security-event.v1.json`, tested against the struct) and the encoders: OCSF 1.10 and 1.8, OTLP logs, the webhook body and the Standard Webhooks signature. The signature is checked against the spec's own example. Encoders are pure functions, so every format is tested offline.
+     - **Rows become events in `store::siem`.** Findings come from `risk_tags`, decisions from `decisions`, and approvals and integrity events from their tables; actions are opt-in. The table's rowid is the cursor. The finding id is a hash of event and rule, so a rules retag (which reinserts tags) re-sends with the same id: at least once, with dedup on `id`.
+     - **Failure classes:**
+       - 2xx: accepted.
+       - 401, 403, 404, or missing credentials: **pause** until the sink's configuration hash changes, reported by `doctor`.
+       - 400, 413, 422: **split** the batch down to the single bad event and quarantine it to a local file.
+       - Anything else, and network errors: back off exponentially (5 s × 2ⁿ, at most 10 min) with jitter, honoring `Retry-After`.
+     - **Backlog bound:** per event type, 100,000 events or 7 days by default. The overflow is skipped and recorded as an `integrity.sink_backlog_dropped` receipt, so the drop is itself chained in the ledger and exported.
+     - **C7a destinations:** `ocsf_file` (append, rotated at 50 MB), `ocsf_http`, `s3`, `otlp` and `webhook` (one request per event, so a failure part way stops at the last accepted event).
+       - **The S3 archive is zstd (`.ndjson.zst`), not gzip:** zstd is already a dependency, and adding gzip only for this wasn't worth it. Tools that need gzip can transcode.
+       - **No dependencies were added to the build.** The CLI now names `serde`, `toml` and `zstd` directly; all were already workspace dependencies.
+     - **Fingerprints are never exported** (the plan's `omit` default). The `rekey` option is unneeded until an event type carries one.
+     - **Team-server sending moves to C8a,** which syncs decisions, approvals and integrity events to the server. Until then, a laptop sends its own.
+     - **Off the hook path, tested:** the hook never reads `sinks.toml`. A test runs the hook with a dead sink configured and checks the decision time and that no sink state was touched.

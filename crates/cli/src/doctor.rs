@@ -417,6 +417,12 @@ pub fn run(
     other_agent_checks(&mut out);
     hook_checks(settings, exe, &mut out);
     let fix = integrity_checks(dir.root(), exe, cwd, settings, &mut out);
+    for (id, why) in crate::sinks::paused(dir.root()) {
+        out.push(fail(
+            format!("SIEM sink {id} is paused: {why}"),
+            format!("Fix it in sinks.toml; delivery resumes when its settings change (`glassbox sinks test {id}`)."),
+        ));
+    }
     spool_checks(dir, &mut out);
     (out, fix)
 }

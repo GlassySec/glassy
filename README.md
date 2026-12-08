@@ -106,6 +106,7 @@ If `glassbox` isn't found afterwards, open a new terminal (it's installed to `~/
 | `approve [ID] [--deny] [--scope once\|session\|window]` | Answer an approval request, with the code `glassbox up` shows ([docs/approvals.md](docs/approvals.md)). Needs your own terminal. |
 | `install [--agent X] [--dry-run] [--remove]` | Install glassbox's hooks in Claude Code, Codex CLI, Cursor and Gemini CLI, so your policy decides before tool calls. |
 | `hook-fields [--agent X]` | List the event and field names (never values) glassbox received from an agent's hooks; safe to share. |
+| `sinks list\|test ID\|flush` | SIEM export: delivery state, a test event, or deliver now ([docs/siem.md](docs/siem.md)). |
 | `server run\|add-user\|add-org\|add-member\|…` | Preview: run and administer a team server on Postgres, with encryption at rest and retention ([docs/team-server.md](docs/team-server.md)). |
 | `login <server>` / `logout` | Preview: connect this computer to a team server (browser approval), or disconnect and revoke it ([docs/team-server.md](docs/team-server.md)). |
 | `sync` | Upload new activity to the team server now (redacted; `up` does it every 30 s while logged in). |
@@ -181,7 +182,8 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] Informed approvals: the agent's own prompt where it has one, otherwise glassbox asks (an Approvals page, desktop notifications, `glassbox approve`), each showing why the agent wants to act, with grants and signed receipts ([docs/approvals.md](docs/approvals.md)).
 - [x] Self-protection: agents can't read glassbox's data, change your policy, remove its hooks or run its state-changing commands, even while paused ([docs/self-protection.md](docs/self-protection.md)).
 - [x] Hook integrity in `glassbox doctor` (with `--fix`), a settings watcher in `glassbox up`, and findings for tool calls that ran without a decision ([bypass catalog](docs/bypass-catalog.md)).
-- [ ] SIEM export (Splunk, Microsoft Sentinel, Elastic, Datadog, syslog/CEF, OCSF, S3, OTLP, webhooks) with a tested Sigma detection pack.
+- [x] SIEM export framework: OCSF (file, HTTP), S3 archive, OTLP and Standard Webhooks, durable and off the hook path ([docs/siem.md](docs/siem.md)).
+- [ ] SIEM destinations Splunk, Microsoft Sentinel, Elastic, Datadog and syslog/CEF, with a tested Sigma detection pack.
 - [ ] Signed team policy, team approvals and managed installs; signed evidence bundles with a standalone verifier.
 
 **Later**
@@ -192,7 +194,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [enforcement](docs/enforcement.md), [self-protection](docs/self-protection.md), [provenance](docs/provenance.md), [approvals](docs/approvals.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [enforcement](docs/enforcement.md), [self-protection](docs/self-protection.md), [provenance](docs/provenance.md), [approvals](docs/approvals.md), [SIEM](docs/siem.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 

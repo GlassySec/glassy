@@ -627,11 +627,14 @@ dependencies = [
  "glassbox-server",
  "glassbox-store",
  "rusqlite",
+ "serde",
  "serde_json",
  "tempfile",
+ "toml",
  "tracing",
  "tracing-subscriber",
  "ureq",
+ "zstd",
 ]
 
 [[package]]

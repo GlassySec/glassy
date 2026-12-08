@@ -1,0 +1,117 @@
+# SIEM export
+
+glassbox can send its security events (findings, decisions, approvals and integrity events) to your SIEM or log pipeline. Delivery is durable and at least once, and it never slows an agent down: the hook doesn't know sinks exist.
+
+**Status (Phase C, C7):**
+- **C7a (done):** the framework, OCSF (file and HTTP), an S3-compatible archive, OTLP logs, and webhooks.
+- **C7b (next):** Splunk HEC, Microsoft Sentinel, Elastic, Datadog, syslog and CEF.
+- **C7c:** the Sigma detection pack.
+
+## Configure
+
+Create `sinks.toml` in glassbox's data directory, with one `[[sink]]` per destination. Secrets are never written in the file, only the names of the environment variables that hold them.
+
+```toml
+[[sink]]
+id = "ocsf-file"
+kind = "ocsf_file"
+path = "/var/log/glassbox/events.ndjson"   # rotated at 50 MB
+
+[[sink]]
+id = "collector"
+kind = "ocsf_http"
+url = "https://collector.example.com/ingest"
+token_env = "GLASSBOX_COLLECTOR_TOKEN"     # sent as a bearer token
+ocsf_version = "1.10"                      # or "1.8"
+events = ["finding", "decision", "approval", "integrity"]   # the default
+min_severity = "low"
+
+[[sink]]
+id = "archive"
+kind = "s3"
+endpoint = "https://s3.us-east-1.amazonaws.com"
+bucket = "acme-security-archive"
+region = "us-east-1"
+prefix = "agents/"
+access_key_env = "GLASSBOX_S3_KEY"
+secret_key_env = "GLASSBOX_S3_SECRET"
+format = "ocsf"                            # or "canonical"
+
+[[sink]]
+id = "otel"
+kind = "otlp"
+url = "https://otel.example.com/v1/logs"
+
+[[sink]]
+id = "hook"
+kind = "webhook"
+url = "https://hooks.example.com/glassbox"
+secret_env = "GLASSBOX_WEBHOOK_SECRET"     # Standard Webhooks signing
+```
+
+| Setting | Meaning |
+|---|---|
+| `events` | Any of `finding`, `decision`, `approval`, `integrity`, and `action`. `action` is every tool call, so it's opt-in. |
+| `min_severity` | `info`, `low` (default), `medium`, `high` or `critical`. |
+| `allow_private` | Allow `http://` and private or local addresses, for a collector on your own network. Off by default: URLs must be public `https://`. |
+| `max_backlog`, `max_age_days` | The backlog bound (default 100,000 events and 7 days per event type). |
+
+Then:
+
+```bash
+glassbox sinks test collector   # send one synthetic event; prints what the destination answered
+glassbox sinks list             # delivery state per sink
+glassbox sinks flush            # deliver everything pending now (no need if `glassbox up` runs)
+```
+
+`glassbox up` delivers every few seconds, in its own thread.
+
+## Event types
+
+| Type | When | Volume |
+|---|---|---|
+| `finding` | A rule matched (any decision, any phase). | medium |
+| `decision` | The hook decided above `observe`, including blocked and asked actions. `enforced: false` marks "detected, not prevented" (post-tool rules) and paused enforcement. | low |
+| `approval` | An approval step: `requested`, `answered`, `used`, `timed_out`, `refused`. | low |
+| `integrity` | Hook removed or restored, enforcement gap, session context reset, policy fallback, pause and resume, sink backlog dropped. | rare |
+| `action` | Every tool call (opt-in). | high |
+
+Every encoder starts from one **canonical security event**, published as a JSON Schema ([`crates/core/schemas/security-event.v1.json`](../crates/core/schemas/security-event.v1.json)). Its fields:
+- `id`, the idempotency key, and `type`, `time`, `severity`;
+- `agent`, `session_id`, `project`, and the OpenTelemetry-compatible `trace_id` and `span_id`;
+- the `rules` (id, title, control tags), and the `decision`, `phase` and `enforced`;
+- the `action` (kind, tool, redacted summary) and the one-sentence `why`;
+- the `approval` (step, verdict, scope, channel, time to answer, suspicious) or the `integrity_kind`.
+
+## Formats
+
+| Kind | Sends |
+|---|---|
+| `ocsf_file`, `ocsf_http` | **OCSF 1.10** (default) or **1.8**, one event per line (NDJSON). <br>• Decisions, approvals and actions are the action's own activity class: Process Activity 1007 (shell), File System Activity 1001, HTTP Activity 4002 (web fetches) or API Activity 6003 (MCP and other tools). They carry the `security_control` and `ai_operation` profiles, `action_id`, and `disposition_id`: Blocked 2, Delayed 14 (asked), Approved 8, Rejected 25, Detected 15 (not enforced), Allowed 1. <br>• Findings and integrity events are Detection Findings (2004). <br>• The canonical event rides along in `unmapped.glassbox`. |
+| `s3` | Time-partitioned objects: `glassbox/<type>/dt=YYYY-MM-DD/hour=HH/<first id>-<count>.ndjson.zst`, OCSF or canonical, zstd-compressed (see the decision below). Not Amazon Security Lake, which needs Parquet and OCSF ≤ 1.3. |
+| `otlp` | OTLP/HTTP JSON logs: the event name in `eventName` (`glassbox.decision`, …), trace and span ids, `security_rule.uuid` and `security_rule.name`, and `glassbox.*` attributes. |
+| `webhook` | One POST per event, `{type, timestamp, data}`, with **Standard Webhooks** headers: `webhook-id` (the event id), `webhook-timestamp`, and `webhook-signature` (`v1,` plus base64 HMAC-SHA256 over `id.timestamp.body`; a `whsec_` secret is base64-decoded first, as the spec says). |
+
+## Delivery
+
+- **At least once.**
+  - Each sink keeps a cursor per event type, and advances it only after the destination accepted the batch.
+  - A retry can repeat events, so deduplicate on `id`.
+  - Batches are at most 1 MB.
+- **Errors:**
+  - **Temporary** (network, 429, 5xx): exponential backoff with jitter, up to 10 minutes. `Retry-After` is honored.
+  - **Configuration** (401, 403, 404, missing credentials): the sink **pauses**, and `glassbox doctor` and `sinks list` say why. It resumes as soon as its settings in `sinks.toml` change.
+  - **Refused payload** (400, 413, 422): the batch is split until the bad event is found. That event is **quarantined** in `sinks/<id>.quarantine.ndjson` and delivery goes on.
+- **Bounded backlog:** past `max_backlog` events or `max_age_days`, the oldest are dropped, and an `integrity` event (`sink_backlog_dropped`) records how many.
+- **Never on the hook path:** the hook doesn't read `sinks.toml`, and a test runs the hook with a dead sink configured. The dispatcher runs in its own thread in `glassbox up`.
+
+## What leaves (and what doesn't)
+
+- **Only redacted previews and glassbox's own facts:** rule texts, decisions, and the one-sentence why.
+- **Never** tool output, prompts, raw records, secret values or secret fingerprints.
+- **Self-protection** keeps agents from editing `sinks.toml` or the sinks' state, so an agent can't redirect or silence the export.
+
+## Not yet
+
+- **The team server sends nothing yet.** In team mode, the plan is for the server to send for every laptop, so credentials stay in one place. That needs decisions, approvals and integrity events synced to the server, which is milestone C8a. Until then, each laptop sends its own.
+- **Deep links** to the replay need the team server's public URL (C8).

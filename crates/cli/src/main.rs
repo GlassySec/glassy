@@ -18,6 +18,7 @@ mod policy;
 mod server;
 mod setup;
 mod simulate;
+mod sinks;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
@@ -196,6 +197,11 @@ enum Command {
         #[command(subcommand)]
         cmd: policy::PolicyCmd,
     },
+    /// SIEM sinks: list them, test one, or deliver what's pending (docs/siem.md).
+    Sinks {
+        #[command(subcommand)]
+        cmd: sinks::SinksCmd,
+    },
     /// Connect this computer to a team server (opens a browser approval).
     Login {
         /// The team server, e.g. https://glassbox.example.com
@@ -311,6 +317,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Resume => policy::resume(),
         Command::HookFields { agent } => policy::hook_fields(agent),
         Command::Policy { cmd } => policy::run(cmd),
+        Command::Sinks { cmd } => sinks::run(cmd),
         Command::Sync => login::sync_cmd(),
         Command::Hook { .. } => Ok(ExitCode::SUCCESS),
     }
@@ -1182,6 +1189,19 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
         .flatten();
     let mut announced: std::collections::HashSet<String> = std::collections::HashSet::new();
     let ui_base = format!("http://127.0.0.1:{}", server.addr.port());
+    // SIEM sinks (Phase C, C7): their own thread, so a slow destination
+    // never holds up importing (and the hook never sees them at all).
+    {
+        let root = dir.root().to_path_buf();
+        std::thread::spawn(move || {
+            loop {
+                for line in sinks::run_once(&root, now_ms()) {
+                    println!("{line}");
+                }
+                std::thread::sleep(Duration::from_secs(5));
+            }
+        });
+    }
     roots.extend(others.roots());
     let root_refs: Vec<&std::path::Path> = roots.iter().map(PathBuf::as_path).collect();
     let data_root = dir.root().to_path_buf();

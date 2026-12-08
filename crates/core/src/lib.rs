@@ -24,6 +24,7 @@ pub mod risk;
 pub mod schema;
 pub mod secrets;
 pub mod shell;
+pub mod siem;
 pub mod time;
 pub mod trace;
 

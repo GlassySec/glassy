@@ -1,6 +1,6 @@
 # Handoff: where Phase C stands and how to pick it up
 
-_Last updated: 2026-12-08, after C6. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
+_Last updated: 2026-12-08, after C7a. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
 
 ## State
 
@@ -17,14 +17,15 @@ _Last updated: 2026-12-08, after C6. Read this first, then `docs/status.md`, `do
 | C3a: approvals (`up` + `glassbox approve`) | done | #144 | `crates/core/src/approval.rs`, `crates/hooks/src/approval.rs`, `crates/cli/src/approve.rs` |
 | C3b: Approvals page, notifications, inferred native answers, `ask_via` | done | #145 | `crates/server/src/approvals.rs`, `web/src/pages/ApprovalsPage.tsx`, `crates/cli/src/notify.rs` |
 | C6: simulator and presets | done | #146 | `crates/core/rules/presets.toml`, `crates/store/src/simulate.rs`, `crates/cli/src/simulate.rs`, `web/src/pages/WhatIf.tsx` |
-| **C7a: SIEM framework** | **next** | | see below |
-| C7b/c, C5, C9, C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
+| C7a: SIEM framework | done | #147 | `crates/core/src/siem.rs`, `crates/store/src/siem.rs`, `crates/cli/src/sinks.rs` |
+| **C7b: SIEM destinations** | **next** | | see below |
+| C7c, C5, C9, C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
 
 User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass-catalog.md`, `provenance.md`, `approvals.md`.
 
-## Next: C7a (SIEM framework)
+## Next: C7b (SIEM destinations)
 
-From the plan's "SIEM integration (C7)" section: a canonical security event and its schema; a dispatcher with per-sink cursors, batching, retry and a backlog bound (`integrity.sink_backlog_dropped`), off the hook path, run by `glassbox up`; OCSF 1.10 (file, HTTP); an S3 archive; OTLP; webhooks with Standard Webhooks headers; `glassbox sinks test`. **Done when:** mock receivers pass, and a dead sink adds no hook latency (test). Then C7b (Splunk HEC, Elastic, Datadog, Sentinel, syslog/CEF) and C7c (the Sigma pack).
+Add sink kinds to `crates/cli/src/sinks.rs` (`SinkKind`, `validate`, `deliver`) with encoders in `crates/core/src/siem.rs`: Splunk HEC (`Authorization: Splunk`, sourcetypes `glassbox:agent:*`), Microsoft Sentinel (Logs Ingestion API through a DCR, Entra client credentials, ASIM Agent/Alert/Audit events), Elastic (`_bulk` `create` with `_id` = event id, ECS, per-item errors), Datadog (logs intake v2, `DD-API-KEY`, 18-hour age limit), syslog RFC 5424 over TLS and CEF. Each gets a mock-receiver test like C7a's; one manual run per real service is the maintainer's. Then C7c (Sigma rules under `content/`).
 
 ## Waiting on the maintainer
 

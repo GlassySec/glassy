@@ -283,6 +283,17 @@ impl S3Blobs {
         Ok((status, out))
     }
 
+    /// Write an object at `<prefix><key>` (SIEM archives, C7).
+    pub fn put_object(&self, key: &str, bytes: &[u8]) -> Result<(), Error> {
+        let key = format!("{}{key}", self.cfg.prefix);
+        let (status, body) = self.request("PUT", &key, bytes)?;
+        if (200..300).contains(&status) {
+            Ok(())
+        } else {
+            Err(Self::fail("PUT", status, &body))
+        }
+    }
+
     fn fail(method: &str, status: u16, body: &[u8]) -> Error {
         // S3 error bodies are XML with a <Code>; show only that, never the
         // whole (untrusted) body.

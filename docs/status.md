@@ -1,6 +1,6 @@
 # Status and handoff
 
-_Last updated: 2026-12-08: **Phase C is in progress. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `glassbox install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `glassbox hook-fields`. C1c (latency, DECISIONS #140) is done on Linux, with macOS and Windows measured in CI. C4 (self-protection, DECISIONS #141 and #142) is done: the guard (C4a), and hook integrity in `doctor`, the settings watcher and enforcement gaps (C4b). C2 (provenance, DECISIONS #143) is done: the hero rule blocks a secret sent after a prompt injection, and tampering with a session's history is detected. C3 (informed approvals, DECISIONS #144 and #145) is done: glassbox asks through the Approvals page, notifications and `glassbox approve` when the agent can't. C6 (simulator and presets, DECISIONS #146) is done. C7a (SIEM framework) is next.**_
+_Last updated: 2026-12-08: **Phase C is in progress. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `glassbox install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `glassbox hook-fields`. C1c (latency, DECISIONS #140) is done on Linux, with macOS and Windows measured in CI. C4 (self-protection, DECISIONS #141 and #142) is done: the guard (C4a), and hook integrity in `doctor`, the settings watcher and enforcement gaps (C4b). C2 (provenance, DECISIONS #143) is done: the hero rule blocks a secret sent after a prompt injection, and tampering with a session's history is detected. C3 (informed approvals, DECISIONS #144 and #145) is done: glassbox asks through the Approvals page, notifications and `glassbox approve` when the agent can't. C6 (simulator and presets, DECISIONS #146) is done. C7a (SIEM framework, DECISIONS #147) is done. C7b (SIEM destinations) is next.**_
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For Phase C, start with the next section.
 
 ## Resume here: Phase C (state at end of 2026-12-07)
@@ -20,7 +20,8 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
   - **C3a is done** (DECISIONS #144): `crates/core/src/approval.rs` (requests, answers, action keys), `crates/hooks/src/approval.rs` (the flow, files, heartbeat), `crates/cli/src/approve.rs`; tests in `crates/hooks/tests/approvals.rs` (`docs/approvals.md`).
   - **C3b is done** (DECISIONS #145): the Approvals page (`web/src/pages/ApprovalsPage.tsx`, `crates/server/src/approvals.rs`), notifications (`crates/cli/src/notify.rs`), inferred native answers, `ask_via`.
   - **C6 is done** (DECISIONS #146): presets (`crates/core/rules/presets.toml`), `policy simulate|preset|set` (`crates/cli/src/simulate.rs`, `crates/store/src/simulate.rs`), the "what if" panel (`web/src/pages/WhatIf.tsx`).
-  - **Next: C7a** (SIEM framework: canonical security event, durable outbox, OCSF, S3, OTLP, webhook). Fix anything `hook-fields` shows as different when the maintainer reports.
+  - **C7a is done** (DECISIONS #147): `crates/core/src/siem.rs` (event, encoders), `crates/store/src/siem.rs` (rows to events), `crates/cli/src/sinks.rs` (config, dispatcher, transports, mock-receiver tests); `docs/siem.md`.
+  - **Next: C7b** (Splunk HEC, Sentinel ASIM, Elastic ECS, Datadog, syslog/CEF). Fix anything `hook-fields` shows as different when the maintainer reports.
 - **V1 Phases A and B are done** (see "Earlier handoff" below). Nothing in Phase C changes them yet.
 - **Read in this order:**
   1. `docs/plan-phase-c.md`, the design. Its last three sections ("Milestones", "Decisions (adopted 2026-12-07)", "What Phase C does not do") are the short version.
@@ -56,7 +57,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
 | 5 | C2 provenance (session context, named conditions) | M | **Done** (#143) |
 | 6 | C3 informed approvals | L | **Done** (#144, #145) |
 | 7 | C6 simulator and presets | M | **Done** (#146) |
-| 8 | C7a SIEM framework (outbox, OCSF, S3, OTLP, webhook) | L | not started |
+| 8 | C7a SIEM framework (outbox, OCSF, S3, OTLP, webhook) | L | **Done** (#147) |
 | 9 | C7b SIEM destinations (Splunk, Elastic, Datadog, Sentinel, syslog/CEF) | L | not started |
 | 10 | C7c Sigma detection content pack | M | not started |
 | 11 | C5 `uninstall`, generated coverage table, `discover`, Copilot CLI | L | not started |
@@ -90,7 +91,7 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
    - **Its done-when:** `crates/cli/tests/enforce.rs`, the real binary blocking `cat ~/.ssh/id_rsa` at `block`, allowing and flagging it at `observe`, with the decision in the ledger.
    - **Golden protocol tests:** `crates/hooks/tests/claude.rs`.
 2. **Changing a decision is still possible.** Append a new DECISIONS entry before the milestone that depends on it starts. Don't edit #124–#138, because DECISIONS is append-only. Then update the plan to match.
-3. **C1b's code is done, C1c, C4, C2, C3 and C6 are done, and C7a is next.** It needs the dev container; check `GLASSBOX_IN_CONTAINER` first.
+3. **C1b's code is done, C1c, C4, C2, C3, C6 and C7a are done, and C7b is next.** It needs the dev container; check `GLASSBOX_IN_CONTAINER` first.
    - **Where C1b lives:** protocols in `crates/hooks/src/agents.rs`, the runtime in `run_for`, `install` in `crates/cli/src/install.rs`, and `hook-fields` in `crates/cli/src/policy.rs`.
    - **Its tests:** `crates/hooks/tests/agents.rs` (golden), and `crates/cli/tests/enforce.rs` (install, then the real binary as each agent's hook).
    - **When the maintainer shares `hook-fields` output:** adjust the parsers (`codex_action`, `cursor_action`, `gemini_action`) and add golden cases built from the reported field names, never from raw payloads.
