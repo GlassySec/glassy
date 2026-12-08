@@ -697,3 +697,32 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
      - **Decision first:** the fast-path prefilter (`strictest_for`) skips observe-only rules before touching any pattern. The hook evaluates only rules above `observe` (`evaluate_enforcing`), since observe-only matches are flagged at import as before, so receipts list the rules that decided. `policy test` still shows every matching rule.
      - **Where time went before:** the prefilter compiled every pattern of every rule matching the event kind (about 25 for a shell command), even when nothing could decide.
      - **Timing in tests:** the debug-build golden test no longer asserts a wall-clock bound. On Windows CI runners a single in-process call exceeded 2 s, so latency belongs to the release benchmark, which will show whether Windows itself is slow. Separately, the hook no longer re-applies the spool folder's permissions on every call (#139's fix, which spawned `icacls` on Windows).
+
+## Phase C, milestone C4a: self-protection
+
+141. **Self-protection is a compiled-in guard (`core::guard`) checked before every rule on every pre-tool call, for every enforcing agent. It is on with any policy, enforced during a pause, and fails closed** (as designed in #130; `docs/self-protection.md`).
+     - **Protected:**
+       - **Data directory:** nothing in it may be read or changed, except policy files, which stay readable; the same goes for any ancestor of it (for deletes and moves).
+       - **Agent settings files:** user level per agent, honoring their config-dir variables, plus the same files in the current project.
+       - **The running binary,** and **`<project>/.glassbox`**.
+       - **glassbox's state-changing commands:** an explicit allow-list of read-only subcommands; everything else is blocked.
+       - **`kill`-family commands** naming glassbox.
+     - **Edit simulation:**
+       - A structured edit of a settings file (Write with full content, Edit/`old_string`, MultiEdit) is applied to the file as it is on disk. It is allowed only if every glassbox hook entry survives byte-for-byte and no switch-off appears (`disableAllHooks`, Gemini `hooksConfig`, Codex `[features] hooks = false`, `GLASSBOX_*` in `env`).
+       - An edit glassbox can't simulate is refused.
+       - Shell writes to these files are always refused.
+     - **Seeing through commands:** the existing lexer plus unwrapping:
+       - `sh -c` and friends, `eval`/`exec`, `su -c`, `find -exec`/`-delete`;
+       - base64 piped to a shell;
+       - PowerShell `-Command`, `-EncodedCommand` (UTF-16LE), `iex`, `Invoke-Command`, `Start-Process`;
+       - `cmd /c`, lexed with Windows rules.
+
+       Limits are 8 levels and 4,096 commands. Past them, or when undecodable, a command is blocked only if its raw text mentions glassbox, the data directory's name or a settings file name (Gryph's "assume the worst", narrowed).
+     - **Lexer fix:** `${VAR}` and `${env:VAR}` no longer split commands at their braces. This affected every rule, not just the guard.
+     - **Paths:** `normalize` expands home-directory and environment-variable forms, resolves relative paths against the action's `cwd`, handles the Windows prefixes and `:stream`/trailing-dot forms and the macOS `/private` aliases, and compares in lowercase. `expand` keeps case, for opening the real file in edit simulation.
+     - **`--data-dir` pinned by `install`:** a project's agent settings can't redirect the hook to another policy via `GLASSBOX_DATA_DIR`. `is_glassbox_hook` is now shared with the guard (any arguments after `hook`).
+     - **Rendering fix:** an enforced decision wins over the "paused, would have been" message (found by the test).
+     - **Not yet (C4b):**
+       - `doctor` hook integrity and `--fix`, the settings watcher in `up`, and enforcement-gap findings from transcripts;
+       - resolving symlinks in operands' existing prefix (only the data directory itself is canonicalized);
+       - interpreter one-liners (`python -c`).

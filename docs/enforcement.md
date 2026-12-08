@@ -153,5 +153,5 @@ Every decision above `observe`, and every fail-mode decision, leaves a receipt.
   - Codex calls its own hooks "a useful guardrail, not a complete enforcement boundary"; the same is true of glassbox on any agent.
 - **Gemini CLI can switch hooks off:** any settings layer can disable a hook by name, and no hook runs in folders you haven't trusted. `doctor` will check this (C4).
 - **`ask` in a session that never prompts** (`bypassPermissions` or `dontAsk`): Claude Code wouldn't show a prompt, so glassbox denies and explains instead. Approving outside the agent comes in C3.
-- **No self-protection yet.** Until milestone C4, an agent could, in principle, edit `rules.toml`, run `glassbox pause`, or remove the hook. Recording still shows it if it does.
+- **Self-protection is always on** ([self-protection.md](self-protection.md)). Agents can't read glassbox's data, change your policy, remove or switch off glassbox's hooks, or run commands like `glassbox pause`, even while paused. It can't stop processes outside the hook path, such as a script run later or your own shell; detecting those is milestone C4b.
 - **A hook sees what the agent sends it.** Commands are parsed (including `bash -c`, `sudo` and PowerShell), but a command built at runtime from variables can hide its target.

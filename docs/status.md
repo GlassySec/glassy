@@ -1,6 +1,6 @@
 # Status and handoff
 
-_Last updated: 2026-12-08: **Phase C is in progress. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `glassbox install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `glassbox hook-fields`. C1c (latency, DECISIONS #140) is done on Linux, with macOS and Windows measured in CI. C4 (self-protection) is next.**_
+_Last updated: 2026-12-08: **Phase C is in progress. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `glassbox install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `glassbox hook-fields`. C1c (latency, DECISIONS #140) is done on Linux, with macOS and Windows measured in CI. C4a (self-protection guard, DECISIONS #141) is done; C4b (hook integrity in `doctor`, settings watcher, enforcement gaps) is next.**_
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For Phase C, start with the next section.
 
 ## Resume here: Phase C (state at end of 2026-12-07)
@@ -13,7 +13,8 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
   - **C1b's code is done** (DECISIONS #139): the same decisions in Codex CLI, Cursor and Gemini CLI, `glassbox install` for all four, and caller identification.
     - **Still open:** confirming those three formats against the real agents. The maintainer runs `glassbox install`, uses each agent briefly, and shares the output of `glassbox hook-fields` (field names only, never values).
   - **C1c is done on Linux** (DECISIONS #140): hook p99 is 4.8 ms on the fast path and at most about 11 ms with every rule blocking. CI measures macOS and Windows.
-  - **Next: C4** (self-protection). Fix anything `hook-fields` shows as different when the maintainer reports.
+  - **C4a is done** (DECISIONS #141): agents can't read glassbox's data, change policy or hooks, or run its state-changing commands, even while paused (`docs/self-protection.md`).
+  - **Next: C4b** (hook integrity in `doctor` and `--fix`, the settings watcher, enforcement-gap findings). Fix anything `hook-fields` shows as different when the maintainer reports.
 - **V1 Phases A and B are done** (see "Earlier handoff" below). Nothing in Phase C changes them yet.
 - **Read in this order:**
   1. `docs/plan-phase-c.md`, the design. Its last three sections ("Milestones", "Decisions (adopted 2026-12-07)", "What Phase C does not do") are the short version.
@@ -45,7 +46,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
 | 1 | C1a decision engine and Claude Code protocol, receipts, fail modes, `pause`, `policy test` | L | **done** (DECISIONS #138, `docs/enforcement.md`) |
 | 2 | C1b Codex, Cursor and Gemini CLI protocols, caller identification, `install` for all four | L | **code done** (#139); confirming the formats against the real agents waits on the maintainer (`glassbox hook-fields`) |
 | 3 | C1c hook latency benchmark and fast path | M | **done on Linux** (#140: p99 4.8 ms fast path, ≤11 ms all rules blocking); macOS and Windows numbers from the CI `bench` job |
-| 4 | C4 self-protection | L | not started |
+| 4 | C4 self-protection | L | **C4a done** (#141: the guard, edit simulation, unwrapping, path forms, `--data-dir`); C4b next: `doctor` integrity and `--fix`, settings watcher, enforcement gaps |
 | 5 | C2 provenance (session context, named conditions) | M | not started |
 | 6 | C3 informed approvals | L | not started |
 | 7 | C6 simulator and presets | M | not started |

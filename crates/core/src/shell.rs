@@ -76,6 +76,17 @@ pub fn split(line: &str, flavor: Flavor) -> Vec<SimpleCommand> {
     while i < chars.len() {
         let c = chars[i];
         match c {
+            // `${VAR}` / `${env:VAR}`: the braces are part of the word, not
+            // a block.
+            '{' if in_word && word.ends_with('$') => {
+                while i < chars.len() {
+                    word.push(chars[i]);
+                    if chars[i] == '}' {
+                        break;
+                    }
+                    i += 1;
+                }
+            }
             ' ' | '\t' | '\r' => end_word(&mut word, &mut in_word, &mut words),
             '\n' | ';' | '&' | '|' | '(' | ')' | '{' | '}' => {
                 end_word(&mut word, &mut in_word, &mut words);

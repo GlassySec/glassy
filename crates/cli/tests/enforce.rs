@@ -276,7 +276,7 @@ fn install_all_agents_and_block_in_each() -> R {
     assert!(
         cx["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
             .as_str()
-            .is_some_and(|c| c.ends_with("hook --agent codex"))
+            .is_some_and(|c| c.contains("hook --agent codex --data-dir"))
     );
     assert!(
         cx["hooks"]["PreToolUse"][0]["hooks"][0]

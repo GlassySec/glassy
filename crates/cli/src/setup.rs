@@ -65,25 +65,9 @@ pub fn hook_command(exe: &Path) -> String {
 /// Does `cmd` run `glassbox hook` (any path, quoted or not), or the
 /// pre-rename `blackbox hook`?
 pub fn is_glassbox_hook(cmd: &str) -> bool {
-    // `… hook`, or `… hook --agent <name>` (Phase C installs).
-    let cmd = cmd.trim();
-    let cmd = match cmd.rsplit_once(" --agent ") {
-        Some((head, agent)) if !agent.trim().is_empty() && !agent.contains(' ') => head,
-        _ => cmd,
-    };
-    let Some(prog) = cmd.trim().strip_suffix(" hook") else {
-        return false;
-    };
-    let prog = prog.trim().trim_matches('"').trim_matches('\'');
-    let name = prog
-        .rsplit(['/', '\\'])
-        .next()
-        .unwrap_or(prog)
-        .to_ascii_lowercase();
-    let name = name.strip_suffix(".exe").unwrap_or(&name);
-    // Old installs (before the rename) ran `blackbox hook`; recognize those
-    // too so `setup` replaces them and `doctor` reports them.
-    name == glassbox_core::product::NAME || name == glassbox_core::product::LEGACY_NAME
+    // Any arguments after `hook` (`--agent`, `--data-dir`): shared with
+    // self-protection, which must recognize exactly the same entries.
+    glassbox_core::guard::is_glassbox_hook_command(cmd)
 }
 
 /// What changed, for the user.

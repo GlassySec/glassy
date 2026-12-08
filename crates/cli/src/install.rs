@@ -103,6 +103,17 @@ pub fn command_for(exe_command: &str, t: Target) -> String {
     }
 }
 
+/// [`command_for`] with the absolute data directory pinned, so an agent's
+/// environment (`GLASSBOX_DATA_DIR` in a project's settings) can't point
+/// the hook at another policy.
+pub fn pinned_command(exe_command: &str, t: Target, data_dir: &std::path::Path) -> String {
+    format!(
+        "{} --data-dir \"{}\"",
+        command_for(exe_command, t),
+        data_dir.display()
+    )
+}
+
 /// Seconds an agent allows the hook; glassbox decides within 2 s.
 const TIMEOUT_SECS: u64 = 10;
 
@@ -296,6 +307,10 @@ pub fn run(
     let exe = crate::setup::current_exe().context("can't determine this binary's path")?;
     let base = crate::setup::hook_command(&exe);
     let fail_closed = !remove && policy_enforces();
+    let data_root = glassbox_store::DataDir::resolve()
+        .context("can't determine glassbox's data directory")?
+        .root()
+        .to_path_buf();
     let stamp = glassbox_core::time::format_rfc3339_utc(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -317,7 +332,7 @@ pub fn run(
                 continue;
             }
         };
-        let command = command_for(&base, t);
+        let command = pinned_command(&base, t, &data_root);
         let plan = match t {
             Target::ClaudeCode => {
                 crate::setup::apply(&mut value, (!remove).then_some(command.as_str()))
@@ -498,7 +513,9 @@ mod tests {
     fn recognizes_agent_hook_commands() {
         assert!(is_glassbox_hook("\"/opt/bin/glassbox\" hook --agent codex"));
         assert!(is_glassbox_hook("/opt/bin/glassbox hook"));
-        assert!(!is_glassbox_hook("/opt/bin/glassbox hook --agent"));
+        assert!(is_glassbox_hook(
+            "/opt/bin/glassbox hook --agent codex --data-dir \"/x y/data\""
+        ));
         assert!(!is_glassbox_hook("./other hook --agent codex"));
     }
 }

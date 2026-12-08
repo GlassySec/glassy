@@ -20,6 +20,7 @@
 pub mod agents;
 pub mod claude;
 pub mod pause;
+pub mod protect;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -533,6 +534,24 @@ pub fn run_for(
         },
     };
     let paused = root.and_then(|r| pause::active(r, now)).is_some();
+    // Self-protection first: compiled in, no policy layer or pause lifts it.
+    if let Some(root) = root
+        && let Some(outcome) = protect::check(&action, root, env, paused)
+    {
+        let fingerprint = policy.rules.fingerprint().to_owned();
+        if let Ok(r) = receipt(
+            Some(root),
+            &action,
+            &outcome,
+            &fingerprint,
+            policy.source,
+            now,
+            started,
+        ) {
+            let _ = append_receipt(root, &spool_file, &Receipt::Decision(Box::new(r)));
+        }
+        return render(agent, &action, &outcome, payload, &value);
+    }
     let e = &action.event;
     // Fast path: nothing above observe could apply, and nothing to report.
     if policy

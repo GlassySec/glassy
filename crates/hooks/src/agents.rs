@@ -444,7 +444,7 @@ fn deny(reason: String) -> Reply {
 pub fn render(agent: AgentKind, action: &Action, o: &Outcome, payload: &Value) -> Reply {
     let v = &o.verdict;
     let event = s(payload, "hook_event_name").unwrap_or("");
-    let paused = o.paused && v.decision > Decision::Observe;
+    let paused = o.paused && !o.enforced && v.decision > Decision::Observe;
     let warn_text = if paused {
         format!(
             "glassbox enforcement is paused; this would have been `{}`: {}",

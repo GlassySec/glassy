@@ -6,6 +6,7 @@
 
 pub mod chain;
 pub mod controls;
+pub mod guard;
 pub mod ids;
 pub mod injection;
 pub mod inventory;

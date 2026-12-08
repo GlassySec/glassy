@@ -87,7 +87,8 @@ pub fn render(action: &Action, o: &Outcome, payload: &[u8]) -> Reply {
     let event = hook_name(action.phase);
     let mut out = serde_json::Map::new();
     let mut specific = serde_json::Map::new();
-    if o.paused && v.decision > Decision::Observe {
+    // Enforced wins over paused: self-protection stays on during a pause.
+    if o.paused && !o.enforced && v.decision > Decision::Observe {
         out.insert(
             "systemMessage".into(),
             json!(format!(

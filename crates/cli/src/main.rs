@@ -92,6 +92,10 @@ enum Command {
         /// cursor or gemini-cli. Set by `glassbox install`.
         #[arg(long, default_value = "claude-code")]
         agent: String,
+        /// The data directory (set by `glassbox install`, so an agent's
+        /// environment can't point the hook at another policy).
+        #[arg(long)]
+        data_dir: Option<PathBuf>,
     },
     /// Install glassbox's hooks in your agents (Claude Code, Codex CLI, Cursor,
     /// Gemini CLI), so your policy decides before tool calls. Default: every
@@ -212,8 +216,8 @@ fn main() -> ExitCode {
 
     // The hook must never fail or slow the agent, so it bypasses everything
     // else (including logging setup) and always exits 0.
-    if let Command::Hook { agent } = &command {
-        return ExitCode::from(run_hook(agent));
+    if let Command::Hook { agent, data_dir } = &command {
+        return ExitCode::from(run_hook(agent, data_dir.as_deref()));
     }
 
     tracing_subscriber::fmt()
@@ -351,14 +355,17 @@ fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
 /// agent's reply on stdout and returns the exit code. Any panic outside the
 /// decision itself (which has its own fail modes) ends silently with 0, so
 /// a glassbox bug never breaks the agent.
-fn run_hook(agent: &str) -> u8 {
+fn run_hook(agent: &str, data_dir: Option<&std::path::Path>) -> u8 {
     use glassbox_ingest::hook;
     use std::io::Write;
     std::panic::set_hook(Box::new(|_| {}));
     let started = Instant::now();
     let reply = std::panic::catch_unwind(|| {
         let payload = hook::read_stdin_until(started + hook::DEADLINE)?;
-        let dir = DataDir::resolve().ok();
+        let dir = match data_dir {
+            Some(d) => Some(DataDir::at(d)),
+            None => DataDir::resolve().ok(),
+        };
         let root = dir.as_ref().and_then(|d| {
             (d.spool_dir().is_dir() || d.ensure().is_ok()).then(|| d.root().to_path_buf())
         });
