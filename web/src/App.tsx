@@ -2,6 +2,8 @@ import { useCallback, useEffect, useState } from "react";
 import { QueryClientProvider, useQuery, type QueryClient } from "@tanstack/react-query";
 
 import { AppSidebar } from "@/components/AppSidebar";
+import { ApprovalBanner } from "@/components/ApprovalBanner";
+import { titleWith, usePendingApprovals } from "@/lib/approvals";
 import { isAdmin } from "@/lib/nav";
 import { CommandPalette } from "@/components/CommandPalette";
 import { EmptyState } from "@/components/EmptyState";
@@ -120,6 +122,12 @@ function Shell({ client, team }: { client: QueryClient; team: TeamMe | null }) {
   }, []);
   const toggleTheme = useCallback(() => changeTheme(theme === "dark" ? "light" : "dark"), [changeTheme, theme]);
   const closePalette = useCallback(() => setPalette(false), []);
+  // Requests waiting for an answer: badged in the sidebar, counted in the
+  // tab title, and announced on every page but Approvals (local mode).
+  const pending = usePendingApprovals(!team);
+  useEffect(() => {
+    document.title = titleWith("glassbox", pending.length);
+  }, [pending.length]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -141,8 +149,10 @@ function Shell({ client, team }: { client: QueryClient; team: TeamMe | null }) {
         theme={theme}
         onTheme={changeTheme}
         onPalette={() => setPalette(true)}
+        waiting={pending.length}
       />
       <main className="flex min-h-0 min-w-0 flex-1 flex-col">
+        {path !== "/approvals" ? <ApprovalBanner pending={pending} /> : null}
         <Routes team={team} />
       </main>
       {palette ? <CommandPalette onClose={closePalette} onToggleTheme={toggleTheme} team={team} /> : null}

@@ -14,7 +14,7 @@ When a rule is set to `ask`, the action waits for a person. glassbox makes sure 
 
 **When glassbox asks:**
 1. The hook writes an approval request and waits, 60 seconds by default.
-2. You see it in three places: the **Approvals** page in glassbox's UI (live), a **desktop notification**, and `glassbox up`'s terminal. Each shows the one-sentence "why", the action, and a short code.
+2. You see it in three places: glassbox's UI, a **desktop notification**, and `glassbox up`'s terminal. In the UI, every page shows a banner with what the agent wants and a link to answer, the **Approvals** item in the sidebar shows how many are waiting, and so does the browser tab's title (`(1) glassbox`), so a background tab tells you too. The Approvals page (live), the notification and the terminal show the one-sentence "why", the action, and a short code. The notification can be missed or silenced by the system, so don't rely on it alone.
 3. Answer on the Approvals page, or in your own terminal with `glassbox approve <id>` (it asks for the code).
 4. With no answer in time, the agent is told: "Approval requested (id `apr_…`). Tell the user what you need and why, then stop. If they approve, retry the same action." The request stays open for 15 minutes, so if you approve it later, the agent's retry of the same action goes through.
 
@@ -116,4 +116,6 @@ max_window_hours = 24          # the longest window grant
 max_pending_per_session = 3
 ```
 
-Once any rule asks, re-run `glassbox install`. Pre-tool hooks then get a timeout long enough to wait: the inline wait plus 30 seconds.
+Once any rule asks, pre-tool hooks need a timeout long enough to wait: the inline wait plus 30 seconds. `glassbox policy set` and `policy preset` update installed hooks themselves; after editing `rules.toml` by hand, run `glassbox install` again.
+
+**The hook never outwaits the agent.** Most agents kill a hook at its timeout and then let the action run. So the hook command carries the timeout it was installed with (`--pre-timeout`), and the hook stops waiting 2 seconds before it. A hook installed before any rule asked has no `--pre-timeout` and is assumed to have the short default (5 seconds in Claude Code, 10 elsewhere). When the wait is cut short, the agent is denied, the request stays open, and an approval given later lets the retry through, exactly as after a normal timeout. The agent is also told that `glassbox install` would let it wait.

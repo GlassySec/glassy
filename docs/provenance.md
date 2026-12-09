@@ -90,7 +90,7 @@ Destinations are the hosts of URLs in the command or input, and bare host names 
   The hook keeps it in `state/<session>.context.json`, under a MAC with a private key, and folds only the lines added since the last call.
 - **Cost:** the context is built only when a rule that asks or blocks has provenance conditions and its other conditions match. The benchmark's "provenance rule at block, 500-result session" scenario measures it (`docs/enforcement.md`).
 - **At import,** the same fold runs over the stored events, so provenance rules flag imported history too. It's built only for events where a provenance rule's other conditions match. Secrets come from the store's sightings there, since stored previews are redacted.
-- **Prompts and tool results reach the spool first:** once a provenance rule enforces, re-run `glassbox install`. Claude Code's prompt and tool-result hooks then run synchronously, so a result is in the spool before the next tool call is decided (decision D6).
+- **Prompts and tool results reach the spool first:** once a provenance rule enforces, the hooks must be updated: `glassbox policy set` and `policy preset` do it, and after a hand edit of `rules.toml`, run `glassbox install`. Claude Code's prompt and tool-result hooks then run synchronously, so a result is in the spool before the next tool call is decided (decision D6).
 
 ## Tampering: an agent can't reset its history
 

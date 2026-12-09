@@ -89,16 +89,22 @@ fn data_dir_checks(dir: &DataDir, out: &mut Vec<Check>) {
             (dir.db_path(), 0o600),
             (dir.signing_key_path(), 0o600),
         ];
+        let mut private_ok = true;
         for (p, want) in private {
             match mode(&p) {
-                Some(m) if m & 0o077 != 0 => out.push(fail(
-                    format!("{} is readable by other users (mode {m:o})", p.display()),
-                    format!("chmod {want:o} {}", p.display()),
-                )),
+                Some(m) if m & 0o077 != 0 => {
+                    private_ok = false;
+                    out.push(fail(
+                        format!("{} is readable by other users (mode {m:o})", p.display()),
+                        format!("chmod {want:o} {}", p.display()),
+                    ));
+                }
                 _ => {}
             }
         }
-        out.push(ok(format!("Data directory {} is private", root.display())));
+        if private_ok {
+            out.push(ok(format!("Data directory {} is private", root.display())));
+        }
     }
     #[cfg(not(unix))]
     out.push(ok(format!(

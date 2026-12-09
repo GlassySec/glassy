@@ -370,6 +370,10 @@ pub struct Ask<'a> {
     /// Only the team server can answer (`ask_via = "team"`, logged in).
     pub team: bool,
     pub settings: Settings,
+    /// The latest moment the hook may still be waiting: inside the time
+    /// limit the agent gives the hook, so the agent never kills it mid-wait
+    /// (which most agents treat as "allow"). `None`: no limit known.
+    pub wait_until: Option<Instant>,
 }
 
 fn allow_note(a: &Answer) -> String {
@@ -490,8 +494,11 @@ pub fn decide(root: &Path, ask: &Ask<'_>, now: i64) -> Flow {
             }
         },
     };
-    // Wait inline for an answer.
-    let until = Instant::now() + Duration::from_secs(ask.settings.inline_wait_secs);
+    // Wait inline for an answer, but never past the hook's own time limit:
+    // an agent that kills the hook mid-wait usually lets the action run.
+    let wanted = Instant::now() + Duration::from_secs(ask.settings.inline_wait_secs);
+    let until = ask.wait_until.map_or(wanted, |w| w.min(wanted));
+    let cut_short = until < wanted;
     loop {
         if let Some(a) = load_answer(root, &request.id, &key) {
             let mut rc = match receipt_for(&request, "used", now_ms()) {
@@ -533,8 +540,13 @@ pub fn decide(root: &Path, ask: &Ask<'_>, now: i64) -> Flow {
             request.id
         ));
     }
+    let short = if cut_short {
+        " glassbox's hook was installed with too little time to wait for an answer: the user can run `glassbox install` so it waits."
+    } else {
+        ""
+    };
     Flow::Deny(format!(
-        "Approval requested (id {}). Tell the user what you need and why, then stop. If they approve, retry the same action.",
+        "Approval requested (id {}). Tell the user what you need and why, then stop. If they approve, retry the same action.{short}",
         request.id
     ))
 }

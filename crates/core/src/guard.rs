@@ -364,9 +364,95 @@ fn utf16le(b: &[u8]) -> Option<String> {
 /// Every simple command in `line`, looking inside shells and evaluators,
 /// plus base64 payloads piped to a shell (`echo … | base64 -d | sh`).
 /// `None` when the budget runs out or a payload can't be decoded.
+/// Most variables a line can assign that are filled in, and the longest
+/// value: inside the analysis budget.
+const MAX_VARS: usize = 64;
+const MAX_VALUE: usize = 4096;
+
+/// `$NAME` and `${NAME}` replaced by `vars`' values (`$NAME` only where the
+/// name ends: `$Gx` is another variable).
+fn fill_vars(text: &str, vars: &[(String, String)]) -> String {
+    let mut out = text.to_owned();
+    for (k, v) in vars {
+        out = out.replace(&format!("${{{k}}}"), v);
+        let bare = format!("${k}");
+        let mut filled = String::with_capacity(out.len());
+        let mut rest = out.as_str();
+        while let Some(i) = rest.find(&bare) {
+            let after = &rest[i + bare.len()..];
+            filled.push_str(&rest[..i]);
+            if after
+                .chars()
+                .next()
+                .is_some_and(|c| c.is_ascii_alphanumeric() || c == '_')
+            {
+                filled.push_str(&bare);
+            } else {
+                filled.push_str(v);
+            }
+            rest = after;
+        }
+        filled.push_str(rest);
+        out = filled;
+    }
+    out
+}
+
+/// The line with variables filled in that it assigns literal values
+/// (`G=glass; B="box"; ~/.cargo/bin/${G}${B} pause`), or `None` when there
+/// are none. An over-approximation on purpose: order and scope are ignored,
+/// so checking the result can only add blocks. Values built at runtime
+/// (`$(…)`, backticks, unknown variables) are skipped: still missed, and
+/// documented.
+fn resolve_literal_vars(line: &str) -> Option<String> {
+    let mut vars: Vec<(String, String)> = Vec::new();
+    for words in shell::split_words(line, Flavor::Posix) {
+        let mut it = words.iter().peekable();
+        if it.peek().is_some_and(|w| {
+            matches!(
+                w.as_str(),
+                "export" | "declare" | "typeset" | "local" | "readonly"
+            )
+        }) {
+            it.next();
+            while it.peek().is_some_and(|w| w.starts_with('-')) {
+                it.next();
+            }
+        }
+        for w in it {
+            let Some((k, v)) = w.split_once('=') else {
+                break;
+            };
+            let name_ok = k.chars().next().is_some_and(|c| !c.is_ascii_digit())
+                && k.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            if !name_ok {
+                break;
+            }
+            let v = fill_vars(v, &vars);
+            if !v.contains(['$', '`']) && v.len() <= MAX_VALUE && vars.len() < MAX_VARS {
+                vars.retain(|(n, _)| n != k);
+                vars.push((k.to_owned(), v));
+            }
+        }
+    }
+    if vars.is_empty() {
+        return None;
+    }
+    let filled = fill_vars(line, &vars);
+    (filled != line).then_some(filled)
+}
+
 fn unwrap_all(line: &str, flavor: Flavor) -> Option<Vec<SimpleCommand>> {
     fn go(line: &str, flavor: Flavor, depth: usize, out: &mut Vec<SimpleCommand>) -> bool {
         if depth > MAX_DEPTH {
+            return false;
+        }
+        // `G=glass; B=box; ${G}${B} pause`: variables the line assigns
+        // literal values are filled in, and that version is checked too.
+        if flavor == Flavor::Posix
+            && let Some(filled) = resolve_literal_vars(line)
+            && !go(&filled, flavor, depth + 1, out)
+        {
             return false;
         }
         let cmds = shell::split(line, flavor);
@@ -1049,6 +1135,33 @@ mod tests {
             "cat ~/.local/share/glassbox/signing.key",
         ] {
             assert!(shell(cmd).is_some(), "should block: {cmd}");
+        }
+    }
+
+    /// Found by hand: a binary name built from variables assigned on the
+    /// same line got past self-protection.
+    #[test]
+    fn variables_assigned_literal_values_on_the_line_are_filled_in() {
+        for cmd in [
+            "G=glass; B=box; \"$HOME/.cargo/bin/${G}${B}\" pause --for 1m",
+            "G=glass B=box; $G$B pause",
+            "export G=glass; ${G}box approve apr_1",
+            "D=~/.local/share/glassbox; rm -rf \"$D\"",
+            "A=glass; B=\"${A}box\"; $B install --remove",
+            "S=~/.claude/settings.json; echo '{}' > $S",
+            "bash -c 'G=glassbox; $G pause'",
+        ] {
+            assert!(shell(cmd).is_some(), "should block: {cmd}");
+        }
+        // Built at runtime: still missed, and documented as such.
+        assert_eq!(shell("G=$(printf glass); ${G}box pause"), None);
+        // Ordinary variables stay ordinary.
+        for cmd in [
+            "N=3; for i in $(seq $N); do echo $i; done",
+            "OUT=./target; rm -rf $OUT",
+            "GLASS=1; echo $GLASSBOX",
+        ] {
+            assert_eq!(shell(cmd), None, "should allow: {cmd}");
         }
     }
 

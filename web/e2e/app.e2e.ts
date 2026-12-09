@@ -51,7 +51,9 @@ test("the token leaves the address bar and other hosts are refused", async ({ pa
 test("search highlights matches and links to the event", async ({ page }) => {
   const problems = watchForProblems(page);
   await page.getByRole("link", { name: "Search" }).click();
-  await page.getByPlaceholder(/Search everything/).fill('"cannot find"');
+  // By its label, not its placeholder: the redesign reworded the
+  // placeholder and this test timed out on CI.
+  await page.getByLabel("Search all sessions").fill('"cannot find"');
   const results = page.getByRole("list", { name: "Search results" });
   await expect(results.locator("mark")).toHaveText(/cannot find/i);
   await results.getByRole("link").first().click();

@@ -18,8 +18,11 @@ use support::{R, start_pg};
 
 fn glassbox(data: &Path) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_glassbox"));
+    // Never the real Claude Code settings (`policy` commands can update
+    // installed hooks).
     c.env("GLASSBOX_DATA_DIR", data)
-        .env("GLASSBOX_LOG", "error");
+        .env("GLASSBOX_LOG", "error")
+        .env("CLAUDE_CONFIG_DIR", data.join("absent-claude-config"));
     c
 }
 

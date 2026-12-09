@@ -223,6 +223,77 @@ describe("Deep links and live updates", () => {
   });
 });
 
+// Found in a hands-on test: blocked calls looked like ordinary tool errors,
+// and a pause was nowhere to be seen.
+describe("glassbox's own decisions", () => {
+  const blocked = {
+    id: "dec_1",
+    event_id: "b",
+    tool_use_id: "t1",
+    ts: 1,
+    phase: "pre",
+    decision: "block",
+    enforced: true,
+    paused: false,
+    summary: "cargo build",
+    rules: [{ id: "custom.no-builds", decision: "block" }],
+    message: `Builds are restricted ${XSS}`,
+    guidance: "Ask the user to run the build.",
+    fail_mode: null,
+    signed: true,
+    approval: null,
+  };
+  const pause = {
+    id: "int_1",
+    ts: 2,
+    kind: "pause",
+    agent: null,
+    session_id: "s1",
+    detail: "paused for 1m",
+  };
+
+  it("marks a blocked call on its event, with the rule, reason and guidance", async () => {
+    mockApi({
+      "/api/v1/sessions/s1/events": { events: sampleEvents(), total: 9, next_offset: null },
+      "/api/v1/sessions/s1/decisions": { decisions: [blocked], integrity: [pause] },
+      "/api/v1/sessions/s1": session(),
+    });
+    const { container } = renderAt("/sessions/s1");
+    const notes = await screen.findByRole("list", { name: "glassbox decisions" });
+    expect(notes).toHaveTextContent("Blocked by glassbox");
+    expect(notes).toHaveTextContent("custom.no-builds");
+    expect(notes).toHaveTextContent("Told the agent: Ask the user to run the build.");
+    expect(container.querySelector("img")).toBeNull();
+    const panel = screen.getByRole("region", { name: "glassbox in this session" });
+    expect(panel).toHaveTextContent("glassbox in this session: 1 blocked");
+    expect(panel).toHaveTextContent("Enforcement paused: paused for 1m");
+  });
+
+  it("lists integrity events on the overview", async () => {
+    mockApi({
+      "/api/v1/overview": {
+        since: 0,
+        sessions: 1,
+        sessions_with_findings: 0,
+        events: 3,
+        by_severity: {},
+        risky: { count: 0, sessions: 0, latest: [] },
+        secrets: { count: 0, sessions: 0, latest: [] },
+        secret_exposures: { count: 0, sessions: 0, latest: [] },
+        injection: { count: 0, sessions: 0, latest: [] },
+        new_domains: [],
+        new_mcp_servers: [],
+        ledger: { records: 5, checkpoints: 1, last_checkpoint_at: 1, uncovered: 0 },
+      },
+      "/api/v1/integrity": [pause],
+    });
+    renderAt("/");
+    const list = await screen.findByRole("list", { name: "Integrity events" });
+    expect(list).toHaveTextContent("Enforcement paused");
+    expect(within(list).getByRole("link", { name: "Session" })).toHaveAttribute("href", "/sessions/s1");
+  });
+});
+
 describe("Export", () => {
   it("offers redacted downloads from the session header", async () => {
     mockApi({

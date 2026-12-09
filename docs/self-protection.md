@@ -33,7 +33,7 @@ Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, 
 **Limits:** up to 8 levels of nesting and 4,096 commands. A command past those limits, or one encoded in a way glassbox can't decode, is **stopped only if its text mentions glassbox, its data directory or an agent settings file**; otherwise it runs and is recorded as usual.
 
 **Path forms** are normalized before comparison:
-- **Home directory and variables:** `~`, `$HOME`, `${HOME}`, `$XDG_DATA_HOME`, `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%` and `$env:…` are expanded, and relative paths are resolved against the agent's working directory.
+- **Home directory and variables:** `~`, `$HOME`, `${HOME}`, `$XDG_DATA_HOME`, `%USERPROFILE%`, `%LOCALAPPDATA%`, `%APPDATA%` and `$env:…` are expanded, and relative paths are resolved against the agent's working directory. Variables a command line assigns literal values (`D=~/.local/share/glassbox; rm -rf $D`, `export G=glass`) are filled in too; values computed at runtime (`$(…)`) are not.
 - **Windows path forms:** both separators, `\\?\`, `\\.\`, `\\localhost\c$\`, alternate data streams (`file::$DATA`), trailing dots and spaces.
 - **macOS:** `/private/var` and `/private/tmp`.
 - **Case:** comparison ignores case.

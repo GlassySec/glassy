@@ -59,7 +59,8 @@ glassbox install --remove           # take glassbox's hooks out again
 `install` edits each agent's own hook config.
 - **Safe to re-run:** it backs the file up first, and only adds, updates or removes glassbox's entries. Re-running it changes nothing, and other hooks are never touched.
 - **Claude Code:** `glassbox setup claude-code` still works. Re-run either command after upgrading: installs from before Phase C used an asynchronous `PreToolUse`, which can't enforce.
-- **Fail-closed:** once any rule is set to `ask` or `block`, re-run `install`. Pre-tool hooks then **fail closed** where the agent supports it (Claude Code and Codex `onFailure`, Cursor `failClosed`), so a broken or deleted glassbox binary blocks instead of silently allowing. While everything only observes, they fail open, so a broken install never blocks your agent.
+- **Fail-closed:** once any rule asks or blocks, pre-tool hooks **fail closed** where the agent supports it (Claude Code and Codex `onFailure`, Cursor `failClosed`), so a broken or deleted glassbox binary blocks instead of silently allowing. While everything only observes, they fail open, so a broken install never blocks your agent.
+- **Kept in step with your policy:** `glassbox policy set` and `policy preset` update the hooks already installed in each agent (fail-closed, and a pre-tool timeout long enough to wait for an approval), keeping the binary and data directory they run, with a backup. After editing `rules.toml` by hand, run `glassbox install` again; `glassbox doctor` says when the hooks are behind the policy.
 
 | | Claude Code | Codex CLI | Cursor | Gemini CLI |
 |---|---|---|---|---|
@@ -187,6 +188,7 @@ Every decision above `observe`, and every fail-mode decision, leaves a receipt.
 - **Signatures:** `ask` and `block` receipts are signed with the ledger's checkpoint key, once that key exists (after the first `glassbox up` or `import`).
 - **Checkpoints:** a signed checkpoint is forced right after any block, so those records are never in the "newer than the last checkpoint" gap.
 - **Contents:** the action (a short, redacted summary), every matched rule and where its decision came from, the message and guidance, the policy fingerprint, whether it was paused, any fail mode, and the decision's latency.
+- **Where you see them:** in the session replay, on the event each decision was about ("Blocked by glassbox", "Asked, then denied", "Enforcement paused: would have blocked", …, with the rule, message and guidance), with a count under the session header. Integrity events such as a pause also show there, and the latest ones on the overview. The team server doesn't show them yet.
 
 ## Limits (be aware)
 
