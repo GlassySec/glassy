@@ -33,6 +33,10 @@ fn current_rules(dir: &DataDir) -> String {
 
 /// Write `rules.toml`, keeping the previous one as a dated backup.
 fn write_rules(dir: &DataDir, src: &str) -> anyhow::Result<()> {
+    // The first command on a new machine may be this one: create the data
+    // directory (owner-only) rather than fail with "No such file".
+    dir.ensure()
+        .with_context(|| format!("creating {}", dir.root().display()))?;
     let path = rules_path(dir);
     if path.exists() {
         let stamp = glassbox_core::time::format_rfc3339_utc(now_ms()).replace(['-', ':'], "");
@@ -160,10 +164,24 @@ pub fn preset_cmd(name: Option<String>, dry_run: bool) -> anyhow::Result<ExitCod
         return Ok(ExitCode::SUCCESS);
     }
     write_rules(&dir, &src)?;
-    println!(
-        "\nrules.toml now uses the {name} preset (your own [decisions] still win). Re-run `glassbox install` so hooks fail closed and wait for approvals where this preset needs it."
-    );
+    println!("\nrules.toml now uses the {name} preset (your own [decisions] still win).");
+    print_refresh();
     Ok(ExitCode::SUCCESS)
+}
+
+/// Bring installed hooks in line with the policy just written, so a rule
+/// that asks or blocks is enforced at once: approvals get time to wait,
+/// and a broken install fails closed (Phase C, C3).
+fn print_refresh() {
+    let (lines, any) = crate::install::refresh();
+    for l in &lines {
+        println!("{l}");
+    }
+    if !any {
+        println!(
+            "No agent has glassbox's hooks yet: run `glassbox install` so this policy decides before tool calls."
+        );
+    }
 }
 
 /// `glassbox policy set RULE DECISION`.
@@ -178,9 +196,10 @@ pub fn set_cmd(rule: &str, decision: &str) -> anyhow::Result<ExitCode> {
     RuleSet::load(Some(&checked)).map_err(|e| anyhow::anyhow!("not changed: {e}"))?;
     write_rules(&dir, &src)?;
     println!(
-        "{rule} is now `{decision}` in {}. Re-run `glassbox install` if this is the first rule that asks or blocks.",
+        "{rule} is now `{decision}` in {}.",
         rules_path(&dir).display()
     );
+    print_refresh();
     Ok(ExitCode::SUCCESS)
 }
 

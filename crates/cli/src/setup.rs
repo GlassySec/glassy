@@ -68,6 +68,31 @@ pub fn hook_command(exe: &Path) -> String {
     format!("\"{}\" hook", exe.display())
 }
 
+const PRE_TIMEOUT_FLAG: &str = " --pre-timeout ";
+
+/// `cmd` without a `--pre-timeout N` argument.
+pub fn without_pre_timeout(cmd: &str) -> String {
+    match cmd.find(PRE_TIMEOUT_FLAG) {
+        Some(i) => {
+            let rest = &cmd[i + PRE_TIMEOUT_FLAG.len()..];
+            let digits = rest.chars().take_while(char::is_ascii_digit).count();
+            format!("{}{}", &cmd[..i], &rest[digits..])
+        }
+        None => cmd.to_owned(),
+    }
+}
+
+/// The hook command as written for `opts`: when a rule asks, it carries the
+/// pre-tool timeout (`--pre-timeout`), so the hook knows how long it may
+/// wait for an approval before the agent kills it (Phase C, C3).
+pub fn effective_command(cmd: &str, opts: &HookOptions) -> String {
+    let base = without_pre_timeout(cmd);
+    match opts.pre_timeout {
+        Some(t) => format!("{base}{PRE_TIMEOUT_FLAG}{t}"),
+        None => base,
+    }
+}
+
 /// Does `cmd` run `glassbox hook` (any path, quoted or not), or the
 /// pre-rename `blackbox hook`?
 pub fn is_glassbox_hook(cmd: &str) -> bool {
@@ -134,6 +159,10 @@ pub fn apply_opts(
     command: Option<&str>,
     opts: &HookOptions,
 ) -> Result<Plan, String> {
+    // Only the pre-tool hook waits for approvals, so only it carries
+    // `--pre-timeout`; the other events keep the plain command.
+    let pre_command = command.map(|c| effective_command(c, opts));
+    let plain_command = command.map(without_pre_timeout);
     let sync_context = opts.sync_context;
     // D2: PreToolUse fails closed once a rule asks or blocks (Claude Code
     // 2.1.295+ `onFailure`), so a broken install can't silently allow.
@@ -159,6 +188,11 @@ pub fn apply_opts(
         let entries = entries
             .as_array_mut()
             .ok_or_else(|| format!("\"hooks.{event}\" in settings.json must be an array"))?;
+        let command = if event == "PreToolUse" {
+            pre_command.as_deref()
+        } else {
+            plain_command.as_deref()
+        };
         let mut current_kept = false;
         let mut had_ours = false;
         for entry in entries.iter_mut() {

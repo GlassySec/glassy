@@ -1,6 +1,6 @@
 # Handoff: where Phase C stands and how to pick it up
 
-_Last updated: 2026-12-09, after C10: Phase C is feature-complete. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
+_Last updated: 2026-12-09, after C10 and the maintainer's hands-on test: Phase C is feature-complete; fixes for what the test found are under way (see "Findings from the maintainer's hands-on test"). Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
 
 ## State
 
@@ -34,6 +34,26 @@ User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass
 Phase C is done. What remains is listed in `docs/phase-c-dod.md` → "Still open" and in `docs/MAINTAINER_TODO.md`: the maintainer's real-agent captures (`glassbox hook-fields`), one run per real SIEM, pinning the pySigma tools, managed paths on real machines, and the release. Act on what they report; anything new beyond Phase C needs a plan the maintainer approves.
 
 C8 building blocks to reuse: `Control::policy_signing_key` (seal a per-org key the same way for the approval-answer key), `upgrade_once` in `crates/store/src/pg.rs` (additive org tables go in `migrations-pg/0003_anchoring.sql` or a new `IF NOT EXISTS` file), `device_of` in `crates/server/src/team.rs` (device bearer auth), and `fetch_policy_key` in `crates/cli/src/login.rs` (pin at login).
+
+## Findings from the maintainer's hands-on test (2026-12-09)
+
+The maintainer installed glassbox into their own Claude Code on macOS and tried self-protection, block and ask by hand. Being fixed on the branch `fix/phase-c-test-findings`, one commit each, most severe first (DECISIONS #162 onwards):
+
+| # | Finding | State |
+|---|---|---|
+| 1 | An `ask` rule added after install let the action run unasked: Claude Code killed the hook at its 5 s timeout mid-wait and allowed the call | **Fixed** (#162) |
+| 2 | Nothing shows that an approval is waiting outside the Approvals page (no sidebar badge, tab title or banner); the desktop notification doesn't arrive every time | Open |
+| 3 | The UI doesn't show glassbox's decisions: blocked and asked calls look like ordinary tool errors, with no receipt or reason, and integrity events (such as a pause) aren't shown | Open |
+| 4 | Self-protection misses a binary name built from variables in the same command (`G=glass; B=box; …/${G}${B} pause`); documented as missed, but this simple form can be resolved | Open |
+| 5 | The data directory was created world-readable (755) before `glassbox up` first ran, and `doctor` reports both FAIL and ok for it | Open (`policy set` fixed in #162) |
+| 6 | `glassbox policy test --read <private key path>` is blocked by `secret-read.ssh`, though it never reads the file | Open |
+| 7 | `Cargo.lock` pins yanked crates: `serde` 1.0.229, `sha2` 0.11.2, `pin-project-lite` 0.2.18 | Open |
+| 8 | CI on `main` is red: the macOS hook-latency gate (p99 64.8 ms over 60 ms on a shared runner) and the Playwright search test | Open |
+
+Confirmed working in the same test:
+- self-protection against reading the data directory, `glassbox pause`, shell writes to agent settings, and `bash -c`/`env` wrappers;
+- `block` on SSH key reads through `cat`, the Read tool and `sh -c`, without false positives on `known_hosts`, `config` and `*.pub`;
+- approve, deny, a remembered denial, and a late approval used once as a grant.
 
 ## Waiting on the maintainer
 

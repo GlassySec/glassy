@@ -123,7 +123,7 @@ pub fn pinned_command(exe_command: &str, t: Target, data_dir: &std::path::Path) 
 }
 
 /// Seconds an agent allows the hook; glassbox decides within 2 s.
-const TIMEOUT_SECS: u64 = 10;
+pub const TIMEOUT_SECS: u64 = 10;
 
 /// Pre-tool events (those that enforce) per agent; the rest only record.
 pub fn events(t: Target) -> &'static [(&'static str, bool)] {
@@ -232,9 +232,14 @@ pub fn apply_opts(
         .or_insert_with(|| Value::Object(Map::new()))
         .as_object_mut()
         .ok_or("\"hooks\" must be an object")?;
+    // Only pre-tool hooks wait for approvals, so only they carry
+    // `--pre-timeout`.
+    let pre_command = command.map(|c| crate::setup::effective_command(c, opts));
+    let plain_command = command.map(crate::setup::without_pre_timeout);
     let mut plan = Plan::default();
     for (event, pre) in events(t) {
-        let want = command.map(|c| handler(t, c, *pre, opts));
+        let command = if *pre { &pre_command } else { &plain_command };
+        let want = command.as_deref().map(|c| handler(t, c, *pre, opts));
         let entries = hooks
             .entry(*event)
             .or_insert_with(|| Value::Array(Vec::new()))
@@ -464,6 +469,97 @@ pub fn run(
     } else {
         std::process::ExitCode::SUCCESS
     })
+}
+
+/// The glassbox hook command already in an agent's hooks, if any.
+fn installed_command(v: &Value) -> Option<String> {
+    match v {
+        Value::Object(m) => ["command", "bash"]
+            .iter()
+            .find_map(|k| {
+                m.get(*k)
+                    .and_then(Value::as_str)
+                    .filter(|c| is_glassbox_hook(c))
+                    .map(str::to_owned)
+            })
+            .or_else(|| m.values().find_map(installed_command)),
+        Value::Array(a) => a.iter().find_map(installed_command),
+        _ => None,
+    }
+}
+
+/// After the policy changed (`policy set`, `policy preset`): bring the
+/// hooks already installed in each agent in line with it (the pre-tool
+/// timeout, fail-closed, synchronous context hooks), keeping the binary and
+/// data directory they run. Agents without glassbox's hooks are left alone.
+/// Returns one line per agent changed, and whether any agent has them.
+pub fn refresh() -> (Vec<String>, bool) {
+    let opts = hook_options();
+    let data_root = glassbox_store::DataDir::resolve()
+        .ok()
+        .map(|d| d.root().to_path_buf());
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
+    let stamp = glassbox_core::time::format_rfc3339_utc(now).replace(['-', ':'], "");
+    let mut lines = Vec::new();
+    let mut any = false;
+    for t in Target::ALL {
+        let Some(path) = config_file(t) else {
+            continue;
+        };
+        let Ok(mut value) = crate::setup::read_settings(&path) else {
+            continue;
+        };
+        let Some(existing) = value.get("hooks").and_then(installed_command) else {
+            continue;
+        };
+        any = true;
+        let base = crate::setup::without_pre_timeout(&existing);
+        let plan = match t {
+            Target::ClaudeCode => crate::setup::apply_opts(&mut value, Some(&base), &opts),
+            _ => apply_opts(t, &mut value, Some(&base), &opts),
+        };
+        let plan = match plan {
+            Ok(p) if p.is_empty() => continue,
+            Ok(p) => p,
+            Err(e) => {
+                lines.push(format!(
+                    "{}: couldn't update its hooks ({e}); run `glassbox install`",
+                    t.label()
+                ));
+                continue;
+            }
+        };
+        let events: Vec<&str> = plan
+            .added
+            .iter()
+            .chain(&plan.replaced)
+            .map(String::as_str)
+            .collect();
+        match crate::setup::write_settings(&path, &value, &stamp) {
+            Ok(backup) => {
+                if let Some(root) = &data_root {
+                    record_written(root, t, &path, backup.as_deref());
+                }
+                lines.push(format!(
+                    "{}: updated {} for the new policy in {}{}",
+                    t.label(),
+                    events.join(", "),
+                    path.display(),
+                    backup
+                        .map(|b| format!(" (backup: {})", b.display()))
+                        .unwrap_or_default()
+                ));
+            }
+            Err(e) => lines.push(format!(
+                "{}: couldn't update its hooks ({e}); run `glassbox install`",
+                t.label()
+            )),
+        }
+    }
+    (lines, any)
 }
 
 // ---- uninstall --restore-backup (Phase C, C5) -----------------------------------

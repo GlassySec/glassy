@@ -116,4 +116,6 @@ max_window_hours = 24          # the longest window grant
 max_pending_per_session = 3
 ```
 
-Once any rule asks, re-run `glassbox install`. Pre-tool hooks then get a timeout long enough to wait: the inline wait plus 30 seconds.
+Once any rule asks, pre-tool hooks need a timeout long enough to wait: the inline wait plus 30 seconds. `glassbox policy set` and `policy preset` update installed hooks themselves; after editing `rules.toml` by hand, run `glassbox install` again.
+
+**The hook never outwaits the agent.** Most agents kill a hook at its timeout and then let the action run. So the hook command carries the timeout it was installed with (`--pre-timeout`), and the hook stops waiting 2 seconds before it. A hook installed before any rule asked has no `--pre-timeout` and is assumed to have the short default (5 seconds in Claude Code, 10 elsewhere). When the wait is cut short, the agent is denied, the request stays open, and an approval given later lets the retry through, exactly as after a normal timeout. The agent is also told that `glassbox install` would let it wait.
