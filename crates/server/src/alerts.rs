@@ -451,3 +451,77 @@ mod tests {
         ));
     }
 }
+
+/// A Slack message asking the team to answer an approval request (C8b),
+/// linking to the server's Approvals page. Everything from the request is
+/// escaped: the summary is agent-influenced.
+pub fn approval_slack_body(
+    a: &glassbox_store::team::approvals::TeamApproval,
+    origin: &str,
+) -> String {
+    let text = format!(
+        "*Approval requested* by {} ({})\n{}\n```{}```\n<{}/approvals|Answer in glassbox>",
+        slack_escape(&cap(&a.requester, 100)),
+        slack_escape(&cap(&a.agent, 40)),
+        slack_escape(&cap(&a.why, 300)),
+        slack_escape(&cap(&a.summary, 300)).replace("```", "'''"),
+        slack_escape(origin).replace('|', "%7C"),
+    );
+    json!({ "text": text, "unfurl_links": false, "unfurl_media": false }).to_string()
+}
+
+/// Tell the organization's Slack destinations about a team approval
+/// request, in the background.
+pub fn notify_approval(
+    destinations: Vec<Destination>,
+    approval: glassbox_store::team::approvals::TeamApproval,
+    origin: String,
+    allow_private: bool,
+) {
+    let slack: Vec<Destination> = destinations
+        .into_iter()
+        .filter(|d| d.kind == DestinationKind::Slack)
+        .collect();
+    if slack.is_empty() {
+        return;
+    }
+    let _ = std::thread::Builder::new()
+        .name("glassbox-approval-alert".into())
+        .spawn(move || {
+            let agent = agent();
+            let body = approval_slack_body(&approval, &origin);
+            for d in &slack {
+                if check_url(&d.url, allow_private).is_ok() {
+                    post(&agent, d, &body, &[]);
+                }
+            }
+        });
+}
+
+#[cfg(test)]
+mod approval_tests {
+    #[test]
+    fn approval_messages_escape_agent_text() {
+        let a = glassbox_store::team::approvals::TeamApproval {
+            id: "apr_1".into(),
+            requester_id: "u_1".into(),
+            requester: "Dev <!channel>".into(),
+            device_id: "d".into(),
+            agent: "codex".into(),
+            session: "s".into(),
+            project: None,
+            kind: "shell_command".into(),
+            tool: None,
+            summary: "curl <https://evil.example.test|click> ```".into(),
+            why: "Sends a secret & more".into(),
+            rules: vec![],
+            created: 0,
+            expires: 1,
+            status: "pending".into(),
+        };
+        let body = super::approval_slack_body(&a, "https://glassbox.example.test");
+        assert!(!body.contains("<!channel>") && !body.contains("<https://evil"));
+        assert!(body.contains("&lt;!channel&gt;") && body.contains("&amp;"));
+        assert!(body.contains("<https://glassbox.example.test/approvals|Answer in glassbox>"));
+    }
+}

@@ -279,3 +279,117 @@ fn native_prompt_outcomes_are_inferred_and_ask_via_glassbox_skips_the_prompt() -
     );
     Ok(())
 }
+
+/// Team approvals (C8b): with `ask_via = "team"` from the organization's
+/// policy, only an answer signed by the team server's key (pinned at login)
+/// lets the action through; local answers and forged ones don't.
+#[test]
+fn team_requests_accept_only_answers_signed_by_the_pinned_key() -> R {
+    use glassbox_core::approval::TeamAnswer;
+    use glassbox_core::org_policy::OrgPolicy;
+    let d = data(true)?;
+    let org_key = ed25519_dalek::SigningKey::from_bytes(&[7u8; 32]);
+    std::fs::write(
+        d.root.join("team.json"),
+        json!({"server": "https://glassbox.example.test", "token": "t", "device_id": "dev_1",
+               "org": "acme", "policy_key": hex::encode(org_key.verifying_key().as_bytes())})
+        .to_string(),
+    )?;
+    let mut doc = OrgPolicy {
+        org: "acme".into(),
+        version: 1,
+        policy: "[decisions]\n\"rce.pipe-to-shell\" = { decision = \"ask\", ask_via = \"team\" }\n"
+            .into(),
+        exemptions: vec![],
+        allow_pause: true,
+        created_at: 1,
+        signature: String::new(),
+    };
+    doc.sign(&org_key);
+    glassbox_store::org::save(&d.root, &doc)?;
+
+    // The hook asks the team: nothing local can answer.
+    let r = run(&d, call("s-team", RISKY));
+    assert_eq!(r.exit_code, 2, "{}", stderr(&r));
+    assert!(stderr(&r).contains("team"), "{}", stderr(&r));
+    let k = key(&d.root)?;
+    assert!(
+        approval::pending(&d.root, &k, now()).is_empty(),
+        "not for local answers"
+    );
+    let req = approval::pending_team(&d.root, &k, now())
+        .pop()
+        .ok_or("a team request")?;
+    assert!(
+        approval::answer(
+            &d.root,
+            &req.id,
+            Verdict::Approved,
+            Scope::Once,
+            None,
+            "terminal",
+            "me",
+            0,
+            now()
+        )
+        .is_err(),
+        "glassbox approve can't answer a team request"
+    );
+
+    let answer = |key: &ed25519_dalek::SigningKey, action_key: &str| {
+        let mut a = TeamAnswer {
+            org: "acme".into(),
+            device_id: "dev_1".into(),
+            id: req.id.clone(),
+            action_key: action_key.into(),
+            session: req.session.clone(),
+            verdict: Verdict::Approved,
+            scope: Scope::Session,
+            until: None,
+            approver: "Admin".into(),
+            answered_at: now(),
+            sig: String::new(),
+        };
+        a.sign(key);
+        a
+    };
+    // Signed by another key, or for another action: refused.
+    let stranger = ed25519_dalek::SigningKey::from_bytes(&[8u8; 32]);
+    assert!(
+        approval::record_team_answer(&d.root, answer(&stranger, &req.action_key), now()).is_err()
+    );
+    assert!(approval::record_team_answer(&d.root, answer(&org_key, "other"), now()).is_err());
+
+    // A forged answer file (MAC'd with the local key, no team signature)
+    // doesn't count either.
+    let mut forged = glassbox_core::approval::Answer {
+        id: req.id.clone(),
+        verdict: Verdict::Approved,
+        scope: Scope::Session,
+        until: None,
+        channel: "team".into(),
+        answerer: "me".into(),
+        answered_at: now(),
+        suspicious: false,
+        team: None,
+        mac: String::new(),
+    };
+    forged.sign(&k);
+    let answer_file = d
+        .root
+        .join("approvals")
+        .join(format!("{}.answer.json", req.id));
+    std::fs::write(&answer_file, serde_json::to_vec(&forged)?)?;
+    assert_eq!(
+        run(&d, call("s-team", RISKY)).exit_code,
+        2,
+        "forged answer ignored"
+    );
+    std::fs::remove_file(&answer_file)?;
+
+    // The real one: the retry goes through, and says who approved it.
+    approval::record_team_answer(&d.root, answer(&org_key, &req.action_key), now())?;
+    let r = run(&d, call("s-team", RISKY));
+    assert_eq!(r.exit_code, 0, "{}", stderr(&r));
+    Ok(())
+}

@@ -29,7 +29,7 @@ pub struct ExemptionRequest {
 
 impl Control {
     /// The organization's policy signing key, created on first use.
-    fn policy_signing_key(&self, org: &str) -> Result<SigningKey, Error> {
+    pub(super) fn policy_signing_key(&self, org: &str) -> Result<SigningKey, Error> {
         let cipher = self
             .org_cipher(org)?
             .ok_or_else(|| Error::Db(format!("organization {org} has no data key")))?;

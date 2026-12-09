@@ -944,3 +944,20 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
        - new problem kinds: `key_changed`, `bad_checkpoint`, `checkpoint_mismatch`, `truncated`.
      - **Org schema upgrades:** new org tables are created with `IF NOT EXISTS` DDL (`migrations-pg/0003_anchoring.sql`), applied when an org is created and once per process to existing orgs on first connection. This avoids a version-numbered org migration runner for additive tables.
      - **Not in C8a:** a team UI for policy, exemptions and receipts (CLI only for now), team approvals, and managed install (all C8b).
+
+## Phase C, milestone C8b (part 1): team approvals
+
+153. **Team approvals reuse the local request files. `glassbox up` is the only process that talks to the server. The organization's policy key signs answers. Owners and admins other than the requester answer** (`docs/approvals.md` → Team approvals).
+     - **No network in the hook.** The plan had the hook call the server with the device token. Instead the hook writes a MAC'd request marked `via = "team"` and waits as it already does. `glassbox up`, which holds the device token and already syncs, forwards it every 2 s and brings back the answer.
+       - This keeps the token out of every hook process and out of the hook's latency budget.
+       - It needs `up` running, which local approvals already require.
+     - **The trust boundary is the server's signature, checked in the hook.** A team request's answer counts only if `TeamAnswer.verify_for` passes: the key pinned at login, and the same request id, action key and session.
+       - The answer's verdict, scope and window must equal the signed ones.
+       - `glassbox approve` and the local page refuse team requests. A locally MAC'd answer file without the signature is ignored.
+       - The signed bytes are domain-separated (`"context": "glassbox-team-approval-v1"`) from policy documents.
+     - **One org key, not two.** The policy key (C8a) also signs answers. A second "approval answer key" would need its own pinning and rotation for no gain: whoever can sign policy can already turn the ask off.
+     - **Who answers:** owners and admins, never the requester. A per-rule approver role ("required approver roles" in the plan) is left for later; it needs a policy-schema field and UI.
+     - **Bounds on the server:** at most 1 hour open, 20 open requests per device, 24-hour windows, and size limits on the forwarded text. Answers are written once (a conditional `UPDATE`) and logged in the access log.
+     - **Slack gets a message with a link**, escaped like alerts. Answering in Slack (interactive buttons) stays a later option (D16).
+     - **Compose e2e:** CI's Docker job now runs the round trip: policy push, alice's hook waits, her `up` forwards, a member is refused the list, the admin approves, and the hook exits 0.
+     - **Fix found by the e2e:** `sync` returned early on a computer with no database and never fetched the policy.

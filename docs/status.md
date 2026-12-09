@@ -1,6 +1,6 @@
 # Status and handoff
 
-_Last updated: 2026-12-09: **Phase C is in progress. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `glassbox install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `glassbox hook-fields`. C1c (latency, DECISIONS #140) is done on Linux, with macOS and Windows measured in CI. C4 (self-protection, DECISIONS #141 and #142) is done: the guard (C4a), and hook integrity in `doctor`, the settings watcher and enforcement gaps (C4b). C2 (provenance, DECISIONS #143) is done: the hero rule blocks a secret sent after a prompt injection, and tampering with a session's history is detected. C3 (informed approvals, DECISIONS #144 and #145) is done: glassbox asks through the Approvals page, notifications and `glassbox approve` when the agent can't. C6 (simulator and presets, DECISIONS #146) is done. C7 (SIEM framework, destinations and the Sigma content pack, DECISIONS #147 to #149) is done. C5 (install and coverage, Copilot CLI, DECISIONS #150) is done. C9 (evidence bundles, canaries, AARM self-assessment, DECISIONS #151) is done. C8a (signed team policy, exemptions, receipt sync and checkpoint anchoring, DECISIONS #152) is done. C8b (team approvals and managed install) is next.**_
+_Last updated: 2026-12-09: **Phase C is in progress. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `glassbox install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `glassbox hook-fields`. C1c (latency, DECISIONS #140) is done on Linux, with macOS and Windows measured in CI. C4 (self-protection, DECISIONS #141 and #142) is done: the guard (C4a), and hook integrity in `doctor`, the settings watcher and enforcement gaps (C4b). C2 (provenance, DECISIONS #143) is done: the hero rule blocks a secret sent after a prompt injection, and tampering with a session's history is detected. C3 (informed approvals, DECISIONS #144 and #145) is done: glassbox asks through the Approvals page, notifications and `glassbox approve` when the agent can't. C6 (simulator and presets, DECISIONS #146) is done. C7 (SIEM framework, destinations and the Sigma content pack, DECISIONS #147 to #149) is done. C5 (install and coverage, Copilot CLI, DECISIONS #150) is done. C9 (evidence bundles, canaries, AARM self-assessment, DECISIONS #151) is done. C8a (signed team policy, exemptions, receipt sync and checkpoint anchoring, DECISIONS #152) is done. C8b part 1 (team approvals, DECISIONS #153) is done; C8b part 2 (managed install for MDM) is next.**_
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For Phase C, start with the next section.
 
 ## Resume here: Phase C (state at end of 2026-12-07)
@@ -26,7 +26,8 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
   - **C5 is done** (DECISIONS #150): Copilot CLI, `uninstall --restore-backup`, `coverage` (`crates/hooks/src/coverage.rs`, `docs/enforcement-coverage.md`), `discover` (`crates/cli/src/discover.rs`).
   - **C9 is done** (DECISIONS #151): `crates/store/src/evidence.rs`, `crates/verify/` (lib, CLI, `verify.html`), `crates/core/src/canary.rs`, `docs/evidence-format.md`, `docs/aarm.md`.
   - **C8a is done** (DECISIONS #152): `crates/core/src/org_policy.rs`, `RuleSet::load_layers`, `crates/store/src/org.rs`, `crates/store/src/team/policy.rs`, sync receipts and anchoring in `crates/store/src/sync.rs`, `docs/team-policy.md`.
-  - **Next: C8b** (team approvals, `install --managed`, `doctor --managed`, MDM docs). Fix anything `hook-fields` shows as different when the maintainer reports.
+  - **C8b part 1 is done** (DECISIONS #153): team approvals (`crates/store/src/team/approvals.rs`, `TeamAnswer` in `crates/core/src/approval.rs`, `team_approvals_once` in `crates/cli/src/login.rs`, `web/src/pages/TeamApprovalsPage.tsx`).
+  - **Next: C8b part 2** (`install --managed`, `doctor --managed`, MDM docs and sample profiles). Fix anything `hook-fields` shows as different when the maintainer reports.
 - **V1 Phases A and B are done** (see "Earlier handoff" below). Nothing in Phase C changes them yet.
 - **Read in this order:**
   1. `docs/plan-phase-c.md`, the design. Its last three sections ("Milestones", "Decisions (adopted 2026-12-07)", "What Phase C does not do") are the short version.
@@ -68,7 +69,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
 | 11 | C5 `uninstall`, generated coverage table, `discover`, Copilot CLI | L | **Done** (#150) |
 | 12 | C9 evidence bundle, verifier, canaries, `docs/aarm.md` | M | **Done** (#151) |
 | 13 | C8a signed team policy layers | L | **Done** (#152) |
-| 14 | C8b team approvals, managed (MDM) install | L | not started |
+| 14 | C8b team approvals, managed (MDM) install | L | team approvals done (#153); managed install next |
 | 15 | C10 Phase C definition-of-done check | S | not started |
 
 The "done when" for each milestone is in the plan's milestone table, and the Phase C definition of done follows it.
@@ -96,7 +97,7 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
    - **Its done-when:** `crates/cli/tests/enforce.rs`, the real binary blocking `cat ~/.ssh/id_rsa` at `block`, allowing and flagging it at `observe`, with the decision in the ledger.
    - **Golden protocol tests:** `crates/hooks/tests/claude.rs`.
 2. **Changing a decision is still possible.** Append a new DECISIONS entry before the milestone that depends on it starts. Don't edit #124–#138, because DECISIONS is append-only. Then update the plan to match.
-3. **C1b's code is done, C1c, C4, C2, C3, C6, C7, C5, C9 and C8a are done, and C8b is next.** It needs the dev container; check `GLASSBOX_IN_CONTAINER` first.
+3. **C1b's code is done, C1c, C4, C2, C3, C6, C7, C5, C9, C8a and C8b's team approvals are done, and managed install (C8b part 2) is next.** It needs the dev container; check `GLASSBOX_IN_CONTAINER` first.
    - **Where C1b lives:** protocols in `crates/hooks/src/agents.rs`, the runtime in `run_for`, `install` in `crates/cli/src/install.rs`, and `hook-fields` in `crates/cli/src/policy.rs`.
    - **Its tests:** `crates/hooks/tests/agents.rs` (golden), and `crates/cli/tests/enforce.rs` (install, then the real binary as each agent's hook).
    - **When the maintainer shares `hook-fields` output:** adjust the parsers (`codex_action`, `cursor_action`, `gemini_action`) and add golden cases built from the reported field names, never from raw payloads.

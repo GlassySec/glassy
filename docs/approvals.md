@@ -57,7 +57,7 @@ Each layer below is bypassable by something on its own; together they cover ever
 5. **`glassbox approve` won't run under an agent:** it refuses when a parent process is a known agent (Linux and macOS; best effort).
 6. **Answers record how they were given:** channel, OS user, and time to answer. An answer given within 2 seconds of the request is marked suspicious.
 
-**Limit:** an agent that drives your desktop (computer use) can do what you can. Where that matters, team approval by a different person comes in C8.
+**Limit:** an agent that drives your desktop (computer use) can do what you can. Where that matters, use team approval: a different person answers on the team server (below).
 
 ## Choosing who asks
 
@@ -68,7 +68,23 @@ A rule can insist that glassbox asks, even where the agent has its own prompt. g
 "rce.pipe-to-shell" = { decision = "ask", ask_via = "glassbox" }
 ```
 
-`ask_via` is `native` (the default: the agent's prompt where it has one), `glassbox`, or `team` (the team server, C8; until then the same as `glassbox`).
+`ask_via` is `native` (the default: the agent's prompt where it has one), `glassbox`, or `team` (a teammate answers on the team server; below). On a computer that isn't logged in to a team server, `team` is the same as `glassbox`.
+
+## Team approvals
+
+With `ask_via = "team"`, usually set in the organization's policy ([team-policy.md](team-policy.md)), someone other than the developer decides:
+
+1. The hook records the request as a **team request** and waits (up to `inline_wait_secs`).
+2. `glassbox up` forwards it to the team server with the computer's device token. The code and the local MAC stay on the computer. The hook itself never touches the network.
+3. The server shows it on its **Approvals** page to the organization's owners and admins, and posts a Slack message with a link to each Slack destination. Text from the request is escaped, never a mention or a link.
+4. **Someone other than the requester** answers. The requester sees their own request but can't answer it, members can't answer, and a request is answered once. The answer is logged in the access log.
+5. The server **signs the answer** with the organization's policy key. `glassbox up` brings it back, and the hook accepts it only if the signature verifies with the key pinned at `glassbox login` and it names the same request, action and session.
+
+- **Nothing local can answer a team request.** `glassbox approve` and the local Approvals page refuse it. An answer file written with the local approval key but without the server's signature is ignored. An answer that fails verification is recorded as `team_answer_invalid`.
+- **If nobody answers in time,** the agent is told a teammate was asked and to retry after approval, as for local requests. A late approval lets the retry through.
+- **Limits:** requests stay open at most an hour on the server, a device can have 20 open, and a `window` grant lasts up to 24 hours.
+- **What the server sees:** the redacted summary, the "why", the rules, the agent, session id and project path. That is the same as a synced decision receipt.
+- **Not yet:** answering from Slack itself (interactive buttons need an inbound, signed Slack endpoint; D16), and per-rule approver roles. Owners and admins answer everything.
 
 ## Answers at the agent's own prompt
 

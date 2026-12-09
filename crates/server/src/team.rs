@@ -41,6 +41,7 @@ const DEVICE_CLIENT_PATHS: &[&str] = &[
     "/api/v1/device/logout",
     "/api/v1/sync",
     "/api/v1/exemptions",
+    "/api/v1/device/approvals",
 ];
 /// Device logins that may be started per minute (server-wide).
 const MAX_DEVICE_STARTS_PER_MIN: u32 = 60;
@@ -130,6 +131,10 @@ pub fn router(team: TeamState) -> std::io::Result<Router> {
         .route("/api/v1/policy", get(policy_current))
         .route("/api/v1/policy/key", get(policy_key))
         .route("/api/v1/exemptions", post(exemption_request))
+        .route("/api/v1/device/approvals", post(device_approval_request))
+        .route("/api/v1/device/approvals/{id}", get(device_approval_answer))
+        .route("/api/v1/team/approvals", get(team_approvals))
+        .route("/api/v1/team/approvals/{id}", post(team_approval_answer))
         .route(
             "/api/v1/sync",
             post(sync_upload).layer(axum::extract::DefaultBodyLimit::max(MAX_SYNC_BODY)),
@@ -826,6 +831,165 @@ async fn exemption_request(
         // Validation messages are written for the requester.
         Ok(Err(glassbox_store::Error::Db(m))) if !m.starts_with("postgres") => {
             json_error(StatusCode::BAD_REQUEST, &m)
+        }
+        _ => json_error(StatusCode::INTERNAL_SERVER_ERROR, "server error"),
+    }
+}
+
+// ---- team approvals (Phase C, C8b) -----------------------------------------
+
+/// A laptop's `glassbox up` forwards a team approval request.
+async fn device_approval_request(
+    State(team): State<TeamState>,
+    headers: HeaderMap,
+    body: axum::Json<glassbox_core::approval::Request>,
+) -> Response {
+    let dev = match device_of(&team, &headers).await {
+        Ok(d) => d,
+        Err(resp) => return resp,
+    };
+    let req = body.0;
+    let t = team.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let ctl = &t.0.control;
+        ctl.create_team_approval(&dev.org_id, &dev.device_id, &dev.user_id, &req)?;
+        if let Some(a) = ctl
+            .team_approvals(&dev.org_id)?
+            .into_iter()
+            .find(|a| a.id == req.id && a.status == "pending")
+        {
+            crate::alerts::notify_approval(
+                ctl.destinations(&dev.org_id)?,
+                a,
+                t.0.cfg.public_origin.clone(),
+                t.0.cfg.allow_private_destinations,
+            );
+        }
+        Ok::<_, glassbox_store::Error>(())
+    })
+    .await;
+    match res {
+        Ok(Ok(())) => StatusCode::CREATED.into_response(),
+        Ok(Err(glassbox_store::Error::Db(m))) if m.starts_with("approval:") => {
+            json_error(StatusCode::BAD_REQUEST, &m)
+        }
+        _ => json_error(StatusCode::INTERNAL_SERVER_ERROR, "server error"),
+    }
+}
+
+/// The signed answer to one of the calling device's requests (204: none yet).
+async fn device_approval_answer(
+    State(team): State<TeamState>,
+    headers: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+) -> Response {
+    let dev = match device_of(&team, &headers).await {
+        Ok(d) => d,
+        Err(resp) => return resp,
+    };
+    let t = team.clone();
+    match blocking(move || {
+        t.0.control
+            .team_approval_answer(&dev.org_id, &dev.device_id, &id)
+    })
+    .await
+    {
+        Err(resp) => resp,
+        Ok(None) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Some(a)) => axum::Json(a).into_response(),
+    }
+}
+
+/// The selected organization's team approval requests (owners and admins).
+async fn team_approvals(State(team): State<TeamState>, headers: HeaderMap) -> Response {
+    let login = match signed_in(&team, &headers).await {
+        Ok(l) => l,
+        Err(resp) => return resp,
+    };
+    let Some(org) = login.org_id else {
+        return json_error(StatusCode::CONFLICT, "select an organization first");
+    };
+    let t = team.clone();
+    let uid = login.user.id.clone();
+    match blocking(move || {
+        let ctl = &t.0.control;
+        match ctl.role(&org, &uid)? {
+            Some(Role::Owner | Role::Admin) => Ok(Some(ctl.team_approvals(&org)?)),
+            _ => Ok(None),
+        }
+    })
+    .await
+    {
+        Err(resp) => resp,
+        Ok(None) => json_error(
+            StatusCode::FORBIDDEN,
+            "only owners and admins answer approvals",
+        ),
+        Ok(Some(list)) => {
+            axum::Json(json!({ "approvals": list, "me": login.user.id })).into_response()
+        }
+    }
+}
+
+#[derive(Deserialize)]
+struct TeamAnswerBody {
+    verdict: glassbox_core::approval::Verdict,
+    #[serde(default)]
+    scope: glassbox_core::approval::Scope,
+    #[serde(default)]
+    window_minutes: Option<i64>,
+    /// `navigator.webdriver` in the answering browser.
+    #[serde(default)]
+    automated: bool,
+}
+
+/// An owner or admin (not the requester) answers a team approval request.
+async fn team_approval_answer(
+    State(team): State<TeamState>,
+    headers: HeaderMap,
+    UrlPath(id): UrlPath<String>,
+    body: axum::Json<TeamAnswerBody>,
+) -> Response {
+    let login = match signed_in(&team, &headers).await {
+        Ok(l) => l,
+        Err(resp) => return resp,
+    };
+    let Some(org) = login.org_id else {
+        return json_error(StatusCode::CONFLICT, "select an organization first");
+    };
+    let b = body.0;
+    if b.automated {
+        return json_error(
+            StatusCode::FORBIDDEN,
+            "answers from an automated browser are refused",
+        );
+    }
+    let t = team.clone();
+    let uid = login.user.id.clone();
+    let res = tokio::task::spawn_blocking(move || {
+        let ctl = &t.0.control;
+        let a = ctl.answer_team_approval(
+            &org,
+            &id,
+            &uid,
+            b.verdict,
+            b.scope,
+            b.window_minutes.map(|m| m.saturating_mul(60_000)),
+        )?;
+        ctl.log_access(&org, &uid, &format!("approval-{}", b.verdict.as_str()), &id)?;
+        Ok::<_, glassbox_store::Error>(a)
+    })
+    .await;
+    match res {
+        Ok(Ok(a)) => axum::Json(json!({
+            "id": a.id,
+            "verdict": a.verdict.as_str(),
+            "scope": a.scope.as_str(),
+            "until": a.until,
+        }))
+        .into_response(),
+        Ok(Err(glassbox_store::Error::Db(m))) if m.starts_with("approval:") => {
+            json_error(StatusCode::CONFLICT, m.trim_start_matches("approval: "))
         }
         _ => json_error(StatusCode::INTERNAL_SERVER_ERROR, "server error"),
     }

@@ -150,6 +150,7 @@ pub enum PolicyCmd {
     Push {
         #[arg(long)]
         org: String,
+        /// The policy file (`-` reads standard input).
         file: PathBuf,
         /// Forbid `glassbox pause` on members' computers.
         #[arg(long)]
@@ -447,8 +448,14 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
                 file,
                 no_pause,
             } => {
-                let text = std::fs::read_to_string(&file)
-                    .with_context(|| format!("reading {}", file.display()))?;
+                let text = if file.as_os_str() == "-" {
+                    let mut t = String::new();
+                    std::io::Read::read_to_string(&mut std::io::stdin(), &mut t)?;
+                    t
+                } else {
+                    std::fs::read_to_string(&file)
+                        .with_context(|| format!("reading {}", file.display()))?
+                };
                 let doc = ctl.push_policy(&org, &text, !no_pause, None)?;
                 println!(
                     "published version {} of {org}'s policy ({} exemptions carried over{})",

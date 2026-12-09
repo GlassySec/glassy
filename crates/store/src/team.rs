@@ -19,6 +19,7 @@ use crate::crypto::{MasterKey, OrgCipher};
 use crate::{Error, pg};
 
 const SCHEMA: &str = "glassbox_control";
+pub mod approvals;
 /// Control-schema migrations, applied in order, each once.
 pub mod policy;
 
@@ -29,6 +30,7 @@ const MIGRATIONS: &[&str] = &[
     include_str!("../migrations-pg/control_0004.sql"),
     include_str!("../migrations-pg/control_0005.sql"),
     include_str!("../migrations-pg/control_0006.sql"),
+    include_str!("../migrations-pg/control_0007.sql"),
 ];
 /// Version of the control schema (`meta.control_schema_version`).
 pub const CONTROL_SCHEMA_VERSION: usize = MIGRATIONS.len();

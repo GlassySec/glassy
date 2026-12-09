@@ -613,6 +613,58 @@ export async function answerApproval(
   }
 }
 
+/** A team approval request (Phase C, C8b), as owners and admins see it. */
+export interface TeamApproval {
+  id: string;
+  requester_id: string;
+  requester: string;
+  device_id: string;
+  agent: string;
+  session: string;
+  project: string | null;
+  kind: string;
+  tool: string | null;
+  /** The action, redacted on the laptop; shown as inert text. */
+  summary: string;
+  why: string;
+  rules: string[];
+  created: number;
+  expires: number;
+  status: "pending" | "approved" | "denied" | "expired";
+}
+
+export interface TeamApprovalList {
+  approvals: TeamApproval[];
+  /** The signed-in user (who can't answer their own requests). */
+  me: string;
+}
+
+export function fetchTeamApprovals(): Promise<TeamApprovalList> {
+  return getJson<TeamApprovalList>("/api/v1/team/approvals");
+}
+
+/** Answer a team request. Returns an error message, or null on success. */
+export async function answerTeamApproval(
+  id: string,
+  approve: boolean,
+  scope: ApprovalScope,
+  windowMinutes?: number,
+): Promise<string | null> {
+  const resp = await postJson(`/api/v1/team/approvals/${encodeURIComponent(id)}`, {
+    verdict: approve ? "approved" : "denied",
+    scope,
+    window_minutes: windowMinutes,
+    automated: navigator.webdriver === true,
+  });
+  if (resp.ok) return null;
+  try {
+    const body = (await resp.json()) as { error?: string };
+    return body.error ?? `HTTP ${resp.status}`;
+  } catch {
+    return `HTTP ${resp.status}`;
+  }
+}
+
 /** What one rule would have done on the recorded history (Phase C, C6). */
 export interface RuleSimulation {
   rule_id: string;

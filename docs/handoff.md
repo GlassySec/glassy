@@ -1,10 +1,10 @@
 # Handoff: where Phase C stands and how to pick it up
 
-_Last updated: 2026-12-09, after C8a. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
+_Last updated: 2026-12-09, after C8b part 1 (team approvals). Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
 
 ## State
 
-- **Branch `main`.** C8a is the latest milestone; check `git log` and the latest CI run before going on.
+- **Branch `main`.** C8b part 1 (team approvals) is the latest milestone; check `git log` and the latest CI run before going on.
 - **The working tree is clean.**
 - **Phase C progress,** in the adopted order C1 → C4 → C2 → C3 → C6 → C7 → C5 → C9 → C8 → C10:
 
@@ -23,14 +23,15 @@ _Last updated: 2026-12-09, after C8a. Read this first, then `docs/status.md`, `d
 | C5: install and coverage, Copilot CLI | done | #150 | `crates/cli/src/{install,discover}.rs`, `crates/hooks/src/coverage.rs` |
 | C9: evidence, canaries, AARM | done | #151 | `crates/store/src/evidence.rs`, `crates/verify/`, `crates/core/src/canary.rs`, `docs/aarm.md` |
 | C8a: signed team policy, exemptions, anchoring | done | #152 | `crates/core/src/org_policy.rs`, `crates/store/src/{org.rs,team/policy.rs,sync.rs}`, `docs/team-policy.md` |
-| **C8b: team approvals, managed install** | **next** | | see below |
+| C8b part 1: team approvals | done | #153 | `crates/store/src/team/approvals.rs`, `crates/core/src/approval.rs` (`TeamAnswer`), `crates/cli/src/login.rs` (`team_approvals_once`), `web/src/pages/TeamApprovalsPage.tsx` |
+| **C8b part 2: managed install** | **next** | | see below |
 | C10 | not started | | `docs/plan-phase-c.md` → Milestones |
 
 User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass-catalog.md`, `provenance.md`, `approvals.md`.
 
-## Next: C8b, then C10
+## Next: C8b part 2, then C10
 
-C8b, from the plan's "Team and managed policy (C8)": team approvals (`ask_via = "team"`: the hook sends the request to the server with the device token, the server Approvals page with approvers by role, a Slack message with a link, the different-person rule, answers signed by a server key pinned at login and verified before the receipt), `install --managed` (each agent's managed configuration plus `/etc/glassbox/managed.toml` and its macOS and Windows equivalents), `doctor --managed`, MDM docs with sample profiles, and optionally fleet discovery reports at sync. A team UI for policy, exemptions and synced receipts was left out of C8a (CLI only; DECISIONS #152) and fits with C8b's server pages. Then C10: `docs/phase-c-dod.md`, mapping every Phase C done-when to its test.
+C8b part 2, from the plan's "Team and managed policy (C8)": `install --managed` (each agent's managed configuration plus `/etc/glassbox/managed.toml` and its macOS and Windows equivalents), `doctor --managed`, MDM docs with sample profiles, and optionally fleet discovery reports at sync. Team approvals are done (DECISIONS #153): `glassbox up` forwards, the hook checks the server's signature. A team UI for policy, exemptions and synced receipts is still CLI only (DECISIONS #152). Then C10: `docs/phase-c-dod.md`, mapping every Phase C done-when to its test.
 
 C8a building blocks to reuse: `Control::policy_signing_key` (seal a per-org key the same way for the approval-answer key), `upgrade_once` in `crates/store/src/pg.rs` (additive org tables go in `migrations-pg/0003_anchoring.sql` or a new `IF NOT EXISTS` file), `device_of` in `crates/server/src/team.rs` (device bearer auth), and `fetch_policy_key` in `crates/cli/src/login.rs` (pin at login).
 

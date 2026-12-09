@@ -44,6 +44,7 @@ fn ask(root: &Path) -> R<Ask> {
         rules: vec!["supply-chain.publish".into()],
         decision_id: "dec_1".into(),
         code: "424242".into(),
+        via: String::new(),
         mac: String::new(),
     };
     r.sign(&key);

@@ -1207,6 +1207,8 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
             "Syncing redacted activity to {team} (raw records stay here; `glassbox logout` stops it)."
         );
     }
+    // Team approvals (C8b): forwarded only while logged in.
+    login::spawn_team_approvals(dir.root().to_path_buf());
 
     let server = glassbox_server::start(&dir.db_path(), port)
         .with_context(|| format!("starting the local server on 127.0.0.1:{port}"))?;

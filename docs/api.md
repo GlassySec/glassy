@@ -156,3 +156,19 @@ Called by laptops with `Authorization: Bearer <device token>`:
 | `POST /api/v1/exemptions` `{rule, project?, until, reason}` | Requests an exemption for the device's user (`201 {id}`; `400 {error}` for an unknown rule, a missing reason, or more than 90 days). |
 
 Admins publish versions and decide on requests with `glassbox server policy` and `glassbox server exemptions` (`docs/team-policy.md`).
+
+### Team approvals (Phase C, C8b)
+
+Called by laptops (`glassbox up`) with the device token:
+
+| Endpoint | Does |
+|---|---|
+| `POST /api/v1/device/approvals` (a request as the hook wrote it, without its code and MAC) | Stores a team approval request for the device's user (`201`; idempotent per id; `400 {error}` if invalid or the device has 20 open). Posts to the organization's Slack destinations. |
+| `GET /api/v1/device/approvals/{id}` | The signed answer `{org, device_id, id, action_key, session, verdict, scope, until, approver, answered_at, sig}` once there is one, else `204`. Only the requesting device can read it. |
+
+Called by a signed-in browser (owners and admins of the selected organization; same-origin rules as above):
+
+| Endpoint | Does |
+|---|---|
+| `GET /api/v1/team/approvals` | `{me, approvals: [{id, requester_id, requester, device_id, agent, session, project, kind, tool, summary, why, rules, created, expires, status}]}` for the last 24 hours, newest first. `status` is `pending`, `approved`, `denied` or `expired`. Members get `403`. |
+| `POST /api/v1/team/approvals/{id}` `{verdict, scope, window_minutes?, automated}` | Answers (`200 {id, verdict, scope, until}`). `409 {error}` for your own request, a member, an expired or already answered request, or a window over 24 h. `403` if `automated` (`navigator.webdriver`). Logged in the access log. |

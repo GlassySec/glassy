@@ -131,6 +131,26 @@ pub fn load_answer(root: &Path, id: &str, key: &[u8]) -> Option<Answer> {
         .ok()
         .and_then(|b| serde_json::from_slice::<Answer>(&b).ok())
         .filter(|a| a.id == id && a.verify(key))
+        .filter(|a| team_answer_ok(root, id, key, a))
+}
+
+/// A `team` request's answer counts only with the team server's signature,
+/// checked against the key pinned at login and the request it answers
+/// (C8b). Local answers (`glassbox approve`, the local page) can't answer one.
+fn team_answer_ok(root: &Path, id: &str, key: &[u8], a: &Answer) -> bool {
+    let Some(r) = load_request(root, id, key) else {
+        return false;
+    };
+    if r.via != "team" {
+        return true;
+    }
+    let Some(t) = a.team.as_ref() else {
+        return false;
+    };
+    glassbox_store::org::pinned_key(root).is_some_and(|k| t.verify_for(&k, &r))
+        && t.verdict == a.verdict
+        && t.scope == a.scope
+        && t.until == a.until
 }
 
 fn used(root: &Path, id: &str) -> bool {
@@ -156,13 +176,74 @@ pub fn list(root: &Path, key: &[u8]) -> Vec<(Request, Option<Answer>, bool)> {
     out
 }
 
-/// Requests still waiting for an answer.
+/// Requests still waiting for a local answer (team requests wait for the
+/// team: see [`pending_team`]).
 pub fn pending(root: &Path, key: &[u8], now: i64) -> Vec<Request> {
     list(root, key)
         .into_iter()
-        .filter(|(r, a, _)| a.is_none() && now < r.expires)
+        .filter(|(r, a, _)| a.is_none() && now < r.expires && r.via != "team")
         .map(|(r, _, _)| r)
         .collect()
+}
+
+/// Team requests still waiting, for `glassbox up` to forward (C8b).
+pub fn pending_team(root: &Path, key: &[u8], now: i64) -> Vec<Request> {
+    list(root, key)
+        .into_iter()
+        .filter(|(r, a, _)| a.is_none() && now < r.expires && r.via == "team")
+        .map(|(r, _, _)| r)
+        .collect()
+}
+
+/// Record the team server's signed answer to a team request (C8b), after
+/// checking it against the pinned key and the request. Written by
+/// `glassbox up`; the hook re-checks the signature when it reads it.
+pub fn record_team_answer(
+    root: &Path,
+    team: glassbox_core::approval::TeamAnswer,
+    now: i64,
+) -> Result<Answer, HookError> {
+    let key = key(root, false)?.ok_or(HookError::BadState("approval key"))?;
+    let request =
+        load_request(root, &team.id, &key).ok_or(HookError::BadState("unknown request"))?;
+    let pinned = glassbox_store::org::pinned_key(root)
+        .ok_or(HookError::BadState("no team policy key is pinned"))?;
+    if request.via != "team" || !team.verify_for(&pinned, &request) {
+        return Err(HookError::BadState(
+            "the team answer isn't signed by the pinned key for this request",
+        ));
+    }
+    if load_answer(root, &team.id, &key).is_some() {
+        return Err(HookError::BadState("the request was already answered"));
+    }
+    let mut a = Answer {
+        id: team.id.clone(),
+        verdict: team.verdict,
+        scope: team.scope,
+        until: team.until,
+        channel: "team".into(),
+        answerer: team.approver.clone(),
+        answered_at: team.answered_at,
+        suspicious: false,
+        team: Some(team),
+        mac: String::new(),
+    };
+    a.sign(&key);
+    write_atomic(&answer_path(root, &a.id), &serde_json::to_vec(&a)?)?;
+    let receipt = ApprovalReceipt {
+        verdict: Some(a.verdict),
+        scope: Some(a.scope),
+        channel: "team".into(),
+        answerer: a.answerer.clone(),
+        answer_ms: Some(now.saturating_sub(request.created)),
+        ..receipt_for(&request, "answered", now)?
+    };
+    record(
+        root,
+        &crate::agent_spool_name(&request.agent, &request.session),
+        receipt,
+    );
+    Ok(a)
 }
 
 /// Record a person's answer (from `glassbox approve`, later the UI), and
@@ -181,6 +262,11 @@ pub fn answer(
 ) -> Result<Answer, HookError> {
     let key = key(root, false)?.ok_or(HookError::BadState("approval key"))?;
     let request = load_request(root, id, &key).ok_or(HookError::BadState("unknown request"))?;
+    if request.via == "team" {
+        return Err(HookError::BadState(
+            "your team answers this request on the team server",
+        ));
+    }
     if now >= request.expires {
         return Err(HookError::BadState("the request expired"));
     }
@@ -197,6 +283,7 @@ pub fn answer(
         answered_at: now,
         // A person needs time to read what they approve.
         suspicious: now.saturating_sub(shown_at) < 2_000,
+        team: None,
         mac: String::new(),
     };
     if a.scope == Scope::Window && a.until.is_none() {
@@ -280,6 +367,8 @@ pub struct Ask<'a> {
     pub why: String,
     /// The agent will show its own prompt.
     pub native: bool,
+    /// Only the team server can answer (`ask_via = "team"`, logged in).
+    pub team: bool,
     pub settings: Settings,
 }
 
@@ -438,6 +527,12 @@ pub fn decide(root: &Path, ask: &Ask<'_>, now: i64) -> Flow {
     if let Ok(rc) = receipt_for(&request, "timed_out", now_ms()) {
         record(root, ask.spool_file, rc);
     }
+    if ask.team {
+        return Flow::Deny(format!(
+            "Approval requested from the user's team (id {}). Tell the user what you need and why, then stop. If a teammate approves, retry the same action.",
+            request.id
+        ));
+    }
     Flow::Deny(format!(
         "Approval requested (id {}). Tell the user what you need and why, then stop. If they approve, retry the same action.",
         request.id
@@ -475,6 +570,11 @@ fn create(
         rules: ask.rules.clone(),
         decision_id: ask.decision_id.to_owned(),
         code: format!("{:06}", code_bytes % 1_000_000),
+        via: if ask.team {
+            "team".into()
+        } else {
+            String::new()
+        },
         mac: String::new(),
     };
     r.sign(key);

@@ -194,7 +194,8 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] A tested Sigma detection pack (`content/`), with pipelines for Splunk, Sentinel and Elastic.
 - [x] Signed evidence bundles with a standalone verifier (`glassbox-verify`, `verify.html`), canary files, and an AARM self-assessment ([docs/aarm.md](docs/aarm.md)).
 - [x] Signed team policy: an organization's policy floor (signed, pinned at login, verified at sync), exemptions with expiry, decisions and approvals synced, and checkpoint anchoring that detects a chain cut back after a sync ([docs/team-policy.md](docs/team-policy.md)).
-- [ ] Team approvals and managed installs.
+- [x] Team approvals: a rule can send an `ask` to the team; an owner or admin other than the requester answers on the team server (Slack gets a link), and the requester's computer accepts only the server's signed answer ([docs/approvals.md](docs/approvals.md)).
+- [ ] Managed installs for MDM (`install --managed`, `doctor --managed`).
 
 **Later**
 - [ ] External witnesses for the ledger (timestamping or transparency logs).

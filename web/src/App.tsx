@@ -20,6 +20,7 @@ import { OverviewPage } from "@/pages/OverviewPage";
 import { ChainPage } from "@/pages/ChainPage";
 import { ToolsPage } from "@/pages/ToolsPage";
 import { ApprovalsPage } from "@/pages/ApprovalsPage";
+import { TeamApprovalsPage } from "@/pages/TeamApprovalsPage";
 import { DevicePage } from "@/pages/DevicePage";
 import { AccessLogPage, DevicesPage } from "@/pages/TeamPages";
 import { SignInForm } from "@/components/SignInForm";
@@ -37,6 +38,7 @@ function Routes({ team }: { team: TeamMe | null }) {
   if (!team && path === "/approvals") return <ApprovalsPage />;
   if (team && path === "/devices") return <DevicesPage />;
   if (team && isAdmin(team) && path === "/access-log") return <AccessLogPage />;
+  if (team && isAdmin(team) && path === "/approvals") return <TeamApprovalsPage />;
   const ch = matchPath("/chain/:id", path);
   if (ch?.id) return <ChainPage key={ch.id} id={ch.id} />;
   const s = matchPath("/sessions/:id", path);
@@ -70,7 +72,10 @@ function teamNav(team: TeamMe | null) {
   const extra: { to: string; label: string; match: (p: string) => boolean }[] = [
     { to: "/devices", label: "Computers", match: (p: string) => p === "/devices" },
   ];
-  if (isAdmin(team)) extra.push({ to: "/access-log", label: "Access log", match: (p: string) => p === "/access-log" });
+  if (isAdmin(team)) {
+    extra.push({ to: "/approvals", label: "Approvals", match: (p: string) => p === "/approvals" });
+    extra.push({ to: "/access-log", label: "Access log", match: (p: string) => p === "/access-log" });
+  }
   return [...NAV, ...extra];
 }
 

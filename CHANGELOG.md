@@ -34,6 +34,8 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 - Exemptions: `glassbox exempt request --rule … --for 7d --reason …`, granted or denied with `glassbox server exemptions`; a grant ships in the next signed version, expires on its own, and every affected decision names it.
 - Sync now carries decision, approval and integrity receipts, and signed checkpoints with the device's key: the server pins the key, verifies checkpoints, and reports a chain cut back and rewritten below a signed head (`truncated`), forged checkpoints and key changes.
 - `glassbox policy test` now layers the organization's policy, canaries and exemptions exactly as the hook does (it used to read only `rules.toml`). Decision receipts record the org policy version.
+- Team approvals: `ask_via = "team"` sends an ask to the team server, forwarded by `glassbox up` (the hook never touches the network). Owners and admins other than the requester answer on the server's new Approvals page (Slack destinations get a link); the answer is signed with the organization's key and the requester's computer accepts nothing else for that request. `glassbox server policy push -` reads the policy from standard input.
+- Fix: `glassbox sync` on a computer with nothing imported yet now still fetches the organization's policy.
 
 ### Team server (V1, feature-complete; see docs/team-server.md and docs/v1-dod.md)
 - Storage interfaces, so the same API and UI read from SQLite or Postgres; a Postgres backend (one schema per organization) tested for identical results against SQLite; S3-compatible blob storage (AWS S3, R2, MinIO) with integrity checks on every read.

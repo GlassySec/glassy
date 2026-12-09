@@ -790,6 +790,15 @@ pub fn run_for(
                     .collect::<Vec<_>>(),
             ) == glassbox_core::policy::AskVia::Native
                 && agents::native_ask(agent, &value, payload),
+            team: rules.ask_via(
+                &outcome
+                    .verdict
+                    .rules
+                    .iter()
+                    .map(|r| r.id.clone())
+                    .collect::<Vec<_>>(),
+            ) == glassbox_core::policy::AskVia::Team
+                && glassbox_store::org::pinned_key(root).is_some(),
             settings: rules.approvals(),
         };
         let resolved = match approval::decide(root, &ask, now) {

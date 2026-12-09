@@ -91,6 +91,9 @@ pub struct Request {
     /// where a person sees it (`glassbox up`'s terminal, the UI, the
     /// notification); never in anything the agent receives.
     pub code: String,
+    /// `team`: only an answer signed by the team server counts (C8b).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub via: String,
     #[serde(default)]
     pub mac: String,
 }
@@ -112,6 +115,9 @@ pub struct Answer {
     /// Answered within 2 s of being shown: possibly not a person.
     #[serde(default)]
     pub suspicious: bool,
+    /// The team server's signed answer, for a `team` request (C8b).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<TeamAnswer>,
     #[serde(default)]
     pub mac: String,
 }
@@ -249,6 +255,7 @@ mod tests {
             rules: vec!["supply-chain.publish".into()],
             decision_id: "dec_1".into(),
             code: "123456".into(),
+            via: String::new(),
             mac: String::new(),
         }
     }
@@ -272,6 +279,7 @@ mod tests {
             answerer: "dev".into(),
             answered_at: 5,
             suspicious: false,
+            team: None,
             mac: String::new(),
         };
         a.sign(b"k");
@@ -307,6 +315,7 @@ mod tests {
             answerer: "dev".into(),
             answered_at: 5,
             suspicious: false,
+            team: None,
             mac: String::new(),
         };
         assert!(a.covers(&r, "s", &key, 10));
@@ -320,5 +329,130 @@ mod tests {
         assert!(!a.covers(&r, "s", &key, 10));
         assert!(code_matches("123456", " 123456\n"));
         assert!(!code_matches("123456", "123457"));
+    }
+}
+
+/// The team server's answer to a team approval request (C8b), signed with
+/// the organization's policy key, which laptops pin at login. The hook
+/// accepts a `team` request's answer only with one of these.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TeamAnswer {
+    pub org: String,
+    pub device_id: String,
+    /// The approval request id (`apr_…`).
+    pub id: String,
+    pub action_key: String,
+    pub session: String,
+    pub verdict: Verdict,
+    pub scope: Scope,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub until: Option<i64>,
+    /// Who answered, as the team knows them (name, then email).
+    pub approver: String,
+    pub answered_at: i64,
+    /// Ed25519 (hex) over [`TeamAnswer::signed_bytes`].
+    #[serde(default)]
+    pub sig: String,
+}
+
+impl TeamAnswer {
+    /// Canonical bytes the signature covers, domain-separated from policy
+    /// documents signed with the same key.
+    pub fn signed_bytes(&self) -> String {
+        crate::jcs::canonicalize(&serde_json::json!({
+            "context": "glassbox-team-approval-v1",
+            "org": self.org,
+            "device_id": self.device_id,
+            "id": self.id,
+            "action_key": self.action_key,
+            "session": self.session,
+            "verdict": self.verdict,
+            "scope": self.scope,
+            "until": self.until,
+            "approver": self.approver,
+            "answered_at": self.answered_at,
+        }))
+        .unwrap_or_default()
+    }
+
+    pub fn sign(&mut self, key: &ed25519_dalek::SigningKey) {
+        use ed25519_dalek::Signer;
+        self.sig = hex::encode(key.sign(self.signed_bytes().as_bytes()).to_bytes());
+    }
+
+    /// Whether `public_key` (hex) signed it, and it answers `request`.
+    pub fn verify_for(&self, public_key: &str, request: &Request) -> bool {
+        use ed25519_dalek::{Signature, Verifier};
+        let ok_sig = crate::ledger::verifying_key_from_hex(public_key)
+            .zip(
+                hex::decode(&self.sig)
+                    .ok()
+                    .and_then(|s| <[u8; 64]>::try_from(s.as_slice()).ok()),
+            )
+            .is_some_and(|(k, s)| {
+                k.verify(self.signed_bytes().as_bytes(), &Signature::from_bytes(&s))
+                    .is_ok()
+            });
+        ok_sig
+            && self.id == request.id
+            && self.action_key == request.action_key
+            && self.session == request.session
+            && (self.scope != Scope::Window || self.until.is_some())
+    }
+}
+
+#[cfg(test)]
+mod team_tests {
+    use super::*;
+
+    #[test]
+    fn team_answers_are_bound_to_their_request_and_key() {
+        let key = ed25519_dalek::SigningKey::from_bytes(&[5u8; 32]);
+        let public = hex::encode(key.verifying_key().as_bytes());
+        let req = Request {
+            id: "apr_1".into(),
+            created: 1,
+            expires: 100,
+            agent: "codex".into(),
+            session: "s".into(),
+            project: None,
+            action_key: "k".into(),
+            kind: "shell_command".into(),
+            tool: None,
+            summary: "x".into(),
+            why: "y".into(),
+            rules: vec![],
+            decision_id: "dec_1".into(),
+            code: "123456".into(),
+            via: "team".into(),
+            mac: String::new(),
+        };
+        let mut a = TeamAnswer {
+            org: "acme".into(),
+            device_id: "dev_1".into(),
+            id: "apr_1".into(),
+            action_key: "k".into(),
+            session: "s".into(),
+            verdict: Verdict::Approved,
+            scope: Scope::Once,
+            until: None,
+            approver: "Ada".into(),
+            answered_at: 5,
+            sig: String::new(),
+        };
+        a.sign(&key);
+        assert!(a.verify_for(&public, &req));
+        let mut other = req.clone();
+        other.action_key = "different".into();
+        assert!(!a.verify_for(&public, &other), "another action");
+        let mut t = a.clone();
+        t.verdict = Verdict::Denied;
+        assert!(!t.verify_for(&public, &req), "tampered verdict");
+        let stranger = hex::encode(
+            ed25519_dalek::SigningKey::from_bytes(&[6u8; 32])
+                .verifying_key()
+                .as_bytes(),
+        );
+        assert!(!a.verify_for(&stranger, &req), "another key");
     }
 }

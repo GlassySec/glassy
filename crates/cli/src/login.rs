@@ -350,11 +350,15 @@ pub fn sync_once(db_path: &std::path::Path) -> anyhow::Result<Option<SyncTotals>
     let Some(saved) = load()? else {
         return Ok(None);
     };
+    let agent = agent();
     if !db_path.exists() {
-        return Ok(Some(SyncTotals::default()));
+        // Nothing to upload yet, but the organization's policy still applies.
+        return Ok(Some(SyncTotals {
+            policy_version: fetch_policy(&agent, &saved)?,
+            ..SyncTotals::default()
+        }));
     }
     let store = glassbox_store::Store::open_read_only(db_path)?;
-    let agent = agent();
     let mut cursor = load_cursor(&saved);
     let mut totals = SyncTotals::default();
     loop {
@@ -526,4 +530,110 @@ pub fn exempt(cmd: ExemptCmd) -> anyhow::Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+// ---- team approvals (Phase C, C8b) ------------------------------------------
+
+/// Forward team approval requests to the team server and bring back its
+/// signed answers, once. Returns how many answers were recorded.
+pub fn team_approvals_once(
+    root: &std::path::Path,
+    agent: &ureq::Agent,
+    saved: &Saved,
+    forwarded: &mut std::collections::HashSet<String>,
+) -> anyhow::Result<usize> {
+    use glassbox_hooks::approval;
+    let Some(key) = approval::key(root, false)? else {
+        return Ok(0);
+    };
+    let now = crate::now_ms();
+    let mut answered = 0;
+    for r in approval::pending_team(root, &key, now) {
+        if !forwarded.contains(&r.id) {
+            // The code and MAC are local secrets; the server needs neither.
+            let mut sent = r.clone();
+            sent.code.clear();
+            sent.mac.clear();
+            let (status, v) = post(
+                agent,
+                &format!("{}/api/v1/device/approvals", saved.server),
+                &serde_json::to_value(&sent)?,
+                Some(&saved.token),
+            )?;
+            match status {
+                201 => {
+                    eprintln!(
+                        "Sent approval request {} to your team: {}",
+                        r.id,
+                        printable(&r.why)
+                    );
+                    forwarded.insert(r.id.clone());
+                }
+                400 => {
+                    tracing::warn!(id = %r.id, error = %v["error"].as_str().unwrap_or("invalid"), "the team server refused an approval request");
+                    forwarded.insert(r.id.clone());
+                    continue;
+                }
+                s => bail!("forwarding an approval request failed (HTTP {s})"),
+            }
+        }
+        let (status, v) = get(
+            agent,
+            &format!("{}/api/v1/device/approvals/{}", saved.server, r.id),
+            &saved.token,
+        )?;
+        if status != 200 {
+            continue;
+        }
+        match serde_json::from_value::<glassbox_core::approval::TeamAnswer>(v) {
+            Ok(t) => match approval::record_team_answer(root, t, crate::now_ms()) {
+                Ok(a) => {
+                    eprintln!(
+                        "Your team {} request {} ({}).",
+                        a.verdict.as_str(),
+                        a.id,
+                        printable(&a.answerer)
+                    );
+                    answered += 1;
+                }
+                Err(e) => {
+                    tracing::warn!(id = %r.id, error = %e, "a team answer was rejected");
+                    let _ = glassbox_hooks::record_integrity(
+                        root,
+                        "team_answer_invalid",
+                        None,
+                        format!("a team approval answer for {} didn't verify: {e}", r.id),
+                        crate::now_ms(),
+                    );
+                }
+            },
+            Err(_) => tracing::warn!(id = %r.id, "unreadable team answer"),
+        }
+    }
+    Ok(answered)
+}
+
+/// Text from elsewhere, without control characters (terminal escapes).
+fn printable(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).collect()
+}
+
+/// While `glassbox up` runs and this computer is logged in: forward team
+/// approval requests every 2 s.
+pub fn spawn_team_approvals(root: PathBuf) {
+    let _ = std::thread::Builder::new()
+        .name("glassbox-team-approvals".into())
+        .spawn(move || {
+            let agent = agent();
+            let mut forwarded = std::collections::HashSet::new();
+            loop {
+                if let Ok(Some(saved)) = load()
+                    && !saved.policy_key.is_empty()
+                    && let Err(e) = team_approvals_once(&root, &agent, &saved, &mut forwarded)
+                {
+                    tracing::warn!(error = %format!("{e:#}"), "team approvals: will retry");
+                }
+                std::thread::sleep(Duration::from_secs(2));
+            }
+        });
 }
