@@ -131,6 +131,12 @@ function Timeline({ items, focusEvent }: { items: Item[]; focusEvent?: string | 
   // eslint-disable-next-line react-hooks/incompatible-library -- TanStack Virtual returns unmemoizable functions; this build doesn't use the React Compiler.
   const virtualizer = useVirtualizer({
     count: items.length,
+    // Measurements follow the item, not its position: newest-first lists
+    // gain items at the top on every live update.
+    getItemKey: (i) => {
+      const it = items[i];
+      return it ? itemKey(it) : i;
+    },
     getScrollElement: () => scrollRef.current,
     estimateSize: () => 72,
     overscan: 8,
