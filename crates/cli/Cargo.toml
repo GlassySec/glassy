@@ -19,6 +19,7 @@ glassbox-ingest.workspace = true
 glassbox-store.workspace = true
 glassbox-server.workspace = true
 glassbox-hooks.workspace = true
+glassbox-verify.workspace = true
 anyhow.workspace = true
 directories.workspace = true
 serde_json.workspace = true

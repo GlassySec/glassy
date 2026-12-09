@@ -1,0 +1,32 @@
+[package]
+name = "glassbox-verify"
+description = "Standalone verifier for glassbox evidence bundles: no glassbox install needed."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Deliberately tiny: an auditor should be able to read every dependency.
+[dependencies]
+sha2.workspace = true
+ed25519-dalek.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+sha2.workspace = true
+hex.workspace = true
+ed25519-dalek.workspace = true
+glassbox-core.workspace = true
+glassbox-ingest.workspace = true
+glassbox-store.workspace = true
+glassbox-hooks.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "glassbox-verify"
+path = "src/main.rs"

@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ot2K7Lm3w+H5OxxBdVFQlH1oxhRtb59MeuCSKVhm7+M='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>glassbox evidence verifier</title>
+<style>
+body { font: 15px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto; padding: 0 1rem; color: #1b1b1f; }
+#result { margin-top: 1.5rem; padding: 1rem; border-radius: 8px; background: #f3f3f6; white-space: pre-wrap; }
+#result.ok { background: #e6f6ea; } #result.bad { background: #fde8e8; }
+</style>
+</head>
+<body>
+<h1>Verify a glassbox evidence bundle</h1>
+<p>Choose an <code>evidence.json</code> file exported with <code>glassbox evidence export</code>. It's checked here, in your browser, with WebCrypto: nothing is uploaded, and this page makes no network requests. The format is described in glassbox's <code>docs/evidence-format.md</code>.</p>
+<input type="file" id="file" accept=".json,application/json">
+<div id="result">No bundle checked yet.</div>
+<script>
+"use strict";
+// glassbox evidence verifier (docs/evidence-format.md). Runs entirely in
+// this page: the bundle is read locally and nothing is uploaded.
+(function () {
+  const enc = new TextEncoder();
+  function canon(v) {
+    if (v === null || typeof v !== "object") return JSON.stringify(v);
+    if (Array.isArray(v)) return "[" + v.map(canon).join(",") + "]";
+    const keys = Object.keys(v).sort();
+    return "{" + keys.map((k) => JSON.stringify(k) + ":" + canon(v[k])).join(",") + "}";
+  }
+  function hex(buf) {
+    return Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
+  }
+  function unhex(s) {
+    if (typeof s !== "string" || s.length % 2) throw new Error("bad hex");
+    const out = new Uint8Array(s.length / 2);
+    for (let i = 0; i < out.length; i++) out[i] = parseInt(s.slice(2 * i, 2 * i + 2), 16);
+    return out;
+  }
+  async function sha256(text) {
+    return hex(await crypto.subtle.digest("SHA-256", enc.encode(text)));
+  }
+  async function verifySig(key, message, sigHex) {
+    try {
+      return await crypto.subtle.verify("Ed25519", key, unhex(sigHex), enc.encode(message));
+    } catch {
+      return false;
+    }
+  }
+  async function verifyBundle(b) {
+    const m = b && b.manifest;
+    if (!m || m.format !== "glassbox-evidence") throw new Error("not a glassbox evidence bundle");
+    if (m.version !== 1) throw new Error("unsupported bundle version");
+    const keyBytes = unhex(m.device_key);
+    const keyId = (await sha256Bytes(keyBytes)).slice(0, 16);
+    const key = await crypto.subtle.importKey("raw", keyBytes, { name: "Ed25519" }, false, ["verify"]);
+    if (!b.signature || b.signature.key_id !== keyId) throw new Error("the signature names a different key");
+    if (!(await verifySig(key, canon(m), b.signature.ed25519))) throw new Error("the manifest's signature is invalid");
+    for (const name of ["ledger", "checkpoints", "receipts", "policies", "events"]) {
+      if (!(name in b)) throw new Error("no `" + name + "` section");
+      if ((await sha256(canon(b[name]))) !== m.sections[name]) throw new Error("the `" + name + "` section was changed after signing");
+    }
+    let prev = m.chain.first_prev_hash;
+    let expected = m.chain.first_seq;
+    const raws = new Set();
+    const eventsInChain = new Set();
+    const hashAt = new Map();
+    for (const row of b.ledger) {
+      if (row.seq !== expected) throw new Error("record " + expected + " is missing (found " + row.seq + ")");
+      if (row.prev_hash !== prev) throw new Error("record " + row.seq + " doesn't link to the previous record");
+      const parsed = JSON.parse(row.record);
+      if (canon(parsed) !== row.record) throw new Error("record " + row.seq + " isn't canonical");
+      if (parsed.seq !== row.seq) throw new Error("record " + row.seq + " claims another sequence number");
+      const h = await sha256(row.record + prev);
+      if (h !== row.hash) throw new Error("record " + row.seq + " was modified");
+      if (typeof parsed.raw === "string") raws.add(parsed.raw);
+      for (const e of parsed.events || []) eventsInChain.add(e);
+      hashAt.set(row.seq, h);
+      prev = h;
+      expected += 1;
+    }
+    if (expected !== m.chain.last_seq + 1) throw new Error("the chain ends at " + (expected - 1) + " but the manifest says " + m.chain.last_seq);
+    let covered = false;
+    for (const cp of b.checkpoints) {
+      const signed = { v: cp.v, chain_id: cp.chain_id, seq: cp.seq, head_hash: cp.head_hash, count: cp.count, time: cp.time, key_id: cp.key_id };
+      if (cp.key_id !== keyId || !(await verifySig(key, canon(signed), cp.sig))) throw new Error("a checkpoint's signature is invalid");
+      if (hashAt.has(cp.seq)) {
+        if (hashAt.get(cp.seq) !== cp.head_hash) throw new Error("checkpoint " + cp.seq + " doesn't match the chain");
+        if (cp.seq === m.chain.last_seq) covered = true;
+      }
+    }
+    if (!covered) throw new Error("no signed checkpoint covers the end of the chain");
+    let signed = 0;
+    for (const line of b.receipts) {
+      if (!raws.has(await sha256(line))) throw new Error("a receipt isn't part of the chain");
+      const v = JSON.parse(line);
+      if (v.sig && typeof v.sig === "object") {
+        const sig = v.sig;
+        delete v.sig;
+        delete v.v;
+        if (sig.key_id !== keyId || !(await verifySig(key, canon(v), sig.ed25519))) throw new Error("a receipt's signature is invalid");
+        signed += 1;
+      }
+    }
+    for (const e of b.events) {
+      if (!eventsInChain.has(e.id)) throw new Error("an event isn't from a record in the chain");
+    }
+    return { keyId, firstSeq: m.chain.first_seq, lastSeq: m.chain.last_seq, records: b.ledger.length, checkpoints: b.checkpoints.length, receipts: b.receipts.length, signedReceipts: signed, events: b.events.length };
+  }
+  async function sha256Bytes(bytes) {
+    return hex(await crypto.subtle.digest("SHA-256", bytes));
+  }
+  globalThis.glassboxVerify = verifyBundle;
+  if (typeof document !== "undefined" && document.getElementById("file")) {
+    const out = document.getElementById("result");
+    document.getElementById("file").addEventListener("change", async (ev) => {
+      const f = ev.target.files && ev.target.files[0];
+      if (!f) return;
+      out.className = "";
+      out.textContent = "Checking…";
+      try {
+        const r = await verifyBundle(JSON.parse(await f.text()));
+        out.className = "ok";
+        out.textContent = "VERIFIED: ledger records " + r.firstSeq + ".." + r.lastSeq + " (" + r.records + " records), " + r.checkpoints + " checkpoints, " + r.receipts + " receipts (" + r.signedReceipts + " signed), " + r.events + " events. Signed by device key " + r.keyId + ": compare this id with the one you expect.";
+      } catch (e) {
+        out.className = "bad";
+        out.textContent = "NOT VERIFIED: " + (e && e.message ? e.message : String(e));
+      }
+    });
+  }
+})();
+</script>
+</body>
+</html>

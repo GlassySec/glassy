@@ -108,6 +108,8 @@ If `glassbox` isn't found afterwards, open a new terminal (it's installed to `~/
 | `uninstall [--agent X] [--restore-backup]` | Take glassbox's hooks out again; `--restore-backup` puts back the file as it was before install, if it hasn't changed since. |
 | `coverage [--markdown\|--json]` | What glassbox sees and can do in each agent ([docs/enforcement-coverage.md](docs/enforcement-coverage.md)). |
 | `discover [--json]` | AI agents on this machine, which are running, their MCP servers, and whether glassbox's hooks are in place (read-only). |
+| `evidence export --session ID\|--days N` / `evidence verify FILE` | A signed evidence bundle, verifiable offline with `glassbox-verify` or `crates/verify/verify.html` ([docs/evidence-format.md](docs/evidence-format.md)). |
+| `canary add [--kind aws\|env\|ssh\|npm]` | Write a decoy credential file: reading or sending it is a critical finding. |
 | `hook-fields [--agent X]` | List the event and field names (never values) glassbox received from an agent's hooks; safe to share. |
 | `sinks list\|test ID\|flush` | SIEM export: delivery state, a test event, or deliver now ([docs/siem.md](docs/siem.md)). |
 | `server run\|add-user\|add-org\|add-member\|…` | Preview: run and administer a team server on Postgres, with encryption at rest and retention ([docs/team-server.md](docs/team-server.md)). |
@@ -189,7 +191,8 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] SIEM export framework: OCSF (file, HTTP), S3 archive, OTLP and Standard Webhooks, durable and off the hook path ([docs/siem.md](docs/siem.md)).
 - [x] SIEM destinations: Splunk HEC, Microsoft Sentinel (ASIM, with a DCR template), Elastic (ECS), Datadog, and syslog over TLS with CEF.
 - [x] A tested Sigma detection pack (`content/`), with pipelines for Splunk, Sentinel and Elastic.
-- [ ] Signed team policy, team approvals and managed installs; signed evidence bundles with a standalone verifier.
+- [x] Signed evidence bundles with a standalone verifier (`glassbox-verify`, `verify.html`), canary files, and an AARM self-assessment ([docs/aarm.md](docs/aarm.md)).
+- [ ] Signed team policy, team approvals and managed installs.
 
 **Later**
 - [ ] External witnesses for the ledger (timestamping or transparency logs).
@@ -199,7 +202,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [enforcement](docs/enforcement.md), [coverage](docs/enforcement-coverage.md), [self-protection](docs/self-protection.md), [provenance](docs/provenance.md), [approvals](docs/approvals.md), [SIEM](docs/siem.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [enforcement](docs/enforcement.md), [coverage](docs/enforcement-coverage.md), [self-protection](docs/self-protection.md), [provenance](docs/provenance.md), [approvals](docs/approvals.md), [SIEM](docs/siem.md), [evidence format](docs/evidence-format.md), [AARM self-assessment](docs/aarm.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 

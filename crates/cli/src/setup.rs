@@ -135,6 +135,9 @@ pub fn apply_opts(
     opts: &HookOptions,
 ) -> Result<Plan, String> {
     let sync_context = opts.sync_context;
+    // D2: PreToolUse fails closed once a rule asks or blocks (Claude Code
+    // 2.1.295+ `onFailure`), so a broken install can't silently allow.
+    let on_failure = |event: &str| (opts.fail_closed && event == "PreToolUse").then_some("block");
     let timeout = |event: &str| match (event, opts.pre_timeout) {
         ("PreToolUse", Some(t)) => t,
         _ => HOOK_TIMEOUT_SECS,
@@ -176,7 +179,8 @@ pub fn apply_opts(
                     && !current_kept
                     && h.get("async").and_then(Value::as_bool).unwrap_or(false)
                         == is_async_with(event, sync_context)
-                    && h.get("timeout").and_then(Value::as_u64) == Some(timeout(event));
+                    && h.get("timeout").and_then(Value::as_u64) == Some(timeout(event))
+                    && h.get("onFailure").and_then(Value::as_str) == on_failure(event);
                 current_kept |= keep;
                 keep
             });
@@ -197,6 +201,9 @@ pub fn apply_opts(
                         "async": is_async_with(event, sync_context),
                     }]
                 });
+                if let Some(f) = on_failure(event) {
+                    entry["hooks"][0]["onFailure"] = json!(f);
+                }
                 if matcher {
                     entry["matcher"] = json!("*");
                 }

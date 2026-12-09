@@ -578,3 +578,92 @@ fn uninstall_restores_the_backup_only_if_unchanged() -> R {
     );
     Ok(())
 }
+
+/// C9: a canary read is a critical finding, blockable; an evidence bundle
+/// exports and verifies offline, and a tampered one doesn't.
+#[test]
+fn canaries_and_evidence() -> R {
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    let canary = tmp.path().join("proj").join("prod.env");
+    let run = |args: &[&str]| glassbox(&data).args(args).output();
+    // The store (and its signing key) first, as after a first import.
+    assert!(run(&["import"])?.status.success());
+    let out = run(&[
+        "canary",
+        "add",
+        "--kind",
+        "env",
+        "--path",
+        &canary.to_string_lossy(),
+    ])?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(std::fs::read_to_string(&canary)?.contains("glassbox canary"));
+    assert!(
+        !run(&[
+            "canary",
+            "add",
+            "--kind",
+            "env",
+            "--path",
+            &canary.to_string_lossy()
+        ])?
+        .status
+        .success(),
+        "never overwrites"
+    );
+
+    let cat = |id: &str| {
+        json!({"session_id": "cn-1", "hook_event_name": "PreToolUse", "cwd": "/tmp/demo", "tool_name": "Read",
+               "tool_use_id": id, "tool_input": {"file_path": canary.to_string_lossy()}})
+    };
+    // Observed by default: a critical finding at import.
+    hook(&data, &cat("r1"))?;
+    assert!(run(&["import"])?.status.success());
+    let sev = sql(
+        &data,
+        "SELECT severity FROM risk_tags WHERE rule_id = 'canary.read'",
+    )?;
+    assert_eq!(sev, [vec!["5".to_owned()]]);
+    // Blockable like any rule.
+    assert!(
+        run(&["policy", "set", "canary.read", "block"])?
+            .status
+            .success()
+    );
+    let out = hook(&data, &cat("r2"))?;
+    assert!(String::from_utf8_lossy(&out.stdout).contains("deny"));
+
+    // Evidence for the session, verified.
+    assert!(run(&["import"])?.status.success());
+    let bundle = tmp.path().join("evidence.json");
+    let out = run(&[
+        "evidence",
+        "export",
+        "--session",
+        "cn-1",
+        "-o",
+        &bundle.to_string_lossy(),
+    ])?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let out = run(&["evidence", "verify", &bundle.to_string_lossy()])?;
+    assert!(
+        String::from_utf8_lossy(&out.stdout).starts_with("VERIFIED"),
+        "{}",
+        String::from_utf8_lossy(&out.stdout)
+    );
+    let mut tampered: Value = serde_json::from_str(&std::fs::read_to_string(&bundle)?)?;
+    tampered["receipts"] = json!([]);
+    std::fs::write(&bundle, tampered.to_string())?;
+    let out = run(&["evidence", "verify", &bundle.to_string_lossy()])?;
+    assert!(!out.status.success());
+    Ok(())
+}

@@ -75,6 +75,13 @@ impl From<serde_json::Error> for HookError {
     }
 }
 
+/// `n` random bytes from the OS (canaries, C9).
+pub fn random_bytes(n: usize) -> Result<Vec<u8>, HookError> {
+    let mut buf = vec![0u8; n];
+    getrandom::fill(&mut buf).map_err(|e| HookError::Io(std::io::Error::other(e.to_string())))?;
+    Ok(buf)
+}
+
 pub(crate) fn random_hex(bytes: usize) -> Result<String, HookError> {
     let mut buf = vec![0u8; bytes];
     getrandom::fill(&mut buf).map_err(|e| HookError::Io(std::io::Error::other(e.to_string())))?;
@@ -145,14 +152,20 @@ pub fn load_policy(root: &Path, now: i64) -> LoadedPolicy {
             );
         }
     };
+    let canaries = glassbox_store::canary::with_canaries(root, None);
     let Some(text) = user else {
+        // Canary rules (C9) on top of the built-in ones.
+        let rules = canaries
+            .and_then(|c| RuleSet::load(Some(&c)).ok())
+            .unwrap_or_else(builtin);
         return LoadedPolicy {
-            rules: builtin(),
+            rules,
             source: "builtin",
             error: None,
         };
     };
-    match RuleSet::load(Some(&text)) {
+    let full = format!("{text}{}", canaries.unwrap_or_default());
+    match RuleSet::load(Some(&full)) {
         Ok(rules) => {
             // Keep a last-known-good copy (only rewritten when it changed).
             if std::fs::read_to_string(&lkg_path).ok().as_deref() != Some(text.as_str()) {

@@ -900,3 +900,21 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
        - It flags agents without hooks, broken or switched-off hooks, agents glassbox can't hook, and MCP servers never seen in use.
        - It's read-only and offline. Collecting reports on the team server is C8.
      - **Test isolation fix:** the CLI test helpers now point `COPILOT_HOME` at a throwaway directory, as they do for the other agents. Before that, a test run wrote a hooks file into the developer's real `~/.copilot` (found and removed).
+
+## Phase C, milestone C9: evidence, canaries, AARM
+
+151. **Evidence bundles are one signed JSON file proving a contiguous run of ledger records up to a signed checkpoint. They're checked by a three-dependency verifier crate and an offline page sharing one spec. Canaries are generated rules from a protected registry. The AARM self-assessment is a tested table** (`docs/evidence-format.md`, `docs/aarm.md`).
+     - **Contiguity over selection.** A session's records are interleaved with others', so a bundle carries every record from the scope's first to the first checkpoint at or after its last. That's what makes deletion and truncation detectable. Other sessions appear only as hashes, origins and ids.
+       - Export forces a checkpoint at the head first.
+       - Receipts are the raw spool lines (from the blob store), proven by their hash matching a record's `raw`. Signed receipts are verified over their JCS without `sig` and `v`, exactly how they were signed.
+     - **The verifier crate (`crates/verify`)** depends only on `sha2`, `ed25519-dalek` and `serde_json`. It includes core's `jcs.rs` by path, so there's one canonicalizer, not two.
+       - Tests export through the real hook, store and ledger, then check tampering re-signed with the device key: edit, delete, receipt rewrite, truncation. The chain and checkpoints still catch each.
+       - `verify.html` reimplements the steps in plain JS with WebCrypto, pinned by a CSP script hash that a test keeps current. A vitest test runs its script against the committed synthetic fixture the Rust verifier also checks.
+       - **Packaging `glassbox-verify` in releases** (cargo-dist `dist = true` and a regenerated release workflow) is left to the maintainer, because release configuration is theirs.
+     - **Policy snapshots are fingerprints only.** Older policy texts aren't kept; keeping every policy version is a later change if auditors ask for it.
+     - **Canaries:**
+       - `canaries.json` (protected) holds path, kind and a distinctive token per canary. `core::canary::rules_toml` turns it into `canary.read` (path patterns, including `~/` and `$HOME/` forms) and `canary.sent` (token patterns over what an action sends).
+       - The rules are appended in memory wherever a policy loads (store, hook, `policy set`/`simulate`, the server's "what if"), never written to the agent-readable `rules.toml`.
+       - Content is generated at run time from OS randomness, says it's a canary, and is never committed. `add` refuses to overwrite; `remove` deletes only an unchanged canary.
+     - **AARM:** every requirement row from the research's statement list, with a status and the named tests. A test fails on a missing row, an unknown status, a "met" without a test, or a cited test that doesn't exist. The page never claims conformance. Mostly partial is the honest outcome for an architecture-D tool without DEFER, MODIFY or intent embeddings.
+     - **Claude Code fails closed:** `install` now sets `onFailure: "block"` on Claude Code's `PreToolUse` once a rule asks or blocks (2.1.295+). That closes the R1.3 gap the coverage table had marked.

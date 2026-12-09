@@ -626,6 +626,7 @@ dependencies = [
  "glassbox-ingest",
  "glassbox-server",
  "glassbox-store",
+ "glassbox-verify",
  "rusqlite",
  "rustls",
  "serde",
@@ -727,6 +728,21 @@ dependencies = [
  "tracing",
  "ureq",
  "zstd",
+]
+
+[[package]]
+name = "glassbox-verify"
+version = "0.2.0"
+dependencies = [
+ "ed25519-dalek",
+ "glassbox-core",
+ "glassbox-hooks",
+ "glassbox-ingest",
+ "glassbox-store",
+ "hex",
+ "serde_json",
+ "sha2",
+ "tempfile",
 ]
 
 [[package]]

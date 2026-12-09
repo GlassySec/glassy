@@ -48,8 +48,10 @@ fn write_rules(dir: &DataDir, src: &str) -> anyhow::Result<()> {
 }
 
 fn run_simulation(src: &str, days: Option<u64>) -> anyhow::Result<Simulation> {
-    let rules = RuleSet::load(Some(src)).map_err(|e| anyhow::anyhow!("{e}"))?;
     let dir = DataDir::resolve()?;
+    let full =
+        glassbox_store::canary::with_canaries(dir.root(), Some(src.to_owned())).unwrap_or_default();
+    let rules = RuleSet::load(Some(&full)).map_err(|e| anyhow::anyhow!("{e}"))?;
     let db = dir.db_path();
     if !db.exists() {
         return Ok(Simulation::default());
@@ -171,7 +173,9 @@ pub fn set_cmd(rule: &str, decision: &str) -> anyhow::Result<ExitCode> {
     }
     let dir = DataDir::resolve()?;
     let src = with_decision(&current_rules(&dir), rule, decision);
-    RuleSet::load(Some(&src)).map_err(|e| anyhow::anyhow!("not changed: {e}"))?;
+    let checked =
+        glassbox_store::canary::with_canaries(dir.root(), Some(src.clone())).unwrap_or_default();
+    RuleSet::load(Some(&checked)).map_err(|e| anyhow::anyhow!("not changed: {e}"))?;
     write_rules(&dir, &src)?;
     println!(
         "{rule} is now `{decision}` in {}. Re-run `glassbox install` if this is the first rule that asks or blocks.",

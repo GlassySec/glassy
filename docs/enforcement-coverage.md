@@ -13,7 +13,7 @@ Codex CLI, Cursor, Gemini CLI and Copilot CLI follow their documented hook forma
 | **Native `ask`** | yes (glassbox asks in sessions that never prompt) | no: glassbox asks | shell and MCP; glassbox asks otherwise | no: glassbox asks | yes (not in autopilot) |
 | **Guidance to the model** | additionalContext before the tool | additionalContext before the tool | with the tool's result (post hooks) | with the tool's result (AfterTool) | additionalContext |
 | **Post hooks carry output** | yes | yes (documented; to confirm with hook-fields) | yes (documented; to confirm with hook-fields) | yes | yes |
-| **On hook failure** | open; no fail-closed switch set by glassbox yet | open; closed once a rule asks or blocks (onFailure) | open; closed once a rule asks or blocks (failClosed) | open; no switch exists | closed on a crash, open on a timeout |
+| **On hook failure** | open; closed once a rule asks or blocks (onFailure) | open; closed once a rule asks or blocks (onFailure) | open; closed once a rule asks or blocks (failClosed) | open; no switch exists | closed on a crash, open on a timeout |
 | **Hook timeout** | 5 s, or the approval wait + 30 s when a rule asks | 10 s, or the approval wait + 30 s when a rule asks | 10 s, or the approval wait + 30 s when a rule asks | 10 s, or the approval wait + 30 s when a rule asks | 10 s, or the approval wait + 30 s when a rule asks |
 | **Replay from** | transcripts (and the hook spool) | rollout transcripts | Cursor's local history | chat transcripts | the hook spool (its own event log has no published schema) |
 | **Managed install** | managed settings (C8) | requirements file (C8) | MDM hooks.json (C8) | system settings (C8) | root-owned policy.d hooks (C8) |

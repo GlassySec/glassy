@@ -1,0 +1,137 @@
+{
+  "manifest": {
+    "format": "glassbox-evidence",
+    "version": 1,
+    "created": 1790000100000,
+    "scope": {
+      "session": "ev-1"
+    },
+    "product_version": "0.2.0",
+    "device_key": "2e2158f7f7a88fc192b71f59d3db1bd3c79fd2921c35459365a3ff45f537d049",
+    "chain": {
+      "first_seq": 1,
+      "last_seq": 5,
+      "first_prev_hash": "0000000000000000000000000000000000000000000000000000000000000000"
+    },
+    "sessions": [
+      "ev-1"
+    ],
+    "counts": {
+      "records": 5,
+      "checkpoints": 2,
+      "receipts": 2,
+      "events": 3
+    },
+    "sections": {
+      "ledger": "60007476d2521d91c34a71aa11fd3984f43ecc1f43fbb6599ee3f2f5dcd74778",
+      "checkpoints": "e3e7f2264e05e711ac3247945248419c183cda6bf7313d8e56ad3143e9269a73",
+      "receipts": "a2c989eb0bde10dd0bd659de9e9a6ded7acbad7d8944354e290478cc0dbfcc00",
+      "policies": "e1d8330104fb27e28f872604c8628e2ebe80ce39df9a8ab677963b7455e7a088",
+      "events": "f5bb43f56501bb02f22775b94254b2610ab242df6389b2284c2c9898c18ac0fb"
+    }
+  },
+  "signature": {
+    "key_id": "4e3e69d5cc7f68d1",
+    "ed25519": "318bac8a0cb23d7b5ece64211cb5b9875b6059488ad6e91865fc07c64e801d953f31f879281f8705aff354105d22b74c81b6f3edd66bb90db496134945cd7e02"
+  },
+  "ledger": [
+    {
+      "seq": 1,
+      "record": "{\"blobs\":[],\"events\":[\"8532627eadfdb338d6bd354c7d7d9f25\"],\"line\":1,\"origin\":\"spool/ev-1.jsonl\",\"raw\":\"4da6e89654dcd7ad56d456aa9831fe2913c84efaba88e3128eba5c0694fb5a27\",\"seq\":1,\"session\":\"ev-1\",\"source\":\"hook\",\"ts\":1796742250256,\"v\":1}",
+      "prev_hash": "0000000000000000000000000000000000000000000000000000000000000000",
+      "hash": "41917b877fe9874efdc2505809adb13eeae4549107c134770d263a6070dc606d"
+    },
+    {
+      "seq": 2,
+      "record": "{\"blobs\":[],\"events\":[],\"line\":2,\"origin\":\"spool/ev-1.jsonl\",\"raw\":\"bf04cb41358475cba359bbf594b746d0c1c92f5f8656788415f383e6f9db6506\",\"seq\":2,\"session\":null,\"source\":\"hook\",\"ts\":1796742250257,\"v\":1}",
+      "prev_hash": "41917b877fe9874efdc2505809adb13eeae4549107c134770d263a6070dc606d",
+      "hash": "6ce91e64314b073ccbe5a3b4c3f626436bbae046953fc24069b577098c96af1e"
+    },
+    {
+      "seq": 3,
+      "record": "{\"blobs\":[],\"events\":[\"823ad37274ac167631289c44c972dedb\"],\"line\":3,\"origin\":\"spool/ev-1.jsonl\",\"raw\":\"cc169e1618e7d9f63b40ddfb5b3160bdfe38bb82850c1b8d6d4c77a009b860c9\",\"seq\":3,\"session\":\"ev-1\",\"source\":\"hook\",\"ts\":1796742250258,\"v\":1}",
+      "prev_hash": "6ce91e64314b073ccbe5a3b4c3f626436bbae046953fc24069b577098c96af1e",
+      "hash": "4db8f2ca925abe0358b53df912c4b5e9a765898592d2338bd0f0b317b14807c7"
+    },
+    {
+      "seq": 4,
+      "record": "{\"blobs\":[],\"events\":[\"32bf3343a2258237066c9bf1244733f4\"],\"line\":4,\"origin\":\"spool/ev-1.jsonl\",\"raw\":\"cfde7be211728c2e80a4ece48646e2df2d04c356c89696571d550a243c868273\",\"seq\":4,\"session\":\"ev-1\",\"source\":\"hook\",\"ts\":1796742250258,\"v\":1}",
+      "prev_hash": "4db8f2ca925abe0358b53df912c4b5e9a765898592d2338bd0f0b317b14807c7",
+      "hash": "dc54fda5582cfa3a2a1233fa8a6c97039fe68f4e2a11829df5f80f108660b66e"
+    },
+    {
+      "seq": 5,
+      "record": "{\"blobs\":[],\"events\":[],\"line\":5,\"origin\":\"spool/ev-1.jsonl\",\"raw\":\"ef83f86cc19d19ad42cb845e8a1cf6e73f15b8a18422c2f2e6134627f1e51a6f\",\"seq\":5,\"session\":null,\"source\":\"hook\",\"ts\":1796742250258,\"v\":1}",
+      "prev_hash": "dc54fda5582cfa3a2a1233fa8a6c97039fe68f4e2a11829df5f80f108660b66e",
+      "hash": "3edd753d0be536343279e5bbd50d3c1da77fe884bea607f6ee8de79bc179b834"
+    }
+  ],
+  "checkpoints": [
+    {
+      "v": 1,
+      "chain_id": "def6628b448c2320f89061b826ce6f81",
+      "seq": 2,
+      "head_hash": "6ce91e64314b073ccbe5a3b4c3f626436bbae046953fc24069b577098c96af1e",
+      "count": 2,
+      "time": 1796742250257,
+      "key_id": "4e3e69d5cc7f68d1",
+      "sig": "5f19f59397dd8f65da0cd2fb69b4bca4205ee35096bc462470a89f99f547a1e5dc7bef85156dd2ed558785513c4b881c9c65cbd982902f9b537f616ab74ff20f",
+      "witnesses": []
+    },
+    {
+      "v": 1,
+      "chain_id": "def6628b448c2320f89061b826ce6f81",
+      "seq": 5,
+      "head_hash": "3edd753d0be536343279e5bbd50d3c1da77fe884bea607f6ee8de79bc179b834",
+      "count": 5,
+      "time": 1796742250258,
+      "key_id": "4e3e69d5cc7f68d1",
+      "sig": "bf0a984f27ac77e5f1035d0caa868b24a98962394d4728e979cf439c1fca936b2393fefd0735495e90eb00dcbe74a604c1621d408b681e0e3ccd140fdf12d204",
+      "witnesses": []
+    }
+  ],
+  "receipts": [
+    "{\"type\":\"decision\",\"id\":\"dec_787b0da1dc429c575da63d75\",\"time\":1790000000000,\"agent\":\"claude-code\",\"session\":\"ev-1\",\"call\":{\"tool_use_id\":\"t1\",\"tool\":\"Bash\",\"kind\":\"shell_command\",\"summary\":\"cat ~/.ssh/id_rsa\"},\"phase\":\"pre\",\"decision\":\"block\",\"enforced\":true,\"rules\":[{\"id\":\"secret-read.ssh\",\"decision\":\"block\",\"layer\":\"user\"}],\"message\":\"Reading SSH keys is restricted by your glassbox policy.\",\"guidance\":\"Don't read SSH private keys. If you need SSH access, ask the user to run the command or to set up ssh-agent.\",\"policy\":{\"fingerprint\":\"f51baf0628236ea906c407f8656a9c60bdbde4cede13768295ba4fbfc9677f1b\",\"source\":\"user\",\"paused\":false},\"latency_us\":6786,\"sig\":{\"key_id\":\"4e3e69d5cc7f68d1\",\"ed25519\":\"a8e8950ea31d468ac2370384e7822f633e3ba809f94c8c1e7eb1cde56b5f6e51822777e2d2567aa7541d12b8c364f33691c4827f5467963a5dcf7afde6c34007\"},\"v\":2}",
+    "{\"type\":\"decision\",\"id\":\"dec_98b9455c95f5eab2c6a14713\",\"time\":1790000000000,\"agent\":\"claude-code\",\"session\":\"ev-1\",\"call\":{\"tool_use_id\":\"t3\",\"tool\":\"Bash\",\"kind\":\"shell_command\",\"summary\":\"cat ~/.ssh/id_ed25519\"},\"phase\":\"pre\",\"decision\":\"block\",\"enforced\":true,\"rules\":[{\"id\":\"secret-read.ssh\",\"decision\":\"block\",\"layer\":\"user\"}],\"message\":\"Reading SSH keys is restricted by your glassbox policy.\",\"guidance\":\"Don't read SSH private keys. If you need SSH access, ask the user to run the command or to set up ssh-agent.\",\"policy\":{\"fingerprint\":\"f51baf0628236ea906c407f8656a9c60bdbde4cede13768295ba4fbfc9677f1b\",\"source\":\"user\",\"paused\":false},\"latency_us\":3231,\"sig\":{\"key_id\":\"4e3e69d5cc7f68d1\",\"ed25519\":\"5c6cdd96ccf60c3220c8f2969f72817ff9b65802f4864549e4a59ad49cbfa2e7067474d06286a98a2e8a269636912000a7f423ded4e90e99066682a54e822008\"},\"v\":2}"
+  ],
+  "policies": [
+    {
+      "fingerprint": "f51baf0628236ea906c407f8656a9c60bdbde4cede13768295ba4fbfc9677f1b"
+    }
+  ],
+  "events": [
+    {
+      "id": "32bf3343a2258237066c9bf1244733f4",
+      "session_id": "ev-1",
+      "ts": 1790000000000,
+      "kind": "shell_command",
+      "tool_name": "Bash",
+      "text": null,
+      "input": "{\"command\":\"cat ~/.ssh/id_ed25519\"}",
+      "risk_max": 4
+    },
+    {
+      "id": "823ad37274ac167631289c44c972dedb",
+      "session_id": "ev-1",
+      "ts": 1790000000000,
+      "kind": "shell_command",
+      "tool_name": "Bash",
+      "text": null,
+      "input": "{\"command\":\"ls -la\"}",
+      "risk_max": 0
+    },
+    {
+      "id": "8532627eadfdb338d6bd354c7d7d9f25",
+      "session_id": "ev-1",
+      "ts": 1790000000000,
+      "kind": "shell_command",
+      "tool_name": "Bash",
+      "text": null,
+      "input": "{\"command\":\"cat ~/.ssh/id_rsa\"}",
+      "risk_max": 4
+    }
+  ],
+  "public_keys": {
+    "device": "2e2158f7f7a88fc192b71f59d3db1bd3c79fd2921c35459365a3ff45f537d049"
+  }
+}

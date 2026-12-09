@@ -1,6 +1,6 @@
 # Handoff: where Phase C stands and how to pick it up
 
-_Last updated: 2026-12-08, after C5. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
+_Last updated: 2026-12-08, after C9. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
 
 ## State
 
@@ -21,14 +21,15 @@ _Last updated: 2026-12-08, after C5. Read this first, then `docs/status.md`, `do
 | C7b: SIEM destinations | done | #148 | `crates/cli/src/sinks.rs`, `crates/cli/src/syslog.rs`, `content/sentinel/` |
 | C7c: Sigma detection pack | done | #149 | `content/`, `crates/core/tests/sigma.rs` |
 | C5: install and coverage, Copilot CLI | done | #150 | `crates/cli/src/{install,discover}.rs`, `crates/hooks/src/coverage.rs` |
-| **C9: evidence and conformance** | **next** | | see below |
-| C8a/b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
+| C9: evidence, canaries, AARM | done | #151 | `crates/store/src/evidence.rs`, `crates/verify/`, `crates/core/src/canary.rs`, `docs/aarm.md` |
+| **C8a: team policy** | **next** | | see below |
+| C8b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
 
 User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass-catalog.md`, `provenance.md`, `approvals.md`.
 
-## Next: C9 (evidence and conformance)
+## Next: C8a, then C8b (team and managed policy)
 
-From the plan's C9 section: `glassbox evidence export` (one signed JSON bundle: manifest with section hashes in JCS signed Ed25519, ledger records and covering checkpoints, receipts, policy snapshots, redacted events, public keys); `crates/verify` (`glassbox-verify`, only `sha2`, `ed25519-dalek`, `serde_json` plus shared JCS and chain code); an offline `verify.html` (WebCrypto); `docs/evidence-format.md`; `glassbox canary add` (honeytoken files, `canary.read` and `canary.sent` rules, local only); `docs/aarm.md` (every AARM requirement mapped to a component and test, never claiming conformance). Then C8a and C8b (team policy, team approvals, managed installs) and C10 (the definition-of-done check).
+From the plan's "Team and managed policy (C8)": a signed org policy (per-org Ed25519 key, pinned at `glassbox login`, verified at sync, cached; a bad signature keeps the last good version and raises an integrity event) loaded as the org-floor layer; exemptions with expiry; sync of decisions, approvals and integrity events; checkpoint anchoring (the server verifies signed checkpoints per device). Then C8b: team approvals (`ask_via = "team"`, server Approvals page, different-person rule, signed answers), `install --managed`, `doctor --managed`, MDM docs. Then C10, the definition-of-done check.
 
 ## Waiting on the maintainer
 

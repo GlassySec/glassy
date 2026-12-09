@@ -59,7 +59,7 @@ glassbox install --remove           # take glassbox's hooks out again
 `install` edits each agent's own hook config.
 - **Safe to re-run:** it backs the file up first, and only adds, updates or removes glassbox's entries. Re-running it changes nothing, and other hooks are never touched.
 - **Claude Code:** `glassbox setup claude-code` still works. Re-run either command after upgrading: installs from before Phase C used an asynchronous `PreToolUse`, which can't enforce.
-- **Fail-closed:** once any rule is set to `ask` or `block`, re-run `install`. Pre-tool hooks then **fail closed** where the agent supports it (Codex `onFailure`, Cursor `failClosed`), so a broken or deleted glassbox binary blocks instead of silently allowing. While everything only observes, they fail open, so a broken install never blocks your agent.
+- **Fail-closed:** once any rule is set to `ask` or `block`, re-run `install`. Pre-tool hooks then **fail closed** where the agent supports it (Claude Code and Codex `onFailure`, Cursor `failClosed`), so a broken or deleted glassbox binary blocks instead of silently allowing. While everything only observes, they fail open, so a broken install never blocks your agent.
 
 | | Claude Code | Codex CLI | Cursor | Gemini CLI |
 |---|---|---|---|---|
@@ -69,7 +69,7 @@ glassbox install --remove           # take glassbox's hooks out again
 | **`ask`** | Claude Code's own prompt (glassbox asks in sessions that never prompt) | glassbox asks ([approvals.md](approvals.md)) | Cursor's own prompt for shell and MCP; glassbox asks otherwise | glassbox asks |
 | **`guide`** (guidance to the model) | before the tool | before the tool | with the tool's result (post hooks) | with the tool's result (`AfterTool`) |
 | **`warn`** | `systemMessage` | `systemMessage` | `user_message` | `systemMessage` |
-| **Fails closed when a rule enforces** | not set by glassbox yet | yes (`onFailure`) | yes (`failClosed`) | no switch exists |
+| **Fails closed when a rule enforces** | yes (`onFailure`) | yes (`onFailure`) | yes (`failClosed`) | no switch exists |
 | **After install** | nothing | approve the hook in Codex's `/hooks` (Codex runs new hooks only after review) | nothing (reloads automatically) | restart; hooks don't run in folders you haven't trusted |
 
 - **Records under the right agent:** several agents also run hooks from Claude Code's settings (Cursor does by default, and so does Devin CLI). glassbox recognizes such callers and records their calls under the right agent.

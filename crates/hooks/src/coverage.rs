@@ -49,7 +49,7 @@ pub const COVERAGE: [Coverage; 5] = [
         native_ask: "yes (glassbox asks in sessions that never prompt)",
         guidance: "additionalContext before the tool",
         post_output: "yes",
-        on_failure: "open; no fail-closed switch set by glassbox yet",
+        on_failure: "open; closed once a rule asks or blocks (onFailure)",
         timeout: "5 s, or the approval wait + 30 s when a rule asks",
         replay: "transcripts (and the hook spool)",
         managed: "managed settings (C8)",

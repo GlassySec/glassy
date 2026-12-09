@@ -44,6 +44,7 @@ pub(crate) async fn rule(State(state): State<AppState>, Query(p): Query<Params>)
             .unwrap_or(0);
         let current = std::fs::read_to_string(root.join("rules.toml")).unwrap_or_default();
         let src = glassbox_core::policy_text::with_decision(&current, &p.rule, decision.as_str());
+        let src = glassbox_store::canary::with_canaries(&root, Some(src)).unwrap_or_default();
         let rules = glassbox_core::risk::RuleSet::load(Some(&src)).map_err(|e| e.to_string())?;
         let db = glassbox_store::DataDir::at(root).db_path();
         let store = glassbox_store::Store::open_read_only(&db).map_err(|e| e.to_string())?;

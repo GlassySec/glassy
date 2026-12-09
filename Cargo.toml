@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/core", "crates/ingest", "crates/store", "crates/hooks", "crates/server", "crates/cli"]
+members = ["crates/core", "crates/ingest", "crates/store", "crates/hooks", "crates/server", "crates/cli", "crates/verify"]
 exclude = ["fuzz"]
 
 [workspace.package]
@@ -27,6 +27,7 @@ glassbox-ingest = { path = "crates/ingest" }
 glassbox-store = { path = "crates/store" }
 glassbox-hooks = { path = "crates/hooks" }
 glassbox-server = { path = "crates/server" }
+glassbox-verify = { path = "crates/verify" }
 
 serde = { version = "1.0.229", features = ["derive"] }             # (de)serialization of every model type
 serde_json = { version = "1.0.157", features = ["preserve_order"] }  # transcripts, API; preserve_order keeps users' settings.json key order on `setup`

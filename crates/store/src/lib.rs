@@ -4,10 +4,12 @@
 
 pub mod backend;
 pub mod blobs;
+pub mod canary;
 mod context;
 pub mod crypto;
 pub mod db;
 mod enrich;
+pub mod evidence;
 pub mod facts;
 pub mod gaps;
 pub mod ingest;
@@ -142,6 +144,11 @@ impl Store {
             Some(p) if p.exists() => Some(std::fs::read_to_string(&p)?),
             _ => None,
         };
+        // Canary rules (C9) come from the protected registry, never the file.
+        let user_rules = match key_path.and_then(Path::parent) {
+            Some(root) => canary::with_canaries(root, user_rules),
+            None => user_rules,
+        };
         let rules = glassbox_core::risk::RuleSet::load(user_rules.as_deref())
             .map_err(|e| Error::Rules(e.to_string()))?;
         enrich::backfill(&conn)?;
@@ -214,6 +221,21 @@ impl Store {
         Ok(self
             .conn
             .query_row("SELECT count(*) FROM events", [], |r| r.get(0))?)
+    }
+
+    /// A signed evidence bundle for a session or time range (Phase C, C9).
+    /// Signs a checkpoint at the head first, so the bundle's last records
+    /// are covered.
+    pub fn evidence(
+        &mut self,
+        scope: &evidence::Scope,
+        now: i64,
+    ) -> Result<serde_json::Value, Error> {
+        let Some(id) = &self.identity else {
+            return Err(Error::Ledger("this store is read-only".into()));
+        };
+        ledger::maybe_checkpoint(&self.conn, id, now, true)?;
+        evidence::build(&self.conn, &id.key, scope, now)
     }
 
     /// Flag tool calls that ran without a pre-execution decision while

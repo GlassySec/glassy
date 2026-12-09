@@ -8,9 +8,11 @@ use std::time::{Duration, Instant};
 
 mod agents;
 mod approve;
+mod canary;
 mod demo;
 mod discover;
 mod doctor;
+mod evidence;
 mod install;
 mod integrity;
 mod login;
@@ -209,6 +211,16 @@ enum Command {
         #[command(subcommand)]
         cmd: policy::PolicyCmd,
     },
+    /// Decoy credential files: reading or sending one is a critical finding.
+    Canary {
+        #[command(subcommand)]
+        cmd: canary::CanaryCmd,
+    },
+    /// Signed evidence bundles: export one, or verify one offline (docs/evidence-format.md).
+    Evidence {
+        #[command(subcommand)]
+        cmd: evidence::EvidenceCmd,
+    },
     /// AI agents on this machine, running ones, their MCP servers and glassbox's
     /// hook status (read-only, no network).
     Discover {
@@ -350,6 +362,8 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Policy { cmd } => policy::run(cmd),
         Command::Sinks { cmd } => sinks::run(cmd),
         Command::Discover { json } => discover::run(json),
+        Command::Evidence { cmd } => evidence::run(cmd),
+        Command::Canary { cmd } => canary::run(cmd),
         Command::Coverage { json, markdown } => {
             use glassbox_hooks::coverage::{COVERAGE, markdown as table};
             if json {
@@ -377,7 +391,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
     }
 }
 
-fn open_store() -> anyhow::Result<Store> {
+pub(crate) fn open_store() -> anyhow::Result<Store> {
     let dir = DataDir::resolve()?;
     legacy_data_hint(&dir);
     Store::open_data_dir(&dir)

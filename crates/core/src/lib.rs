@@ -5,6 +5,7 @@
 #![forbid(unsafe_code)]
 
 pub mod approval;
+pub mod canary;
 pub mod chain;
 pub mod context;
 pub mod controls;
