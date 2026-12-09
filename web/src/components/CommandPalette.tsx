@@ -1,8 +1,9 @@
 import { useMemo, useState, type KeyboardEvent, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { FileText, ListVideo, Moon, Search, ShieldExclamationPoint } from "lucide-react";
+import { ListVideo, Moon, Search } from "lucide-react";
 
-import { fetchSessions } from "@/lib/api";
+import { navGroups } from "@/lib/nav";
+import { fetchSessions, type TeamMe } from "@/lib/api";
 import { projectName } from "@/lib/format";
 import { navigate } from "@/lib/router";
 import { cn } from "@/lib/utils";
@@ -16,7 +17,15 @@ interface Action {
 }
 
 /** Ctrl/Cmd+K: jump anywhere. Opened and closed by the app shell. */
-export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void; onToggleTheme: () => void }) {
+export function CommandPalette({
+  onClose,
+  onToggleTheme,
+  team = null,
+}: {
+  onClose: () => void;
+  onToggleTheme: () => void;
+  team?: TeamMe | null;
+}) {
   const [text, setText] = useState("");
   const [index, setIndex] = useState(0);
   const sessions = useQuery({ queryKey: ["sessions"], queryFn: fetchSessions });
@@ -28,11 +37,9 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
     };
     const t = text.trim().toLowerCase();
     const base: Action[] = [
-      { id: "nav:overview", label: "Go to the security overview", icon: <ListVideo />, run: go("/") },
-      { id: "nav:sessions", label: "Go to sessions", icon: <ListVideo />, run: go("/sessions") },
-      { id: "nav:search", label: "Go to search", icon: <Search />, run: go("/search") },
-      { id: "nav:risks", label: "Go to risk feed", icon: <ShieldExclamationPoint />, run: go("/risks") },
-      { id: "nav:files", label: "Go to files", icon: <FileText />, run: go("/files") },
+      ...navGroups(team).flatMap((g) =>
+        g.items.map((n) => ({ id: `nav:${n.to}`, label: `Go to ${n.label}`, icon: n.icon, run: go(n.to) })),
+      ),
       {
         id: "theme",
         label: "Toggle dark mode",
@@ -60,7 +67,7 @@ export function CommandPalette({ onClose, onToggleTheme }: { onClose: () => void
           }))
       : [];
     return [...searchAction, ...base, ...matches];
-  }, [text, sessions.data, onClose, onToggleTheme]);
+  }, [text, sessions.data, onClose, onToggleTheme, team]);
 
   const selected = Math.min(index, Math.max(actions.length - 1, 0));
   const onKey = (e: KeyboardEvent<HTMLInputElement>) => {

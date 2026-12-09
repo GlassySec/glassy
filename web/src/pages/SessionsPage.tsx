@@ -3,15 +3,19 @@ import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { GitBranch, Radio, Search } from "lucide-react";
 
-import { Chip, RiskBadge } from "@/components/Chips";
+import { RiskBadge } from "@/components/Chips";
 import { EmptyState } from "@/components/EmptyState";
 import { Loading, QueryError } from "@/components/QueryState";
+import { Select, TextInput } from "@/components/ui/Field";
+import { PageBody, PageHeader } from "@/components/ui/PageHeader";
 import { fetchDirectory, fetchMode, fetchSessions, type Session } from "@/lib/api";
 import {
   formatCost,
   formatDateTime,
   formatDuration,
   formatTokens,
+  noun,
+  plural,
   projectName,
   shortModel,
 } from "@/lib/format";
@@ -21,8 +25,15 @@ import { navigate } from "@/lib/router";
 import { cn } from "@/lib/utils";
 
 const ROW_HEIGHT = 60;
+// Rows are virtualized, so each is its own grid; tracks must be fixed to line
+// up. Session flexes and takes all the room left; the others are sized to their
+// content. Columns appear as the screen widens: Actions and Files from `md`,
+// Duration from `lg`, Model and Cost from `xl`.
 const GRID =
-  "grid grid-cols-[minmax(0,2.4fr)_minmax(0,1fr)_5rem_minmax(0,1fr)_4.5rem_4rem_6rem_4.5rem] items-center gap-3";
+  "grid items-center gap-x-3 grid-cols-[minmax(0,1fr)_6.5rem_6rem] md:grid-cols-[minmax(0,1fr)_6.5rem_3.5rem_2.5rem_6rem] lg:grid-cols-[minmax(0,1fr)_6.5rem_4rem_3.5rem_2.5rem_6rem] xl:grid-cols-[minmax(0,1fr)_6.5rem_4rem_6rem_3.5rem_2.5rem_6rem_3.5rem]";
+const MD = "hidden md:block";
+const LG = "hidden lg:block";
+const XL = "hidden xl:block";
 
 function matches(s: Session, q: string): boolean {
   if (!q) return true;
@@ -34,8 +45,23 @@ function matches(s: Session, q: string): boolean {
     .every((w) => hay.includes(w));
 }
 
+function tokenTitle(s: Session): string {
+  const n = s.tokens.input + s.tokens.output + s.tokens.cache_read + s.tokens.cache_creation;
+  return `${formatTokens(n)} ${noun(n, "token")}`;
+}
+
+/** One line of text that ends in an ellipsis when cut, with the full value on hover. */
+function Clip({ text, className }: { text: string; className?: string }) {
+  return (
+    <span className={cn("block min-w-0 truncate", className)} title={text}>
+      {text}
+    </span>
+  );
+}
+
 function SessionRow({ s, active, owner }: { s: Session; active: boolean; owner?: string }) {
   const duration = s.started_at != null && s.ended_at != null ? s.ended_at - s.started_at : null;
+  const models = s.models.map(shortModel);
   return (
     <Link
       to={`/sessions/${encodeURIComponent(s.id)}`}
@@ -46,40 +72,40 @@ function SessionRow({ s, active, owner }: { s: Session; active: boolean; owner?:
       )}
     >
       <div className="min-w-0">
-        <div className="truncate font-medium">{s.title ?? "Untitled session"}</div>
+        <Clip text={s.title ?? "Untitled session"} className="font-medium" />
         <div className="flex min-w-0 items-center gap-2 text-xs text-muted-foreground">
-          {owner ? <span className="shrink-0 font-medium text-foreground/80">{owner}</span> : null}
-          <span className="truncate" title={s.project_path ?? undefined}>
+          {owner ? <Clip text={owner} className="max-w-[40%] shrink-0 font-medium text-foreground/80" /> : null}
+          <span className="block min-w-0 shrink truncate" title={s.project_path ?? undefined}>
             {projectName(s.project_path)}
           </span>
           {s.git_branch ? (
-            <span className="inline-flex min-w-0 items-center gap-0.5 truncate">
-              <GitBranch className="size-3 shrink-0" />
-              {s.git_branch}
+            <span className="flex min-w-0 shrink-[2] items-center gap-0.5" title={`Branch: ${s.git_branch}`}>
+              <GitBranch className="size-3 shrink-0" aria-hidden />
+              <span className="min-w-0 truncate">{s.git_branch}</span>
             </span>
           ) : null}
         </div>
       </div>
-      <div className="text-xs text-muted-foreground tabular-nums">{formatDateTime(s.started_at)}</div>
-      <div className="text-xs text-muted-foreground tabular-nums">{formatDuration(duration)}</div>
-      <div className="flex min-w-0 gap-1 overflow-hidden">
-        {s.models.slice(0, 2).map((m) => (
-          <Chip key={m} className="truncate">
-            {shortModel(m)}
-          </Chip>
-        ))}
+      <Clip text={formatDateTime(s.started_at)} className="text-xs text-muted-foreground tabular-nums" />
+      <div className={cn(LG, "truncate text-xs text-muted-foreground tabular-nums")}>{formatDuration(duration)}</div>
+      <div className={cn(XL, "min-w-0")} title={models.join(", ")}>
+        {models[0] ? (
+          <span className="flex min-w-0 items-center gap-1">
+            <span className="min-w-0 truncate rounded-full border bg-muted px-2 text-[11px] leading-5 font-medium text-muted-foreground">
+              {models[0]}
+            </span>
+            {models.length > 1 ? <span className="shrink-0 text-meta text-muted-foreground">+{models.length - 1}</span> : null}
+          </span>
+        ) : null}
       </div>
-      <div className="text-right tabular-nums" title={`${s.event_count} events`}>
+      <div className={cn(MD, "text-right tabular-nums")} title={plural(s.event_count, "event")}>
         {s.action_count}
       </div>
-      <div className="text-right tabular-nums">{s.files_changed}</div>
-      <div>
+      <div className={cn(MD, "text-right tabular-nums")}>{s.files_changed}</div>
+      <div className="min-w-0">
         <RiskBadge severity={s.risk_max} count={s.risk_max === "none" ? undefined : s.risk_counts?.[s.risk_max]} />
       </div>
-      <div
-        className="text-right text-xs text-muted-foreground tabular-nums"
-        title={`${formatTokens(s.tokens.input + s.tokens.output + s.tokens.cache_read + s.tokens.cache_creation)} tokens`}
-      >
+      <div className={cn(XL, "text-right text-xs text-muted-foreground tabular-nums")} title={tokenTitle(s)}>
         {formatCost(s.cost_usd)}
       </div>
     </Link>
@@ -150,44 +176,33 @@ export function SessionsPage() {
     "/": () => searchRef.current?.focus(),
   });
 
-  if (q.isPending) return <Loading label="Loading sessions…" />;
-  if (q.isError) return <QueryError error={q.error} what="Sessions" />;
-  if (!sessions.length) {
-    return (
-      <EmptyState icon={<Radio />} title="No sessions recorded yet">
-        Use Claude Code in any project; glassbox picks new sessions up live. To import from somewhere else,
-        run <code className="font-mono">glassbox import --path &lt;dir&gt;</code>.
-      </EmptyState>
-    );
-  }
-
-  return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex flex-wrap items-center gap-3 border-b px-4 py-3">
-        <h1 className="mr-2 text-base font-semibold tracking-tight">Sessions</h1>
-        <label className="relative">
-          <span className="sr-only">Filter sessions</span>
-          <Search className="pointer-events-none absolute top-2 left-2.5 size-4 text-muted-foreground" />
-          <input
-            ref={searchRef}
+  const header = (filters: boolean) => (
+    <PageHeader
+      title="Sessions"
+      description="Every recorded agent session. Open one to replay it step by step."
+    >
+      {filters ? (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter sessions">
+          <TextInput
+            label="Filter sessions"
+            icon
+            inputRef={searchRef}
             value={text}
             onChange={(e) => {
               setText(e.target.value);
               setActive(0);
             }}
-            placeholder="Filter by title, project, branch, model…  ( / )"
-            className="h-8 w-80 rounded-md border bg-background pr-3 pl-8 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+            placeholder="Filter by title, project, branch or model"
+            className="w-full sm:w-80"
           />
-        </label>
-        <label>
-          <span className="sr-only">Project</span>
-          <select
+          <Select
+            label="Project"
             value={project}
             onChange={(e) => {
               setProject(e.target.value);
               setActive(0);
             }}
-            className="h-8 max-w-64 rounded-md border bg-background px-2 text-sm"
+            className="w-48"
           >
             <option value="">All projects</option>
             {projects.map((p) => (
@@ -195,19 +210,17 @@ export function SessionsPage() {
                 {projectName(p)}
               </option>
             ))}
-          </select>
-        </label>
-        {dir.data ? (
-          <>
-            <label>
-              <span className="sr-only">Developer</span>
-              <select
+          </Select>
+          {dir.data ? (
+            <>
+              <Select
+                label="Developer"
                 value={developer}
                 onChange={(e) => {
                   setDeveloper(e.target.value);
                   setActive(0);
                 }}
-                className="h-8 max-w-56 rounded-md border bg-background px-2 text-sm"
+                className="w-48"
               >
                 <option value="">All developers</option>
                 {dir.data.members.map((m) => (
@@ -215,18 +228,16 @@ export function SessionsPage() {
                     {m.display_name}
                   </option>
                 ))}
-              </select>
-            </label>
-            {dir.data.projects.length ? (
-              <label>
-                <span className="sr-only">Team project</span>
-                <select
+              </Select>
+              {dir.data.projects.length ? (
+                <Select
+                  label="Team project"
                   value={repo}
                   onChange={(e) => {
                     setRepo(e.target.value);
                     setActive(0);
                   }}
-                  className="h-8 max-w-56 rounded-md border bg-background px-2 text-sm"
+                  className="w-48"
                 >
                   <option value="">All team projects</option>
                   {dir.data.projects.map((p) => (
@@ -234,54 +245,85 @@ export function SessionsPage() {
                       {p.name}
                     </option>
                   ))}
-                </select>
-              </label>
-            ) : null}
-          </>
-        ) : null}
-        <span className="ml-auto text-xs text-muted-foreground">
-          {shown.length} of {sessions.length} · <kbd>j</kbd>/<kbd>k</kbd> to move, <kbd>Enter</kbd> to open
-        </span>
-      </div>
-      <div
-        className={cn(
-          GRID,
-          "border-b bg-muted/40 px-4 py-2 text-[11px] font-medium tracking-wide text-muted-foreground uppercase",
-        )}
-      >
-        <div>Session</div>
-        <div>Started</div>
-        <div>Duration</div>
-        <div>Model</div>
-        <div className="text-right">Actions</div>
-        <div className="text-right">Files</div>
-        <div>Risk</div>
-        <div className="text-right">Cost</div>
-      </div>
-      {shown.length === 0 ? (
-        <EmptyState icon={<Search />} title="No matching sessions">
-          Nothing matches this filter. Clear the search box or pick “All projects”.
-        </EmptyState>
-      ) : (
-        <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto" role="list" aria-label="Sessions">
-          <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
-            {virtualizer.getVirtualItems().map((v) => {
-              const s = shown[v.index];
-              if (!s) return null;
-              return (
-                <div
-                  key={s.id}
-                  role="listitem"
-                  className="absolute top-0 left-0 w-full"
-                  style={{ height: v.size, transform: `translateY(${v.start}px)` }}
-                >
-                  <SessionRow s={s} active={v.index === active} owner={s.user_id ? names.get(s.user_id) : undefined} />
-                </div>
-              );
-            })}
-          </div>
+                </Select>
+              ) : null}
+            </>
+          ) : null}
         </div>
-      )}
+      ) : null}
+    </PageHeader>
+  );
+
+  if (q.isPending || q.isError || !sessions.length) {
+    return (
+      <PageBody width="wide">
+        {header(false)}
+        {q.isPending ? (
+          <Loading label="Loading sessions…" />
+        ) : q.isError ? (
+          <QueryError error={q.error} what="Sessions" />
+        ) : (
+          <EmptyState icon={<Radio />} title="No sessions recorded yet">
+            Use a coding agent in any project; glassbox picks new sessions up live. To import from somewhere else,
+            run <code className="font-mono">glassbox import --path &lt;dir&gt;</code>.
+          </EmptyState>
+        )}
+      </PageBody>
+    );
+  }
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      <div className="mx-auto w-full max-w-7xl px-6 pt-8 pb-6">{header(true)}</div>
+      <div className="mx-auto flex min-h-0 w-full max-w-7xl flex-1 flex-col gap-3 px-6 pb-8">
+        <p className="flex flex-wrap items-center gap-x-3 text-meta text-muted-foreground" aria-live="polite">
+          <span>
+            {shown.length === sessions.length
+              ? plural(sessions.length, "session")
+              : `${shown.length} of ${plural(sessions.length, "session")}`}
+          </span>
+          <span className="ml-auto max-md:hidden">
+            <kbd className="font-sans">j</kbd>/<kbd className="font-sans">k</kbd> to move, <kbd className="font-sans">Enter</kbd> to
+            open, <kbd className="font-sans">/</kbd> to filter
+          </span>
+        </p>
+        <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl bg-card shadow-xs ring-1 ring-border">
+          <div className={cn(GRID, "border-b bg-muted/40 px-4 py-2.5 text-meta font-medium text-muted-foreground")}>
+            <div>Session</div>
+            <div>Started</div>
+            <div className={LG}>Duration</div>
+            <div className={XL}>Model</div>
+            <div className={cn(MD, "text-right")}>Actions</div>
+            <div className={cn(MD, "text-right")}>Files</div>
+            <div>Risk</div>
+            <div className={cn(XL, "text-right")}>Cost</div>
+          </div>
+          {shown.length === 0 ? (
+            <EmptyState icon={<Search />} title="No matching sessions">
+              Nothing matches this filter. Clear the search box or pick “All projects”.
+            </EmptyState>
+          ) : (
+            <div ref={scrollRef} className="min-h-0 flex-1 overflow-auto" role="list" aria-label="Sessions">
+              <div className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+                {virtualizer.getVirtualItems().map((v) => {
+                  const s = shown[v.index];
+                  if (!s) return null;
+                  return (
+                    <div
+                      key={s.id}
+                      role="listitem"
+                      className="absolute top-0 left-0 w-full"
+                      style={{ height: v.size, transform: `translateY(${v.start}px)` }}
+                    >
+                      <SessionRow s={s} active={v.index === active} owner={s.user_id ? names.get(s.user_id) : undefined} />
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        </div>
+      </div>
     </div>
   );
 }

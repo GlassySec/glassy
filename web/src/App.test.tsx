@@ -30,6 +30,39 @@ describe("App shell", () => {
     expect(await screen.findByRole("heading", { name: /sign-in link needed/i })).toBeInTheDocument();
   });
 
+  it("groups the sidebar by purpose and marks the current page", async () => {
+    mockApi({ "/api/v1/sessions": { sessions: [] } });
+    renderApp("/sessions");
+    const nav = await screen.findByRole("navigation", { name: "Main" });
+    for (const group of ["Investigate", "Inventory"]) expect(within(nav).getByText(group)).toBeInTheDocument();
+    expect(within(nav).queryByText("Team")).toBeNull();
+    expect(within(nav).getByRole("link", { name: "Sessions" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Findings" })).toHaveAttribute("href", "/findings");
+    expect(within(nav).getByRole("link", { name: "Tools & MCP servers" })).toHaveAttribute("href", "/tools");
+  });
+
+  it("redirects the old risk feed URL to Findings, keeping the filter", async () => {
+    mockApi({
+      "/api/v1/risks/summary": { rules: [] },
+      "/api/v1/risks": { items: [] },
+    });
+    renderApp("/risks?rule=secret-read.");
+    await screen.findByRole("heading", { name: /no risky actions recorded/i });
+    expect(window.location.pathname).toBe("/findings");
+    expect(window.location.search).toBe("?rule=secret-read.");
+    expect(screen.getByRole("link", { name: "Findings" })).toHaveAttribute("aria-current", "page");
+  });
+
+  it("opens the command palette with Ctrl+K and lists the sidebar's pages", async () => {
+    mockApi({ "/api/v1/sessions": { sessions: [] } });
+    renderApp("/sessions");
+    await screen.findByRole("navigation", { name: "Main" });
+    await userEvent.keyboard("{Control>}k{/Control}");
+    const palette = await screen.findByRole("listbox", { name: "Commands" });
+    expect(within(palette).getByText("Go to Findings")).toBeInTheDocument();
+    expect(within(palette).getByText("Go to Tools & MCP servers")).toBeInTheDocument();
+  });
+
   it("toggles dark mode and remembers it", async () => {
     mockApi({ "/api/v1/sessions": { sessions: [] } });
     renderApp("/sessions");
@@ -163,28 +196,74 @@ describe("Security overview", () => {
         sessions: 3,
         sessions_with_findings: 1,
         events: 40,
-        by_severity: { critical: 1 },
+        by_severity: { critical: 1, medium: 2 },
         risky: group([finding]),
         secrets: group([]),
         secret_exposures: group([]),
-        injection: group([]),
+        injection: group([finding]),
         new_domains: [{ kind: "domain", value: "x.test", first_seen: 1, event_id: "e1", session_id: "s1", session_title: "Setup" }],
         new_mcp_servers: [],
         ledger: { records: 40, checkpoints: 1, last_checkpoint_at: 1, uncovered: 0 },
       },
+      "/api/v1/sessions": { sessions: [session({ id: "s1", agent: "codex" })] },
       "/api/v1/verify": { ok: true, records: 40, blobs_checked: 40, checkpoints: 1, uncovered: 0, last_checkpoint_at: 1, problem: null },
     });
     renderApp("/");
     expect(await screen.findByRole("heading", { name: "Security overview" })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Overview" })).toHaveAttribute("aria-current", "page");
-    expect(await screen.findByLabelText("Risky actions: 1")).toBeInTheDocument();
+    // One plain-language status line, with the way to act on it.
+    expect(await screen.findByText("1 high-severity finding (1 critical) in the last 30 days.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: /Review findings/ })).toHaveAttribute("href", "/findings?min=high&days=30");
+    // One row of severity counts, each linking to the filtered findings.
+    const counts = screen.getByRole("region", { name: "Findings by severity" });
+    expect(within(counts).getAllByRole("link")).toHaveLength(4);
+    expect(within(counts).getByRole("link", { name: "Critical: 1" })).toHaveAttribute("href", "/findings?severity=critical&days=30");
+    expect(within(counts).getByRole("link", { name: "High: 0" })).toHaveAttribute("href", "/findings?severity=high&days=30");
+    expect(within(counts).getByRole("link", { name: "Medium: 2" })).toBeInTheDocument();
     expect(await screen.findByLabelText("Log integrity: Intact")).toBeInTheDocument();
-    const risky = screen.getByRole("region", { name: "Risky actions (1)" });
-    expect(within(risky).getByRole("link", { name: /Downloaded code piped into a shell/ })).toHaveAttribute(
+    // Top findings: deduplicated, one sentence each, naming the agent.
+    const top = screen.getByRole("list", { name: "Top findings" });
+    expect(within(top).getAllByRole("listitem")).toHaveLength(1);
+    expect(await within(top).findByText(/^Downloaded code piped into a shell by Codex in demo, /)).toBeInTheDocument();
+    // The whole row links to the exact moment; there is no extra per-row button.
+    expect(within(top).getByRole("link", { name: /Downloaded code piped into a shell/ })).toHaveAttribute(
       "href",
-      expect.stringContaining("/sessions/s1"),
+      "/sessions/s1?event=e1",
     );
+    // "See all" carries the window and leaves out info, matching the tiles' total.
+    expect(screen.getByRole("link", { name: "See all 3 findings" })).toHaveAttribute("href", "/findings?min=low&days=30");
     expect(screen.getByText("x.test")).toBeInTheDocument();
+    // The window changes the wording and the links.
+    await userEvent.click(screen.getByRole("radio", { name: "All time" }));
+    expect(window.location.search).toBe("?days=0");
+    expect(await screen.findByText("1 high-severity finding (1 critical) in all recorded history.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Critical: 1" })).toHaveAttribute("href", "/findings?severity=critical");
+    expect(screen.getByRole("link", { name: "See all 3 findings" })).toHaveAttribute("href", "/findings?min=low");
+  });
+
+  it("says plainly when nothing needs attention", async () => {
+    const empty = { count: 0, sessions: 0, latest: [] };
+    mockApi({
+      "/api/v1/overview": {
+        since: 0,
+        sessions: 4,
+        sessions_with_findings: 0,
+        events: 10,
+        by_severity: { low: 1 },
+        risky: empty,
+        secrets: empty,
+        secret_exposures: empty,
+        injection: empty,
+        new_domains: [],
+        new_mcp_servers: [],
+        ledger: { records: 10, checkpoints: 1, last_checkpoint_at: 1, uncovered: 0 },
+      },
+      "/api/v1/verify": { ok: true, records: 10, blobs_checked: 10, checkpoints: 1, uncovered: 0, last_checkpoint_at: 1, problem: null },
+    });
+    renderApp("/");
+    expect(await screen.findByText("No high-risk activity in the last 30 days.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Review findings/ })).toBeNull();
+    expect(screen.getByText(/Nothing was flagged in the last 30 days/)).toBeInTheDocument();
   });
 
   it("shows a tampered log loudly", async () => {
@@ -207,5 +286,6 @@ describe("Security overview", () => {
     });
     renderApp("/");
     expect(await screen.findByLabelText("Log integrity: Tampered")).toHaveTextContent("record 3 was changed");
+    expect(screen.getByRole("heading", { name: "No sessions yet" })).toBeInTheDocument();
   });
 });

@@ -12,13 +12,13 @@ glassbox records everything your coding agents do (prompts, tool calls, shell co
 
 - **Secret exposure tracking:** a secret the agent read (a `.env` file, command output, a web page) and later sent over the network, to an MCP server or into a file is flagged, tracked by fingerprint, never by value ([docs/secrets.md](docs/secrets.md)).
 - **Causal chain:** from any risky event, trace back to the prompt, the outside content the agent read (possible injection highlighted, with the web page or file it came from) and the reasoning before it.
-- **Security overview** (the home screen): risky actions, secret reads, possible prompt injection, first contact with new domains and MCP servers, and a live check of the log's integrity. One click to the session and the moment.
+- **Security overview** (the home screen): one plain-language status line, counts by severity, the top findings, first contact with new domains and MCP servers, and a live check of the log's integrity. Every number links to the matching findings, and every finding to the exact moment in the session.
 - **Highlights risky actions, and can stop them before they run** if you choose (every rule observes by default; Claude Code, Codex CLI, Cursor, Gemini CLI and Copilot CLI, [docs/enforcement.md](docs/enforcement.md)): secret reads, `rm -rf` outside the project, `curl | sh`, force pushes, package installs and publishes, CI and shell-startup edits, large database reads, and prompt injection in tool output. Each finding says what matched and which **SOC 2 and OWASP Agentic Top 10 controls** it is evidence for ([docs/controls.md](docs/controls.md)).
 - **Makes tampering evident:** a hash chain with signed checkpoints, checked by `glassbox verify` and on the overview.
 - **Replays sessions:** tool calls with their results, shell output and exit codes, inline diffs, nested subagents, and a filter for actions, reasoning and inputs. Keyboard: `j`/`k`, `g`/`G`, `n`/`N`, Ctrl/Cmd+K.
 - **Imports sessions from Claude Code, OpenAI Codex CLI, Gemini CLI and Cursor** (macOS, Linux, Windows), past and live, and keeps history after an agent deletes old transcripts.
 - **Tool and MCP inventory:** every server and tool the agents used; a tool whose description changes after first use is flagged ([docs/inventory.md](docs/inventory.md)).
-- **Search, risk feed by rule or control, files view, live updates.** Events carry OpenTelemetry-compatible trace and span ids.
+- **Findings, search, files and live updates.** Findings are filterable by severity, rule, control and time window, with plain-language advice on each; the files view shows which files were linked to findings. Events carry OpenTelemetry-compatible trace and span ids.
 - **Export:** a self-contained offline HTML file, Markdown or JSON, all redacted.
 - **Redacts secrets** in everything it shows.
 

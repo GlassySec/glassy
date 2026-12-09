@@ -24,7 +24,7 @@ import { DiffView } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
 import { chainHref, type AgentEvent, type RiskTag } from "@/lib/api";
 import { Link } from "@/components/Link";
-import { formatBytes, formatDuration, formatTime, shortModel } from "@/lib/format";
+import { formatBytes, formatDuration, formatTime, plural, shortModel } from "@/lib/format";
 import { riskRing } from "@/lib/risk";
 import { callSummary, itemRisks, itemRiskyEvent, itemSeverity, mcpParts, type Item } from "@/lib/timeline";
 import { cn } from "@/lib/utils";
@@ -254,7 +254,7 @@ function SubagentCard({
             <Chip tone="accent">{kind}</Chip>
             <span className="min-w-0 truncate text-xs text-muted-foreground">{callSummary(call)}</span>
             <span className="ml-auto shrink-0 pl-2 text-[11px] text-muted-foreground">
-              {steps.length} steps
+              {plural(steps.length, "step")}
               {result?.duration_ms != null ? ` · ${formatDuration(result.duration_ms)}` : ""}
             </span>
             <Time ts={call.ts} />
@@ -424,7 +424,7 @@ function TraceDetails({ call, result }: { call: AgentEvent; result: AgentEvent |
         .join(" ")}`,
     );
   }
-  if (rows != null) parts.push(`${rows.toLocaleString()} rows`);
+  if (rows != null) parts.push(plural(rows, "row"));
   if (!parts.length && !call.span_id) return null;
   return (
     <p className="mt-2 font-mono text-[11px] text-muted-foreground" aria-label="Trace details">

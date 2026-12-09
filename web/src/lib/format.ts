@@ -61,3 +61,60 @@ export function projectName(path: string | null | undefined): string {
 export function shortModel(model: string): string {
   return model.replace(/^claude-/, "").replace(/-\d{8}$/, "");
 }
+
+const rtf = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
+
+/** "5 minutes ago", "yesterday", "3 weeks ago". Falls back to the date after ~2 months. */
+export function relativeTime(ms: number, now: number = Date.now()): string {
+  const s = Math.round((ms - now) / 1000);
+  const abs = Math.abs(s);
+  if (abs < 45) return "just now";
+  if (abs < 45 * 60) return rtf.format(Math.round(s / 60), "minute");
+  if (abs < 22 * 3600) return rtf.format(Math.round(s / 3600), "hour");
+  if (abs < 6 * 86400) return rtf.format(Math.round(s / 86400), "day");
+  if (abs < 60 * 86400) return rtf.format(Math.round(s / (7 * 86400)), "week");
+  return formatDateTime(ms);
+}
+
+/**
+ * A count with its noun: `plural(1, "session")` → "1 session",
+ * `plural(3, "match", "matches")` → "3 matches". The plural form defaults to
+ * the noun plus "s". Numbers use the locale's grouping ("1,234 events").
+ */
+export function plural(n: number, one: string, many: string = `${one}s`): string {
+  return `${n.toLocaleString()} ${noun(n, one, many)}`;
+}
+
+/** Just the noun for a count, when the number is formatted separately ("1.2k tokens"). */
+export function noun(n: number, one: string, many: string = `${one}s`): string {
+  return n === 1 ? one : many;
+}
+
+/**
+ * Split a file path into the project it belongs to and the path inside it,
+ * using the longest project root that contains it. Paths outside every
+ * project are returned whole. POSIX and Windows separators both work.
+ */
+export function splitProjectPath(path: string, roots: readonly string[]): { project: string | null; rel: string } {
+  let best: string | null = null;
+  for (const raw of roots) {
+    const root = raw.replace(/[\\/]+$/, "");
+    if (!root || path.length <= root.length || !path.startsWith(root)) continue;
+    const sep = path[root.length];
+    if ((sep === "/" || sep === "\\") && (best === null || root.length > best.length)) best = root;
+  }
+  if (best === null) return { project: null, rel: path };
+  return { project: projectName(best), rel: path.slice(best.length + 1) };
+}
+
+/**
+ * Show a path under a home directory as `~/…` (`/home/dev/.bashrc` →
+ * `~/.bashrc`). The UI doesn't know whose home it is, so it recognizes the
+ * usual home roots: `/home/<user>`, `/Users/<user>`, `/root`, `C:\Users\<user>`.
+ */
+export function tildePath(path: string): string {
+  const m = /^(?:\/home\/[^/]+|\/Users\/[^/]+|\/root|[A-Za-z]:\\Users\\[^\\]+)(?=([\\/])|$)/.exec(path);
+  if (!m) return path;
+  const rest = path.slice(m[0].length);
+  return rest ? `~${rest.replace(/\\/g, "/")}` : "~";
+}
