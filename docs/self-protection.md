@@ -46,7 +46,7 @@ Shell commands are split into simple commands (pipelines, `&&`, `;`, subshells, 
 |---|---|
 | **The agent, through tools the hook sees** | **Prevented**, within the parser's reach (above). |
 | **Same-user processes outside the hook path:** a script the agent wrote and ran later, a background process, an agent without hooks, your own shell | **Not prevented, but detected** (see "Detection" below). The ledger and the team server's chain checks show tampering with records. |
-| **Root or an administrator** | Nothing on the machine. Managed installs (root-owned policy and hooks, milestone C8) raise the bar for developers who aren't administrators. |
+| **Root or an administrator** | Nothing on the machine. Managed installs (root-owned policy and hooks, [managed-install.md](managed-install.md)) raise the bar for developers who aren't administrators. |
 
 ## Detection: when something gets around the hook
 

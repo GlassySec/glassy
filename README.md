@@ -4,7 +4,7 @@
 
 glassbox records everything your coding agents do (prompts, tool calls, shell commands, file edits, web fetches, MCP calls, subagents) in a tamper-evident local log. Its home screen is a security overview: risky actions, secrets the agents read, outside content that tried to steer them, new hosts and tools, and whether the log itself is intact. Every finding links to the exact moment in a replay. Nothing leaves your computer.
 
-> **Status: 0.2.0 is ready but not published yet** ([CHANGELOG](CHANGELOG.md)); the self-hosted team server (v1.0) is feature-complete and not yet released ([docs/team-server.md](docs/team-server.md)). Everything below works from source. Once released, install with `npx glassbox-agent`, `brew install momo774/tap/glassbox`, or the shell/PowerShell installers on the GitHub release; the command is `glassbox`.
+> **Status: 0.2.0 is ready but not published yet** ([CHANGELOG](CHANGELOG.md)); the self-hosted team server (v1.0) is feature-complete and not yet released ([docs/team-server.md](docs/team-server.md)), and so are enforcement, approvals and SIEM export (Phase C, [docs/phase-c-dod.md](docs/phase-c-dod.md)). Everything below works from source. Once released, install with `npx glassbox-agent`, `brew install momo774/tap/glassbox`, or the shell/PowerShell installers on the GitHub release; the command is `glassbox`.
 
 <!-- GIF placeholder: the security overview, then a replay of a risky session from `glassbox demo` -->
 
@@ -34,7 +34,7 @@ glassbox records everything your coding agents do (prompts, tool calls, shell co
 - **It is** a security and audit record of what your coding agents did: what ran, what was read and changed, what looks risky and why, kept locally and verifiable.
 - **It isn't** a usage or cost dashboard, an observability or eval tool for improving agents, or a sandbox: it records and flags, and it only warns, asks or blocks for the rules you switch on.
 - **It isn't** a compliance verdict: findings are evidence that may be relevant to SOC 2 or OWASP controls; an auditor decides compliance.
-- **It isn't** a cloud service: the local app needs no account, sends no telemetry, and nothing leaves your machine. The optional team server (in progress) runs on your own infrastructure.
+- **It isn't** a cloud service: the local app needs no account, sends no telemetry, and nothing leaves your machine. The optional team server runs on your own infrastructure.
 
 ## Supported agents
 
@@ -179,7 +179,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] A Docker image (distroless, non-root) and `compose.yaml`; CI runs two laptops syncing through it and scans the image.
 - [x] Slack and signed-webhook alerts; OTLP exports with trace and span ids and control tags.
 
-**Next: enforcement, approvals and SIEM export (Phase C, in progress; see [docs/plan-phase-c.md](docs/plan-phase-c.md))**
+**Enforcement, approvals and SIEM export (Phase C, feature-complete, not yet released; see [docs/plan-phase-c.md](docs/plan-phase-c.md) and the [definition-of-done check](docs/phase-c-dod.md))**
 - [x] Policy decisions (observe, warn, guide, ask, block) in Claude Code, with receipts in the ledger, fail modes, `pause`, and `policy test` ([docs/enforcement.md](docs/enforcement.md)). Observe stays the default.
 - [x] The same decisions in Codex CLI, Cursor and Gemini CLI, with `glassbox install` for all four agents (formats from their docs; confirming against the real agents is in progress).
 - [x] GitHub Copilot CLI (decisions and replay from its hooks), `glassbox uninstall --restore-backup`, a coverage table generated from the code, and `glassbox discover` for agents running without glassbox.
@@ -205,7 +205,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [enforcement](docs/enforcement.md), [coverage](docs/enforcement-coverage.md), [self-protection](docs/self-protection.md), [provenance](docs/provenance.md), [approvals](docs/approvals.md), [SIEM](docs/siem.md), [evidence format](docs/evidence-format.md), [AARM self-assessment](docs/aarm.md), [team policy](docs/team-policy.md), [managed install](docs/managed-install.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [Phase C done check](docs/phase-c-dod.md), [enforcement](docs/enforcement.md), [coverage](docs/enforcement-coverage.md), [self-protection](docs/self-protection.md), [provenance](docs/provenance.md), [approvals](docs/approvals.md), [SIEM](docs/siem.md), [evidence format](docs/evidence-format.md), [AARM self-assessment](docs/aarm.md), [team policy](docs/team-policy.md), [managed install](docs/managed-install.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 

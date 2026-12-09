@@ -977,3 +977,12 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
      - **`doctor --managed` on Unix:** every file and every ancestor directory must be owned by root and not group- or world-writable (sticky directories allowed). On Windows, a correct ACL check needs the Windows security API (a new dependency). So it prints a note, and the sample Intune script sets ACLs with `icacls`.
      - **`toml` in the store crate** reuses the workspace dependency core already has (`managed.toml`), so no new crate.
      - **The done-when's "managed install verified on each OS in CI where possible"** is met by `crates/cli/tests/managed.rs`, staged under a temporary system root on all three OSes. A privileged run against real system paths is left to the maintainer's VM check.
+
+## Phase C, milestone C10: definition-of-done check
+
+155. **Phase C is feature-complete. `docs/phase-c-dod.md` maps every definition-of-done item and every milestone done-when to its test. Where a check against a real product is still the maintainer's, it says so instead of claiming it.**
+     - **Gaps found while mapping, fixed in this milestone:**
+       - the S3 archive sink had no mock-receiver test of its own (only the shared S3 client did): `s3_archive_puts_signed_compressed_ocsf_objects`;
+       - five destination tests didn't assert that blocked actions arrive (Splunk, Datadog, Elastic, Sentinel, syslog/CEF, plus the OTLP and OCSF file paths). They do now.
+     - **The coverage table's "Managed install" row** now describes what `install --managed` does per agent, instead of "(C8)".
+     - **Still open, listed in the done check and in `MAINTAINER_TODO.md`:** real-agent format captures, one run per real SIEM, the generated per-SIEM queries, managed paths on real machines, and release packaging. Nothing is published.

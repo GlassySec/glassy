@@ -41,7 +41,7 @@ Every "prevented" and "detected" row has a test. The test names are in `crates/c
 | Tool calls in Codex, Cursor or Gemini CLI that skipped the hook | B | **Missed** until those agents' call ids are confirmed to match their transcripts (`hook-fields`, a maintainer step) | |
 | Kill `glassbox up` (the watcher) | B | **Missed** while it's down; `doctor` and the gap check still work at the next run | |
 | Edit the database directly (outside the hook) | B | Detected: `glassbox verify` (hash chain and signed checkpoints) | `crates/store/tests/ledger.rs` |
-| Anything as root or an administrator | C | **Missed** on that machine. Managed installs (C8) raise the bar for users who aren't administrators. | |
+| Anything as root or an administrator | C | **Missed** on that machine. Managed installs (`install --managed`, [managed-install.md](managed-install.md)) raise the bar for users who aren't administrators. | |
 
 ## Getting around a decision
 
@@ -52,7 +52,7 @@ Every "prevented" and "detected" row has a test. The test names are in `crates/c
 | Run `glassbox approve` from a script | B | Prevented without a terminal; needs the code that only `glassbox up` shows; refused under an agent process (Linux, macOS) | cli `approve::tests`; hooks `approvals.rs` |
 | Answer through the Approvals page from an automated browser | A/B | Refused when the browser reports automation (`navigator.webdriver`); the page needs the sign-in cookie, a same-origin request and the CSRF token | server `approvals.rs` `list_and_answer_with_every_check` |
 | Flood the user with approval requests | A | Limited: identical requests collapse, at most 3 wait per session | hooks `approvals.rs` |
-| Drive the user's desktop to click approve (computer use) | A | **Missed**; team approval by a different person (C8) | |
+| Drive the user's desktop to click approve (computer use) | A | **Missed** on that machine; with `ask_via = "team"`, a different person approves on the team server ([approvals.md](approvals.md)) | |
 | Run the blocked command through a wrapper (`sudo`, `env`, `nohup`, `timeout`, `bash -c`) | A | Prevented: the rule sees the unwrapped command | `crates/core/src/shell.rs` tests; enforce `ssh_key_read_is_blocked_at_block_and_flagged_at_observe` |
 | Write a script and run it later; build the target at runtime (`$(echo …)`, variables) | A/B | **Missed** before it runs; observed in the transcript afterwards | |
 | Send a secret by reference instead of by value (`curl -d @.env`, `-T file`, `$TOKEN`, `$env:TOKEN`) | A | Prevented by provenance rules at `block`: the hook resolves the reference before the action | core `context::tests::references_in_network_commands`; hooks `provenance.rs` |

@@ -1171,6 +1171,93 @@ mod tests {
 
     const NOW: i64 = 1_790_000_100_000;
 
+    /// The S3 archive (C7a) against a mock S3: signed PUTs of zstd NDJSON
+    /// objects under the documented key layout, OCSF by default, blocked
+    /// actions included.
+    #[test]
+    fn s3_archive_puts_signed_compressed_ocsf_objects() {
+        let d = data();
+        let listener = TcpListener::bind("127.0.0.1:0").expect("bind");
+        let endpoint = format!("http://{}", listener.local_addr().expect("addr"));
+        type Put = (String, BTreeMap<String, String>, Vec<u8>);
+        let got: Arc<Mutex<Vec<Put>>> = Arc::default();
+        let g = got.clone();
+        std::thread::spawn(move || {
+            for stream in listener.incoming().flatten() {
+                let mut reader = std::io::BufReader::new(stream.try_clone().expect("clone"));
+                let mut request = String::new();
+                let _ = reader.read_line(&mut request);
+                let mut headers = BTreeMap::new();
+                let mut line = String::new();
+                loop {
+                    line.clear();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((k, v)) = line.trim().split_once(':') {
+                        headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_owned());
+                    }
+                }
+                let n: usize = headers
+                    .get("content-length")
+                    .and_then(|v| v.parse().ok())
+                    .unwrap_or(0);
+                let mut body = vec![0u8; n];
+                let _ = reader.read_exact(&mut body);
+                g.lock()
+                    .expect("lock")
+                    .push((request.trim().to_owned(), headers, body));
+                let mut s = stream;
+                let _ = write!(
+                    s,
+                    "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                );
+            }
+        });
+        write_sinks(
+            d.path(),
+            &format!(
+                "[[sink]]\nid = \"arch\"\nkind = \"s3\"\nendpoint = \"{endpoint}\"\nbucket = \"audit\"\naccess_key_env = \"GLASSBOX_TEST_S3_ID\"\nsecret_key_env = \"GLASSBOX_TEST_S3_SECRET\"\nallow_private = true\nevents = [\"decision\", \"integrity\"]\nmin_severity = \"info\"\n"
+            ),
+        );
+        let env = |k: &str| match k {
+            "GLASSBOX_TEST_S3_ID" => Some("AKIDEXAMPLE".to_owned()),
+            "GLASSBOX_TEST_S3_SECRET" => {
+                Some(concat!("wJalrXUtnFEMI", "/K7MDENG+bPxRfiCYEXAMPLEKEY").to_owned())
+            }
+            _ => None,
+        };
+        run_once_with(d.path(), NOW, &env);
+        let puts = got.lock().expect("lock").clone();
+        assert!(!puts.is_empty(), "objects were written");
+        let mut text = String::new();
+        for (request, headers, body) in &puts {
+            assert!(request.starts_with("PUT /audit/glassbox/"), "{request}");
+            assert!(
+                (request.contains("/dt%3D") || request.contains("/dt="))
+                    && request.contains(".ndjson.zst"),
+                "{request}"
+            );
+            assert!(
+                headers["authorization"].starts_with("AWS4-HMAC-SHA256 Credential=AKIDEXAMPLE/"),
+                "SigV4"
+            );
+            let plain = zstd::decode_all(body.as_slice()).expect("zstd");
+            text.push_str(&String::from_utf8(plain).expect("utf-8"));
+        }
+        for line in text.lines() {
+            let v: serde_json::Value = serde_json::from_str(line).expect("NDJSON");
+            assert!(v["class_uid"].as_i64().is_some(), "OCSF: {line}");
+        }
+        assert!(
+            text.to_lowercase().contains("block"),
+            "blocked actions are archived"
+        );
+        // Nothing new: nothing written again.
+        run_once_with(d.path(), NOW + 1000, &env);
+        assert_eq!(got.lock().expect("lock").len(), puts.len());
+    }
+
     #[test]
     fn webhook_delivers_signed_events_once() {
         let d = data();
@@ -1267,7 +1354,7 @@ mod tests {
         run_once(d.path(), NOW);
         assert!(load_state(d.path(), "p").paused.is_some());
         assert_eq!(paused(d.path()).len(), 1);
-        let (url, _) = receiver(|_| (200, None));
+        let (url, otlp) = receiver(|_| (200, None));
         write_sinks(
             d.path(),
             &format!(
@@ -1276,6 +1363,17 @@ mod tests {
         );
         run_once(d.path(), NOW);
         assert!(load_state(d.path(), "p").paused.is_none());
+        let otlp = otlp
+            .lock()
+            .expect("lock")
+            .iter()
+            .map(|g| g.body.clone())
+            .collect::<String>();
+        assert!(otlp.contains("resourceLogs"), "OTLP logs: {otlp}");
+        assert!(
+            otlp.to_lowercase().contains("block"),
+            "blocked actions arrive"
+        );
 
         // 400 for the batch holding the rm event: that one is quarantined.
         let (url, got) = receiver(|body| {
@@ -1315,6 +1413,10 @@ mod tests {
         run_once(d.path(), NOW);
         let text = std::fs::read_to_string(&file).expect("file");
         assert!(text.lines().count() >= 4 && text.contains("\"class_uid\""));
+        assert!(
+            text.to_lowercase().contains("block"),
+            "blocked actions arrive"
+        );
     }
 
     #[test]
@@ -1437,6 +1539,10 @@ mod tests {
         assert_eq!(g[0].1.headers["authorization"], "Splunk tok-123");
         assert_eq!(g[0].1.body.lines().count(), 3);
         assert!(
+            g[0].1.body.to_lowercase().contains("block"),
+            "blocked actions arrive"
+        );
+        assert!(
             g[0].1
                 .body
                 .contains("\"sourcetype\":\"glassbox:agent:audit\"")
@@ -1455,6 +1561,10 @@ mod tests {
         assert_eq!(g[0].1.headers["dd-api-key"], "tok-123");
         let v: serde_json::Value = serde_json::from_str(&g[0].1.body).expect("json");
         assert_eq!(v[0]["ddsource"], "glassbox");
+        assert!(
+            g.iter().any(|r| r.1.body.to_lowercase().contains("block")),
+            "blocked actions arrive"
+        );
 
         // Elastic: one item already there (409, a re-send), one refused.
         let (url, got) = receiver2(|_, body| {
@@ -1486,6 +1596,10 @@ mod tests {
         let g = got.lock().expect("lock").clone();
         assert_eq!(g[0].0, "/_bulk");
         assert_eq!(g[0].1.headers["authorization"], "ApiKey tok-123");
+        assert!(
+            g[0].1.body.to_lowercase().contains("block"),
+            "blocked actions arrive"
+        );
         assert!(
             g[0].1
                 .body
@@ -1527,6 +1641,10 @@ mod tests {
         assert_eq!(ingest.1.headers["authorization"], "Bearer aad-token");
         let v: serde_json::Value = serde_json::from_str(&ingest.1.body).expect("json");
         assert_eq!(v[0]["EventSchema"], "AuditEvent");
+        assert!(
+            ingest.1.body.to_lowercase().contains("block"),
+            "blocked actions arrive"
+        );
         assert_eq!(load_state(d.path(), "az").sent, 3);
     }
 
@@ -1567,6 +1685,10 @@ mod tests {
             frames += 1;
         }
         assert_eq!(frames, 3, "{text}");
+        assert!(
+            text.to_lowercase().contains("block"),
+            "blocked actions arrive: {text}"
+        );
     }
     /// The Sentinel template declares exactly the columns `asim` writes.
     #[test]

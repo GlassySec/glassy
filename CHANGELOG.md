@@ -4,7 +4,7 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 
 ## [Unreleased]
 
-### Enforcement (Phase C, in progress; see docs/enforcement.md)
+### Enforcement (Phase C, feature-complete; see docs/enforcement.md and docs/phase-c-dod.md)
 - Decisions before the action in Claude Code: every rule can `observe` (the default), `warn`, `guide`, `ask` or `block`, switched per rule in `rules.toml` (`[decisions]`). Every built-in rule has a written message and guidance telling the agent what to do instead.
 - `glassbox setup claude-code` now installs a synchronous `PreToolUse` hook (re-run it after upgrading); the other hooks stay in the background.
 - Receipts: every decision above observe is recorded, chained in the ledger, and stored in a new `decisions` table; `ask` and `block` receipts are signed, and a checkpoint is forced after each block.
@@ -36,6 +36,7 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 - `glassbox policy test` now layers the organization's policy, canaries and exemptions exactly as the hook does (it used to read only `rules.toml`). Decision receipts record the org policy version.
 - Team approvals: `ask_via = "team"` sends an ask to the team server, forwarded by `glassbox up` (the hook never touches the network). Owners and admins other than the requester answer on the server's new Approvals page (Slack destinations get a link); the answer is signed with the organization's key and the requester's computer accepts nothing else for that request. `glassbox server policy push -` reads the policy from standard input.
 - Fix: `glassbox sync` on a computer with nothing imported yet now still fetches the organization's policy.
+- Tests: the S3 archive sink has its own mock-receiver test, and every destination test now checks that blocked actions arrive.
 - Managed install for MDM: `glassbox install --managed` (as root or administrator) writes each agent's managed or system hook configuration (Claude Code's managed-settings drop-in, optionally `allowManagedHooksOnly`; Codex, Cursor, Gemini CLI and Copilot CLI system files), a root-owned binary, `managed.toml` (team server, organization, pinned policy key, `allow_pause`) and a signed policy copy. The floor then holds without a login and can't be re-pinned by a user; `glassbox login` is pinned to the managed server. `glassbox doctor --managed` checks completeness, signatures and root ownership along every path. Sample scripts for Jamf, Kandji, Intune and Linux are in docs/mdm/.
 
 ### Team server (V1, feature-complete; see docs/team-server.md and docs/v1-dod.md)
