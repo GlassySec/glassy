@@ -74,7 +74,30 @@ describe("Sessions list", () => {
 });
 
 describe("Session replay", () => {
+  it("shows the newest activity first by default, and remembers the choice", async () => {
+    localStorage.removeItem("glassbox.timeline-order");
+    mockApi({
+      "/api/v1/sessions/s1/events": { events: sampleEvents(), total: 9, next_offset: null },
+      "/api/v1/sessions/s1": session(),
+    });
+    act(() => navigate("/sessions/s1"));
+    renderApp();
+    const feed = () => screen.getByRole("feed", { name: /session timeline/i });
+    await screen.findByRole("feed", { name: /session timeline/i });
+    const firstText = () => within(feed()).getAllByRole("article")[0]?.textContent ?? "";
+    const newestFirst = firstText();
+    expect(screen.getByRole("button", { name: "Newest first" })).toHaveAttribute("aria-pressed", "true");
+    await userEvent.click(screen.getByRole("button", { name: "Oldest first" }));
+    const oldestFirst = firstText();
+    expect(oldestFirst).not.toBe(newestFirst);
+    expect(localStorage.getItem("glassbox.timeline-order")).toBe("oldest");
+    // The newest item is now at the bottom.
+    const articles = within(feed()).getAllByRole("article");
+    expect(articles[articles.length - 1]?.textContent).toBe(newestFirst);
+  });
+
   it("renders the timeline and steps with j/k and n", async () => {
+    localStorage.setItem("glassbox.timeline-order", "oldest");
     mockApi({
       "/api/v1/sessions/s1/events": { events: sampleEvents(), total: 9, next_offset: null },
       "/api/v1/sessions/s1": session(),
@@ -101,6 +124,7 @@ describe("Session replay", () => {
   });
 
   it("follows event pages", async () => {
+    localStorage.setItem("glassbox.timeline-order", "oldest");
     const all = sampleEvents();
     const fetchMock = mockApi({
       "/api/v1/sessions/s1/events?limit=50000&offset=0": { events: all.slice(0, 4), total: 9, next_offset: 4 },

@@ -173,6 +173,7 @@ describe("Command palette", () => {
 
 describe("Deep links and live updates", () => {
   it("opens a session on the linked event", async () => {
+    localStorage.setItem("glassbox.timeline-order", "oldest");
     mockApi({
       "/api/v1/sessions/s1/events": { events: sampleEvents(), total: 9, next_offset: null },
       "/api/v1/sessions/s1": session(),

@@ -194,12 +194,37 @@ function Timeline({ items, focusEvent }: { items: Item[]; focusEvent?: string | 
   );
 }
 
+/** Timeline order, remembered in the browser. Newest first by default, so a
+ * live session shows its latest activity at the top. */
+export type TimelineOrder = "newest" | "oldest";
+export const ORDER_KEY = "glassbox.timeline-order";
+
+function initialOrder(): TimelineOrder {
+  try {
+    return window.localStorage.getItem(ORDER_KEY) === "oldest" ? "oldest" : "newest";
+  } catch {
+    return "newest";
+  }
+}
+
 export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: string | null }) {
   const session = useQuery({ queryKey: ["session", id], queryFn: () => fetchSession(id) });
   const events = useQuery({ queryKey: ["events", id], queryFn: () => fetchAllEvents(id) });
   const [surface, setSurface] = useState<Surface | null>(null);
+  const [order, setOrder] = useState<TimelineOrder>(initialOrder);
   const all = useMemo(() => buildTimeline(events.data ?? []), [events.data]);
-  const items = useMemo(() => filterBySurface(all, surface), [all, surface]);
+  const items = useMemo(() => {
+    const shown = filterBySurface(all, surface);
+    return order === "newest" ? [...shown].reverse() : shown;
+  }, [all, surface, order]);
+  const changeOrder = (o: TimelineOrder) => {
+    setOrder(o);
+    try {
+      window.localStorage.setItem(ORDER_KEY, o);
+    } catch {
+      // Private mode: the choice lasts for this page only.
+    }
+  };
 
   if (session.isPending) return <Loading label="Loading session…" />;
   if (session.isError) return <QueryError error={session.error} what="Session" />;
@@ -208,8 +233,9 @@ export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: strin
       <SessionHeader s={session.data} />
       <div className="flex flex-wrap items-center gap-3 border-b px-4 py-1.5 text-[11px] text-muted-foreground">
         <SurfaceFilter value={surface} onChange={setSurface} />
+        <OrderToggle value={order} onChange={changeOrder} />
         <span>
-          <kbd>j</kbd>/<kbd>k</kbd> step · <kbd>n</kbd>/<kbd>N</kbd> next/previous risky · <kbd>g</kbd>/<kbd>G</kbd> start/end
+          <kbd>j</kbd>/<kbd>k</kbd> step · <kbd>n</kbd>/<kbd>N</kbd> next/previous risky · <kbd>g</kbd>/<kbd>G</kbd> top/bottom
         </span>
         <span className="ml-auto">Exit codes are best-effort: Claude Code transcripts don't record them.</span>
       </div>
@@ -219,14 +245,14 @@ export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: strin
         <QueryError error={events.error} what="Events" />
       ) : all.length === 0 ? (
         <EmptyState icon={<Radio />} title="No events in this session yet">
-          If the session is still running, new activity appears after a reload.
+          If the session is still running, new activity appears here as it happens.
         </EmptyState>
       ) : items.length === 0 ? (
         <EmptyState icon={<Radio />} title="No events on this surface">
           Choose “All” to see every event.
         </EmptyState>
       ) : (
-        <Timeline key={surface ?? "all"} items={items} focusEvent={focusEvent} />
+        <Timeline key={`${surface ?? "all"}-${order}`} items={items} focusEvent={focusEvent} />
       )}
     </div>
   );
@@ -282,6 +308,32 @@ function SurfaceFilter({ value, onChange }: { value: Surface | null; onChange: (
           )}
         >
           {s.label}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+function OrderToggle({ value, onChange }: { value: TimelineOrder; onChange: (o: TimelineOrder) => void }) {
+  return (
+    <div className="flex items-center gap-1" role="group" aria-label="Order">
+      {(
+        [
+          ["newest", "Newest first"],
+          ["oldest", "Oldest first"],
+        ] as const
+      ).map(([o, label]) => (
+        <button
+          key={o}
+          type="button"
+          aria-pressed={value === o}
+          onClick={() => onChange(o)}
+          className={cn(
+            "rounded-md border px-2 py-0.5 outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50",
+            value === o && "bg-muted text-foreground",
+          )}
+        >
+          {label}
         </button>
       ))}
     </div>
