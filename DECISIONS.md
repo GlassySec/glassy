@@ -961,3 +961,19 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
      - **Slack gets a message with a link**, escaped like alerts. Answering in Slack (interactive buttons) stays a later option (D16).
      - **Compose e2e:** CI's Docker job now runs the round trip: policy push, alice's hook waits, her `up` forwards, a member is refused the list, the admin approves, and the hook exits 0.
      - **Fix found by the e2e:** `sync` returned early on a computer with no database and never fetched the policy.
+
+## Phase C, milestone C8b (part 2): managed install
+
+154. **A managed install is a set of files in system locations plus `managed.toml`, read from a fixed directory. It pins the key and organization over `team.json` and carries a signed policy copy. `doctor --managed` checks root ownership on Unix and leaves Windows ACLs to the deployment script** (`docs/managed-install.md`).
+     - **The managed directory comes only from the command line.** It is fixed per OS (`/etc/glassbox`, `/Library/Application Support/glassbox`, `%ProgramData%\glassbox`), overridable only by the hidden `--managed-dir` flag that `install --managed --system-root` writes into hook commands (for tests and staging).
+       - An environment variable was rejected: agents can set environment variables for hooks through project settings, and the managed layer exists to resist exactly that.
+     - **The pin wins.** With `managed.toml`, the policy key and organization come from it, so a user editing `team.json` can't substitute a key. `login` is refused for another server, or for a server whose key differs from the pin.
+     - **Two copies of the policy:** the user's (sync updates it) and the managed one (the MDM updates it). The newest version that verifies wins, so deleting the user's copy or logging out doesn't lift the floor.
+     - **`allow_pause` is the AND** of the org policy's and `managed.toml`'s.
+     - **Agent files:** Claude Code gets a `managed-settings.d/glassbox.json` drop-in rather than an edit of `managed-settings.json`, which may hold an organization's other settings. Codex, Cursor, Gemini CLI and Copilot CLI get their system or enterprise hook files, merged like `install` does.
+       - Codex's `requirements.toml` is not edited: it holds other requirements, and a partial TOML merge risks breaking them. The docs and the install output say what to add.
+       - The paths follow each agent's documentation; verifying them on real machines is on the maintainer's list.
+     - **Hook commands carry no `--data-dir`:** one system install serves every user, each with their own data directory. They call a copy of the binary in a root-owned location (`/usr/local/bin/glassbox`, `%ProgramFiles%\glassbox\glassbox.exe`).
+     - **`doctor --managed` on Unix:** every file and every ancestor directory must be owned by root and not group- or world-writable (sticky directories allowed). On Windows, a correct ACL check needs the Windows security API (a new dependency). So it prints a note, and the sample Intune script sets ACLs with `icacls`.
+     - **`toml` in the store crate** reuses the workspace dependency core already has (`managed.toml`), so no new crate.
+     - **The done-when's "managed install verified on each OS in CI where possible"** is met by `crates/cli/tests/managed.rs`, staged under a temporary system root on all three OSes. A privileged run against real system paths is left to the maintainer's VM check.

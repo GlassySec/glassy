@@ -31,6 +31,8 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 - [ ] **One manual run against each real SIEM (You, C7b is built):** for each of Splunk HEC, Elastic, Datadog, Microsoft Sentinel (deploy `content/sentinel/glassbox-dcr.json` first) and a syslog collector over TLS, add a sink to `sinks.toml` (docs/siem.md), run `glassbox sinks test <id>`, then `glassbox sinks flush`, and confirm the events arrive. Note anything that differs, without sharing any event content.
 - [ ] **Generate the SIEM queries from the Sigma rules (You, C7c):** pin `content/sigma/requirements.txt` to exact versions with hashes (`pip-compile --generate-hashes`; it needs PyPI, which the dev container's firewall blocks), switch the workflow to `pip install --require-hashes`, run **Actions → Content → Run workflow**, review the artifact, and commit it under `content/generated/`.
 - [ ] **Ship `glassbox-verify` in releases (You, C9):** set `[package.metadata.dist] dist = true` in `crates/verify/Cargo.toml`, regenerate the release workflow with `dist init` (or `dist generate`), and check `dist plan` lists `glassbox-verify` for every target. Then attach `crates/verify/verify.html` to each release.
+- [ ] **Confirm the managed-install paths on real machines (You, C8b, before any fleet rollout):** in a macOS, Windows and Linux VM, run `sudo glassbox install --managed --org <org> --policy-key <key> --lock` (docs/managed-install.md), then start each agent you use and check its hooks run (Claude Code: `/hooks` shows the managed entries; Codex: `/hooks`; Cursor, Gemini CLI, Copilot CLI: a blocked `cat ~/.ssh/id_rsa` with the org policy at `block`). Report which paths an agent ignored. The paths follow the agents' docs, but the drop-in directory and enterprise hooks file were not verified against running agents.
+- [ ] **Installer packages for MDM (You, optional):** pkg and MSI builds from the release workflow (cargo-dist can build an MSI; a signed pkg needs an Apple Developer ID). Until then, deploy the binary with your MDM and run the sample script in `docs/mdm/`.
 - [ ] **Optional (You):** an IANA private enterprise number and Microsoft's ASIM vendor registration (D15).
 - [ ] **Confirm the name.** The package is `glassbox-agent` and the command is `glassbox` (DECISIONS #82). If it changes again, tell the agent; `docs/RENAMING.md` describes how.
 - [x] **Copyright holder:** "The glassbox authors" (`LICENSE` and `NOTICE` are in place). Change it only if you want a company name there later.
@@ -110,4 +112,4 @@ Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io 
 
 ---
 
-*Last updated: 2026-12-03. The agent keeps this file current as milestones land; if something here is outdated, ask it to refresh the list.*
+*Last updated: 2026-12-09. The agent keeps this file current as milestones land; if something here is outdated, ask it to refresh the list.*

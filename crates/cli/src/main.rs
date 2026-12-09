@@ -16,6 +16,7 @@ mod evidence;
 mod install;
 mod integrity;
 mod login;
+mod managed;
 mod notify;
 mod policy;
 mod server;
@@ -41,6 +42,10 @@ use glassbox_store::{DataDir, IngestWriter, Store};
 struct Cli {
     #[command(subcommand)]
     command: Option<Command>,
+    /// Read managed configuration from here instead of the system directory
+    /// (set by `install --managed --system-root`; tests).
+    #[arg(long, global = true, hide = true)]
+    managed_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Subcommand)]
@@ -119,6 +124,33 @@ enum Command {
         /// Remove glassbox's hooks instead.
         #[arg(long)]
         remove: bool,
+        /// A system-wide install for MDM (run as root or administrator): each
+        /// agent's managed hooks, a root-owned binary, and managed.toml.
+        #[arg(long)]
+        managed: bool,
+        /// With --managed: the team server.
+        #[arg(long, requires = "managed")]
+        server: Option<String>,
+        /// With --managed: the organization id.
+        #[arg(long, requires = "managed")]
+        org: Option<String>,
+        /// With --managed: the organization's policy key (`glassbox server policy key`).
+        #[arg(long, requires = "managed")]
+        policy_key: Option<String>,
+        /// With --managed: a signed copy of the organization's policy, kept in
+        /// the managed directory so the floor holds even before the first sync.
+        #[arg(long, requires = "managed")]
+        policy_file: Option<PathBuf>,
+        /// With --managed: forbid `glassbox pause`.
+        #[arg(long, requires = "managed")]
+        no_pause: bool,
+        /// With --managed: Claude Code runs only managed hooks
+        /// (`allowManagedHooksOnly`).
+        #[arg(long, requires = "managed")]
+        lock: bool,
+        /// With --managed: put every system path under this directory.
+        #[arg(long, requires = "managed", hide = true)]
+        system_root: Option<PathBuf>,
     },
     /// Take glassbox's hooks out of your agents (`--restore-backup`: put back
     /// the file as it was before install, if it hasn't changed since).
@@ -159,6 +191,9 @@ enum Command {
         /// Reinstall glassbox's hooks where they're missing or out of date.
         #[arg(long)]
         fix: bool,
+        /// Check a managed install (MDM): complete, valid, and root-owned.
+        #[arg(long, conflicts_with_all = ["fix", "settings"])]
+        managed: bool,
     },
     /// Permanently delete all glassbox data on this machine.
     Purge {
@@ -279,6 +314,9 @@ enum SetupAgent {
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
+    if let Some(d) = cli.managed_dir.clone() {
+        glassbox_store::managed::set_dir(d);
+    }
     let command = cli.command.unwrap_or(Command::Up {
         port: 0,
         no_open: false,
@@ -340,7 +378,8 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
                 setup_cmd(dry_run, remove, settings)
             }
         }
-        Command::Doctor { settings, fix } => doctor_cmd(settings, fix),
+        Command::Doctor { managed: true, .. } => managed::doctor(),
+        Command::Doctor { settings, fix, .. } => doctor_cmd(settings, fix),
         Command::Purge { yes } => purge_cmd(yes),
         Command::Demo { port, no_open } => demo_cmd(port, no_open),
         Command::Server { cmd } => server::run(cmd),
@@ -350,6 +389,31 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             agent,
             dry_run,
             remove,
+            managed: true,
+            server,
+            org,
+            policy_key,
+            policy_file,
+            no_pause,
+            lock,
+            system_root,
+        } => managed::install(managed::Args {
+            agents: agent,
+            dry_run,
+            remove,
+            server,
+            org,
+            policy_key,
+            policy_file,
+            no_pause,
+            lock,
+            system_root,
+        }),
+        Command::Install {
+            agent,
+            dry_run,
+            remove,
+            ..
         } => install::run(agent, dry_run, remove),
         Command::Uninstall {
             agent,

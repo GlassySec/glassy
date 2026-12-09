@@ -193,7 +193,8 @@ fn load_policy_with(root: &Path, now: i64, quiet: bool) -> LoadedPolicy {
         source,
         error,
         org_version: org.as_ref().map(|o| o.version),
-        allow_pause: org.as_ref().is_none_or(|o| o.allow_pause),
+        allow_pause: org.as_ref().is_none_or(|o| o.allow_pause)
+            && glassbox_store::managed::current().allow_pause,
     };
     let user_path = root.join("rules.toml");
     let lkg_path = root.join("policy.lkg.toml");

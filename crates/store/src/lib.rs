@@ -15,6 +15,7 @@ pub mod gaps;
 pub mod ingest;
 mod inventory;
 pub mod ledger;
+pub mod managed;
 pub mod migrate;
 pub mod org;
 pub mod paths;

@@ -209,6 +209,7 @@ pub fn login(server: &str, name: Option<String>) -> anyhow::Result<ExitCode> {
     }
     let server = server_url(server)?;
     let agent = agent();
+    crate::managed::check_login(&server, "")?;
     // The name is shown to the approver; don't reveal the hostname by default.
     let name = name.unwrap_or_else(|| format!("glassbox on {}", std::env::consts::OS));
     let (status, start) = post(
@@ -257,6 +258,7 @@ pub fn login(server: &str, name: Option<String>) -> anyhow::Result<ExitCode> {
                     bail!("unexpected answer from the server");
                 }
                 saved.policy_key = fetch_policy_key(&agent, &saved)?;
+                crate::managed::check_login(&server, &saved.policy_key)?;
                 save(&saved)?;
                 println!("Logged in to {server} (organization {}).", saved.org);
                 if let Some(fp) = glassbox_core::org_policy::key_fingerprint(&saved.policy_key) {
