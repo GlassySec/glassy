@@ -48,7 +48,7 @@ The maintainer installed glassbox into their own Claude Code on macOS and tried 
 | 5 | The data directory was created world-readable (755) before `glassbox up` first ran, and `doctor` reports both FAIL and ok for it | **Fixed** (#164) |
 | 6 | `glassbox policy test --read <private key path>` is blocked by `secret-read.ssh`, though it never reads the file | **Fixed** (#165) |
 | 7 | `Cargo.lock` pins yanked crates: `serde` 1.0.229, `sha2` 0.11.2, `pin-project-lite` 0.2.18 | **Fixed** (#166) |
-| 8 | CI on `main` is red: the macOS hook-latency gate (p99 64.8 ms over 60 ms on a shared runner) and the Playwright search test | Latency gate **fixed** (#167); Playwright search open |
+| 8 | CI on `main` is red: the macOS hook-latency gate (p99 64.8 ms over 60 ms on a shared runner) and the Playwright search test | **Fixed**: latency gate (#167), Playwright search test (#172; to be confirmed by CI's end-to-end job) |
 | 9 | Found while fixing the others with the hooks installed: the shell lexer reads heredoc bodies as words, so a heredoc mentioning glassbox next to a glob character is blocked by self-protection (a false block) | Open (#171) |
 
 Confirmed working in the same test:
