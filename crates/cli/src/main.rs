@@ -312,7 +312,19 @@ enum SetupAgent {
     ClaudeCode,
 }
 
+/// The CLI runs on a thread with a larger stack: Windows gives the main
+/// thread 1 MiB, which the parsed command (and debug builds) can exceed.
 fn main() -> ExitCode {
+    std::thread::Builder::new()
+        .name("glassbox".into())
+        .stack_size(8 * 1024 * 1024)
+        .spawn(real_main)
+        .ok()
+        .and_then(|h| h.join().ok())
+        .unwrap_or(ExitCode::FAILURE)
+}
+
+fn real_main() -> ExitCode {
     let cli = Cli::parse();
     if let Some(d) = cli.managed_dir.clone() {
         glassbox_store::managed::set_dir(d);
