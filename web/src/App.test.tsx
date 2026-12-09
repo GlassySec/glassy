@@ -41,6 +41,44 @@ describe("App shell", () => {
     expect(within(nav).getByRole("link", { name: "Tools & MCP servers" })).toHaveAttribute("href", "/tools");
   });
 
+  // Found in a hands-on test: a request sat unseen because nothing outside
+  // the Approvals page said one was waiting.
+  it("says when an approval is waiting: sidebar badge, tab title and a banner", async () => {
+    const waiting = {
+      id: "apr_1",
+      created: 1,
+      expires: 2,
+      agent: "claude-code",
+      session: "s",
+      project: null,
+      kind: "shell_command",
+      tool: "Bash",
+      summary: "npm publish <img src=x onerror=alert(1)>",
+      why: "Publishes a package.",
+      rules: ["supply-chain.publish"],
+      code: "123456",
+    };
+    mockApi({ "/api/v1/sessions": { sessions: [] }, "/api/v1/approvals": { csrf: "t", approvals: [waiting] } });
+    const { container } = renderApp("/sessions");
+    const banner = await screen.findByRole("status", { name: "Approvals waiting" });
+    expect(banner).toHaveTextContent("Approval needed: Claude Code wants to run npm publish <img");
+    expect(container.querySelector("img")).toBeNull();
+    expect(within(banner).getByRole("link", { name: "Review" })).toHaveAttribute("href", "/approvals");
+    expect(banner).not.toHaveTextContent("123456");
+    const nav = screen.getByRole("navigation", { name: "Main" });
+    expect(within(nav).getByRole("link", { name: "Approvals (1 waiting)" })).toBeInTheDocument();
+    expect(document.title).toBe("(1) glassbox");
+  });
+
+  it("shows no banner on the Approvals page, and nothing when none wait", async () => {
+    mockApi({ "/api/v1/sessions": { sessions: [] }, "/api/v1/approvals": { csrf: "t", approvals: [] } });
+    renderApp("/sessions");
+    await screen.findByRole("heading", { name: /no sessions recorded yet/i });
+    expect(screen.queryByText(/approval needed/i)).toBeNull();
+    expect(screen.getByRole("link", { name: "Approvals" })).toBeInTheDocument();
+    expect(document.title).toBe("glassbox");
+  });
+
   it("redirects the old risk feed URL to Findings, keeping the filter", async () => {
     mockApi({
       "/api/v1/risks/summary": { rules: [] },

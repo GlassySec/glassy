@@ -81,6 +81,7 @@ export function AppSidebar({
   theme,
   onTheme,
   onPalette,
+  waiting = 0,
 }: {
   path: string;
   team: TeamMe | null;
@@ -88,6 +89,8 @@ export function AppSidebar({
   theme: Theme;
   onTheme: (t: Theme) => void;
   onPalette: () => void;
+  /** Approval requests waiting for an answer, badged on Approvals. */
+  waiting?: number;
 }) {
   const [account, setAccount] = useState(false);
   return (
@@ -110,19 +113,29 @@ export function AppSidebar({
             ) : null}
             {g.items.map((n) => {
               const current = n.match(path);
+              const badge = n.to === "/approvals" && waiting > 0 ? waiting : 0;
               return (
                 <Link
                   key={n.to}
                   to={n.to}
-                  title={n.label}
+                  title={badge ? `${n.label} (${badge} waiting)` : n.label}
+                  aria-label={badge ? `${n.label} (${badge} waiting)` : undefined}
                   aria-current={current ? "page" : undefined}
                   className={cn(
-                    "flex items-center gap-3 rounded-lg px-2 py-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 max-lg:justify-center [&_svg]:size-4 [&_svg]:shrink-0",
+                    "relative flex items-center gap-3 rounded-lg px-2 py-2 text-sm text-muted-foreground outline-none hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/50 max-lg:justify-center [&_svg]:size-4 [&_svg]:shrink-0",
                     current && "bg-muted font-medium text-foreground [&_svg]:text-foreground",
                   )}
                 >
                   {n.icon}
                   <span className="max-lg:sr-only">{n.label}</span>
+                  {badge ? (
+                    <span
+                      aria-hidden
+                      className="ml-auto min-w-5 rounded-full bg-amber-500 px-1.5 text-center text-[11px] leading-5 font-semibold text-white tabular-nums max-lg:absolute max-lg:top-1 max-lg:right-1 max-lg:ml-0 max-lg:size-2 max-lg:min-w-0 max-lg:p-0 max-lg:text-[0px]"
+                    >
+                      {badge}
+                    </span>
+                  ) : null}
                 </Link>
               );
             })}

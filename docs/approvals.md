@@ -14,7 +14,7 @@ When a rule is set to `ask`, the action waits for a person. glassbox makes sure 
 
 **When glassbox asks:**
 1. The hook writes an approval request and waits, 60 seconds by default.
-2. You see it in three places: the **Approvals** page in glassbox's UI (live), a **desktop notification**, and `glassbox up`'s terminal. Each shows the one-sentence "why", the action, and a short code.
+2. You see it in three places: glassbox's UI, a **desktop notification**, and `glassbox up`'s terminal. In the UI, every page shows a banner with what the agent wants and a link to answer, the **Approvals** item in the sidebar shows how many are waiting, and so does the browser tab's title (`(1) glassbox`), so a background tab tells you too. The Approvals page (live), the notification and the terminal show the one-sentence "why", the action, and a short code. The notification can be missed or silenced by the system, so don't rely on it alone.
 3. Answer on the Approvals page, or in your own terminal with `glassbox approve <id>` (it asks for the code).
 4. With no answer in time, the agent is told: "Approval requested (id `apr_…`). Tell the user what you need and why, then stop. If they approve, retry the same action." The request stays open for 15 minutes, so if you approve it later, the agent's retry of the same action goes through.
 

@@ -45,6 +45,7 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 - The data directory is created owner-only even when `glassbox install` is the first command run (it was 755), and `doctor` no longer also calls a world-readable directory private.
 - `glassbox policy test --read <path>` and `glassbox search` no longer count as reading the path they ask about, so a `block` on SSH keys doesn't stop an agent from checking the policy (`--payload FILE` is still a read).
 - `Cargo.lock` no longer pins yanked crates (`serde` 1.0.230, `sha2` 0.11.3, `pin-project-lite` 0.2.19).
+- The local UI says when an approval is waiting: a banner on every page with what the agent wants and a link to answer, a count on the Approvals item in the sidebar, and the count in the tab title.
 
 ### Team server (V1, feature-complete; see docs/team-server.md and docs/v1-dod.md)
 - Storage interfaces, so the same API and UI read from SQLite or Postgres; a Postgres backend (one schema per organization) tested for identical results against SQLite; S3-compatible blob storage (AWS S3, R2, MinIO) with integrity checks on every read.

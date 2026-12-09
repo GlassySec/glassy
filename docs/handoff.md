@@ -42,7 +42,7 @@ The maintainer installed glassbox into their own Claude Code on macOS and tried 
 | # | Finding | State |
 |---|---|---|
 | 1 | An `ask` rule added after install let the action run unasked: Claude Code killed the hook at its 5 s timeout mid-wait and allowed the call | **Fixed** (#162) |
-| 2 | Nothing shows that an approval is waiting outside the Approvals page (no sidebar badge, tab title or banner); the desktop notification doesn't arrive every time | Open |
+| 2 | Nothing shows that an approval is waiting outside the Approvals page (no sidebar badge, tab title or banner); the desktop notification doesn't arrive every time | **Fixed** (#169) |
 | 3 | The UI doesn't show glassbox's decisions: blocked and asked calls look like ordinary tool errors, with no receipt or reason, and integrity events (such as a pause) aren't shown | API done (#168); UI open |
 | 4 | Self-protection misses a binary name built from variables in the same command (`G=glass; B=box; …/${G}${B} pause`); documented as missed, but this simple form can be resolved | **Fixed** (#163) |
 | 5 | The data directory was created world-readable (755) before `glassbox up` first ran, and `doctor` reports both FAIL and ok for it | **Fixed** (#164) |
