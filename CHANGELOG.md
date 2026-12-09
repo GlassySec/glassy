@@ -41,6 +41,7 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 
 ### Fixed after hands-on testing
 - An `ask` rule added after the hooks were installed could let the action run unasked: the agent killed the hook at its short timeout while it waited for an approval, and allowed the call. The hook now knows its time limit (`--pre-timeout`, written by `install`) and never waits past it; a cut-short wait denies and keeps the request open, so a later approval lets the retry through. `glassbox policy set` and `policy preset` now update the hooks already installed (fail-closed and the longer timeout), keeping their binary and a backup. `policy set` also creates the data directory on a new machine instead of failing.
+- Self-protection fills in variables a command line assigns literal values, so `G=glass; B=box; …/${G}${B} pause` is blocked like `glassbox pause`. Values computed at runtime are still missed (docs/bypass-catalog.md).
 
 ### Team server (V1, feature-complete; see docs/team-server.md and docs/v1-dod.md)
 - Storage interfaces, so the same API and UI read from SQLite or Postgres; a Postgres backend (one schema per organization) tested for identical results against SQLite; S3-compatible blob storage (AWS S3, R2, MinIO) with integrity checks on every read.
