@@ -3,8 +3,10 @@
 @custom-variant dark (&:where(.dark, .dark *));
 
 /*
- * Design tokens. Accent is "international orange", the color of real flight
- * recorders. Risk colors are reserved for risk and never used decoratively.
+ * Design tokens. Risk colors (red, orange, amber, blue) are reserved for risk
+ * and never used for actions or decoration. Primary actions, focus rings and
+ * selection are neutral ink. The brand's "international orange" (the color of
+ * real flight recorders) appears only in the logo.
  */
 :root {
   --radius: 0.625rem;
@@ -16,16 +18,19 @@
   --popover-foreground: var(--foreground);
   --muted: oklch(0.96 0.004 270);
   --muted-foreground: oklch(0.5 0.015 270);
-  --border: oklch(0.91 0.005 270);
-  --input: var(--border);
-  --ring: oklch(0.68 0.19 45);
-  --primary: oklch(0.68 0.2 45);
+  --border: oklch(0.92 0.004 270);
+  --input: oklch(0.89 0.005 270);
+  --ring: oklch(0.55 0.02 270);
+  --primary: oklch(0.24 0.012 270);
   --primary-foreground: oklch(0.99 0 0);
   --secondary: oklch(0.95 0.005 270);
   --secondary-foreground: var(--foreground);
-  --accent: oklch(0.95 0.02 60);
-  --accent-foreground: oklch(0.35 0.08 45);
+  --accent: oklch(0.95 0.005 270);
+  --accent-foreground: var(--foreground);
+  --brand: oklch(0.68 0.2 45);
   --destructive: oklch(0.58 0.22 27);
+  --sidebar: oklch(0.975 0.003 90);
+  --sidebar-border: oklch(0.925 0.004 270);
 
   --risk-critical: oklch(0.6 0.24 22);
   --risk-high: oklch(0.66 0.2 40);
@@ -45,14 +50,17 @@
   --muted-foreground: oklch(0.68 0.012 270);
   --border: oklch(0.27 0.008 270);
   --input: oklch(0.3 0.008 270);
-  --ring: oklch(0.72 0.18 48);
-  --primary: oklch(0.72 0.19 48);
-  --primary-foreground: oklch(0.16 0.01 45);
+  --ring: oklch(0.7 0.02 270);
+  --primary: oklch(0.93 0.005 270);
+  --primary-foreground: oklch(0.17 0.006 270);
   --secondary: oklch(0.24 0.008 270);
   --secondary-foreground: var(--foreground);
-  --accent: oklch(0.27 0.03 50);
-  --accent-foreground: oklch(0.9 0.06 60);
+  --accent: oklch(0.26 0.008 270);
+  --accent-foreground: var(--foreground);
+  --brand: oklch(0.72 0.19 48);
   --destructive: oklch(0.65 0.22 25);
+  --sidebar: oklch(0.135 0.006 270);
+  --sidebar-border: oklch(0.235 0.007 270);
 
   --risk-critical: oklch(0.68 0.23 22);
   --risk-high: oklch(0.73 0.18 42);
@@ -68,6 +76,14 @@
   --radius-md: calc(var(--radius) - 2px);
   --radius-lg: var(--radius);
   --radius-xl: calc(var(--radius) + 4px);
+
+  /* Type scale: page title, section title, body (Tailwind's text-sm), meta. */
+  --text-page: 1.5rem;
+  --text-page--line-height: 2rem;
+  --text-section: 0.9375rem;
+  --text-section--line-height: 1.375rem;
+  --text-meta: 0.75rem;
+  --text-meta--line-height: 1.125rem;
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --color-card: var(--card);
@@ -85,7 +101,10 @@
   --color-secondary-foreground: var(--secondary-foreground);
   --color-accent: var(--accent);
   --color-accent-foreground: var(--accent-foreground);
+  --color-brand: var(--brand);
   --color-destructive: var(--destructive);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-border: var(--sidebar-border);
   --color-risk-critical: var(--risk-critical);
   --color-risk-high: var(--risk-high);
   --color-risk-medium: var(--risk-medium);

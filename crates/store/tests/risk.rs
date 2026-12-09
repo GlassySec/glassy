@@ -295,3 +295,17 @@ fn findings_carry_controls_and_filter_by_control() -> R {
     assert!(!hits.hits.is_empty());
     Ok(())
 }
+
+#[test]
+fn files_carry_their_most_severe_finding() -> R {
+    let (_env, store) = setup()?;
+    let files = read::files(store.conn(), None, false, 500, 0)?;
+    let find = |p: &str| files.iter().find(|f| f.path == p);
+    let key = find("/home/dev/.ssh/id_rsa").ok_or("ssh key file")?;
+    assert_ne!(key.risk_max, glassbox_core::Severity::None, "{files:?}");
+    let ci = find("/tmp/demo/.github/workflows/ci.yml").ok_or("ci file")?;
+    assert_ne!(ci.risk_max, glassbox_core::Severity::None, "{files:?}");
+    // Several findings on one event still count as one touch.
+    assert_eq!(key.touches, 1, "{files:?}");
+    Ok(())
+}

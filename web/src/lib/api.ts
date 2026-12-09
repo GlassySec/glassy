@@ -251,6 +251,8 @@ export interface FileSummary {
   reads: number;
   sessions: number;
   last_ts: number;
+  /** The most severe finding on any event that touched the file. */
+  risk_max: Severity;
 }
 
 export interface FileTouch {

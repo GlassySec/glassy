@@ -24,3 +24,15 @@ export function useHotkeys(map: Record<string, (e: KeyboardEvent) => void>) {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 }
+
+/** True on Apple platforms, where shortcuts use ⌘ instead of Ctrl. */
+export function isApplePlatform(nav: { platform?: string; userAgent?: string } | undefined = globalThis.navigator): boolean {
+  if (!nav) return false;
+  // `navigator.platform` is deprecated but still the most reliable signal; the user agent is the fallback.
+  return /mac|iphone|ipad|ipod/i.test(nav.platform || nav.userAgent || "");
+}
+
+/** How to show a Ctrl/⌘ shortcut on this platform: "⌘K" on Apple platforms, "Ctrl K" elsewhere. */
+export function modKey(key: string, nav?: { platform?: string; userAgent?: string }): string {
+  return isApplePlatform(nav ?? globalThis.navigator) ? `⌘${key}` : `Ctrl ${key}`;
+}

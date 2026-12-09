@@ -148,6 +148,8 @@ pub struct FileSummary {
     pub reads: i64,
     pub sessions: i64,
     pub last_ts: i64,
+    /// The most severe finding on any event that touched this file.
+    pub risk_max: Severity,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -637,18 +639,23 @@ pub fn files(
     offset: i64,
 ) -> Result<Vec<FileSummary>, Error> {
     let order = if recent {
-        "MAX(ts) DESC"
+        "MAX(f.ts) DESC"
     } else {
-        "count(*) DESC, MAX(ts) DESC"
+        "count(*) DESC, MAX(f.ts) DESC"
     };
     rows(
         db,
         &format!(
-            "SELECT path, count(*), sum(CASE WHEN op <> 'read' THEN 1 ELSE 0 END),
-                    sum(CASE WHEN op = 'read' THEN 1 ELSE 0 END), count(DISTINCT session_id), MAX(ts)
-             FROM file_touches
-             WHERE CAST(?1 AS TEXT) IS NULL OR instr(lower(path), lower(CAST(?1 AS TEXT))) > 0
-             GROUP BY path ORDER BY {order}, path LIMIT ?2 OFFSET ?3"
+            // Risk tags are folded to one row per event first, so an event with
+            // several findings still counts as one touch.
+            "SELECT f.path, count(*), sum(CASE WHEN f.op <> 'read' THEN 1 ELSE 0 END),
+                    sum(CASE WHEN f.op = 'read' THEN 1 ELSE 0 END), count(DISTINCT f.session_id), MAX(f.ts),
+                    COALESCE(MAX(r.severity), 0)
+             FROM file_touches f
+             LEFT JOIN (SELECT event_id, MAX(severity) AS severity FROM risk_tags GROUP BY event_id) r
+               ON r.event_id = f.event_id
+             WHERE CAST(?1 AS TEXT) IS NULL OR instr(lower(f.path), lower(CAST(?1 AS TEXT))) > 0
+             GROUP BY f.path ORDER BY {order}, f.path LIMIT ?2 OFFSET ?3"
         ),
         &[filter.into(), limit.into(), offset.into()],
         |r| {
@@ -659,6 +666,7 @@ pub fn files(
                 reads: r.int(3)?,
                 sessions: r.int(4)?,
                 last_ts: r.int(5)?,
+                risk_max: Severity::from_rank(r.int(6)?),
             })
         },
     )

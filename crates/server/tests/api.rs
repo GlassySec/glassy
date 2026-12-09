@@ -615,6 +615,7 @@ fn search_risks_and_files_endpoints() -> R {
             "most touched first: {v}"
         );
         assert_eq!(files[0]["touches"], 3);
+        assert_eq!(files[0]["risk_max"], "none", "{v}");
         let (_, v) =
             get_json("/api/v1/files/touches?path=%2Ftmp%2Fdemo%2Fsrc%2Flib.rs".into()).await?;
         assert_eq!(v["touches"].as_array().map(Vec::len), Some(3), "{v}");

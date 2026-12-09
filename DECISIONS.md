@@ -986,3 +986,47 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
        - five destination tests didn't assert that blocked actions arrive (Splunk, Datadog, Elastic, Sentinel, syslog/CEF, plus the OTLP and OCSF file paths). They do now.
      - **The coverage table's "Managed install" row** now describes what `install --managed` does per agent, instead of "(C8)".
      - **Still open, listed in the done check and in `MAINTAINER_TODO.md`:** real-agent format captures, one run per real SIEM, the generated per-SIEM queries, managed paths on real machines, and release packaging. Nothing is published.
+
+## UI redesign (2026-12-08)
+
+Numbered #153 to #158 on the `ui-redesign` branch; renumbered #156 to #161 at the merge, because Phase C's #153 to #155 landed first.
+
+The goal is the five-second check in `docs/v1-dod.md`: plain language first, technical detail one click away. The work is frontend only, with no API changes and no new dependencies. Only generic dashboard patterns are used; no other product's branding, colors, layouts or wording.
+
+156. **A left sidebar grouped by purpose replaces the top bar.**
+     - **Top level:** Overview and Findings, the two pages that answer "is anything wrong?".
+     - **Investigate:** Sessions, Search and Files.
+     - **Inventory:** Tools & MCP servers.
+     - **Team** (team mode only): Computers, and Access log for owners and admins.
+     - Findings is a top-level item, not a one-item "Findings" group.
+     - **Narrow screens:** below the `lg` breakpoint the sidebar is an icon rail. Labels stay as accessible names and tooltips, and the team menu opens from an account button.
+     - **One source for navigation:** it is defined once in `lib/nav.tsx`, and the command palette lists the same pages.
+     - **The risk feed moved from `/risks` to `/findings`.** `/risks?…` redirects with its query string, so old links and bookmarks keep working. The server already serves `index.html` for unknown extension-less paths, so no server change was needed.
+     - **Shared building blocks** (`components/ui/`): `PageHeader`/`PageBody`, `Card`/`Section`, `Table`/`Th`/`SortTh`/`Td`, `Switch`, and `InfoTip`. `InfoTip` is a hand-rolled tooltip (focus, hover, Esc), and its text comes only from `lib/glossary.ts`, never from transcript content.
+     - **Tokens:** a small type scale (`text-page`, `text-section`, `text-meta`), softer borders, and sidebar surface tokens. The accent and risk colors are unchanged.
+157. **The overview answers "is anything wrong, and where?" and nothing else.**
+     - **Status line:** one plain sentence built from `by_severity`: "3 high-severity findings (1 critical) in the last 30 days", or "No high-risk activity in the last 30 days". It says "in the last N days" rather than "need review", because glassbox has no reviewed state for a finding to leave.
+     - **Severity counts:** a single row for Critical, High, Medium and Low; `info` is left out. Each links to `/findings?severity=…&days=…`.
+     - **Top findings:** the five most severe recent findings, merged from the overview's `risky`, `secret_exposures`, `injection` and `secrets` groups, deduplicated by event and rule, and sorted by severity then time. Each is one sentence (rule title, agent, project, relative time) with a Review link to the exact replay moment.
+     - **Agent names:** the API's findings carry no agent, so the UI looks it up from the cached sessions list. Until that loads, the sentence leaves the agent out.
+     - **Log integrity** is a small badge. Its accessible name is still `Log integrity: …`, and a tampered log still shows the problem in the badge text.
+     - **New domains and MCP servers** fold into a closed "First seen" disclosure. They are also findings (`network.new-domain`, `supply-chain.new-mcp-server`), so they stay reachable from Findings.
+     - **Removed:** the six tiles and the four separate findings lists.
+158. **Review fixes to the redesign (2026-12-09).** These amend 156 and 157.
+     - **Risk colors mean only risk.** The orange accent (hue 45) was nearly the same as HIGH (hue 40), so `--primary`, `--ring` and `--accent` are now neutral ink in both themes. International orange lives on only as `--brand`, used by the logo alone. Amber highlights on the Tools page became neutral, with a warning icon.
+     - **One primary button per page.** Per-row actions are neutral: whole Overview top-finding rows link to the replay with a subtle chevron, and "Open in replay" in a Findings detail is an outline button.
+     - **Overview and Findings agree on counts.** The overview's window is in the URL (`/?days=7`; 30 is the default and leaves the query out). "See all N findings" links to `/findings?min=low&days=…`, because the overview's totals leave out `info`; N is the sum of the four tiles. Findings gained a "Low and above" option for that link.
+     - **Top findings say shared context once.** When every row has the same agent or project, a line above the list says it ("All by Claude Code in acme-api") and the rows leave it out. Each row's subtitle is labeled "Session: …".
+     - **Shared form controls** (`components/ui/Field.tsx`): `TextInput`, `Select` and `Segmented`, used by Sessions, Files, Search and the Findings filters. Sessions, Files and Search use `PageHeader`.
+     - **Counts use `plural()`/`noun()`** from `lib/format.ts` everywhere a number meets a noun.
+     - **Platform-aware shortcut label:** "⌘K" on Apple platforms, "Ctrl K" elsewhere (`modKey` in `lib/hotkeys.ts`). The handler already accepted both.
+159. **`GET /api/v1/files` returns `risk_max` (2026-12-09).** This amends the redesign's "no API changes": a file's severity can't be derived on the client, because findings don't carry file paths. The value is the most severe finding on any event that touched the file, computed in the shared read query by joining risk tags pre-folded per event, so touch counts aren't inflated. It needs no migration and works on SQLite and Postgres alike. Project-relative paths stay client-side: the longest session `project_path` that contains the file wins, matched on whole path segments.
+160. **Second review fixes (2026-12-09).** These amend 158 and 159.
+     - **Sessions columns:** rows are virtualized and each one is its own grid, so tracks stay fixed (content-sized `auto` tracks wouldn't line up), but the small columns are sized tightly to their content and appear as the screen widens: Actions and Files from `md`, Duration from `lg`, Model and Cost from `xl`. Session flexes and is always the widest. Every truncated text ends in an ellipsis and has the full value as its `title`.
+     - **Tools:** every tool shows a description status: a quiet "unchanged", or an ink badge "Description changed …". MCP servers read "linear · via Claude Code".
+     - **Select adornments:** `Select` takes an `adornment` drawn inside the box, before the chevron. The Findings control info icon uses it, and it stays outside the `<label>` so the select's accessible name is unchanged.
+     - **`~` paths:** Files shows paths under a home directory as `~/…`, recognized by the usual roots (`/home/<user>`, `/Users/<user>`, `/root`, `C:\Users\<user>`), because the UI doesn't know the user's home. The full path stays in the `title`.
+161. **The redesign, rebased onto Phase C up to C8a (2026-12-09).**
+     - **Approvals** (#145) is a top-level sidebar item next to Findings, because both are "what needs you". It's shown only when not in team mode, like its route.
+     - **The policy simulator** (#146) was on the old risk feed's rule view. It now appears on Findings whenever a rule filter is set, so `/risks?rule=…` links still land on it through the redirect.
+     - The Approvals page and the simulator keep their own styling for now; moving them onto the shared page header and controls is follow-up work.

@@ -4,7 +4,7 @@ import { RiskBadge } from "@/components/Chips";
 import { TimelineItemView } from "@/components/EventCards";
 import { Logo } from "@/components/Logo";
 import type { AgentEvent, Session } from "@/lib/api";
-import { formatCost, formatDateTime, formatDuration, formatTokens, projectName } from "@/lib/format";
+import { formatCost, formatDateTime, formatDuration, formatTokens, noun, plural, projectName } from "@/lib/format";
 import { buildTimeline, itemKey } from "@/lib/timeline";
 
 /** The data embedded in an HTML export (same shapes as the API). */
@@ -34,7 +34,8 @@ export function ExportView({ data }: { data: ExportData }) {
         <p className="mt-2 text-xs text-muted-foreground">
           {projectName(s.project_path)}
           {s.git_branch ? ` · ${s.git_branch}` : ""} · {formatDateTime(s.started_at)} · {formatDuration(duration)} ·{" "}
-          {s.action_count} actions · {s.files_changed} files changed · {formatTokens(tokens)} tokens ·{" "}
+          {plural(s.action_count, "action")} · {plural(s.files_changed, "file")} changed · {formatTokens(tokens)}{" "}
+          {noun(tokens, "token")} ·{" "}
           {formatCost(s.cost_usd)}
         </p>
         <p className="mt-2 text-[11px] text-muted-foreground">

@@ -13,6 +13,8 @@ import {
   formatDateTime,
   formatDuration,
   formatTokens,
+  noun,
+  plural,
   projectName,
   shortModel,
 } from "@/lib/format";
@@ -56,13 +58,13 @@ function SessionHeader({ s }: { s: Session }) {
           {formatDateTime(s.started_at)} · {formatDuration(duration)}
         </Meta>
         <Meta icon={<Layers />}>
-          {s.action_count} actions · {s.files_changed} files changed · {s.event_count} events
+          {plural(s.action_count, "action")} · {plural(s.files_changed, "file")} changed · {plural(s.event_count, "event")}
         </Meta>
         <Meta
           icon={<Coins />}
           title={`input ${s.tokens.input}, output ${s.tokens.output}, cache read ${s.tokens.cache_read}, cache write ${s.tokens.cache_creation}`}
         >
-          {formatTokens(tokens)} tokens · {formatCost(s.cost_usd)}
+          {formatTokens(tokens)} {noun(tokens, "token")} · {formatCost(s.cost_usd)}
         </Meta>
         {s.models.length ? (
           <Meta icon={<Cpu />}>
