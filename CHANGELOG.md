@@ -46,6 +46,7 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 - `glassbox policy test --read <path>` and `glassbox search` no longer count as reading the path they ask about, so a `block` on SSH keys doesn't stop an agent from checking the policy (`--payload FILE` is still a read).
 - `Cargo.lock` no longer pins yanked crates (`serde` 1.0.230, `sha2` 0.11.3, `pin-project-lite` 0.2.19).
 - The local UI says when an approval is waiting: a banner on every page with what the agent wants and a link to answer, a count on the Approvals item in the sidebar, and the count in the tab title.
+- The session replay shows what glassbox decided on each event (blocked, asked and how it ended, warned, guided, paused, or glassbox failing), with the rule, reason and guidance; a line under the session header counts them and lists the session's integrity events. The overview lists the latest integrity events, such as a pause. New read endpoints: `GET /api/v1/sessions/{id}/decisions` and `GET /api/v1/integrity` (local mode).
 
 ### Team server (V1, feature-complete; see docs/team-server.md and docs/v1-dod.md)
 - Storage interfaces, so the same API and UI read from SQLite or Postgres; a Postgres backend (one schema per organization) tested for identical results against SQLite; S3-compatible blob storage (AWS S3, R2, MinIO) with integrity checks on every read.

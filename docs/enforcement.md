@@ -188,6 +188,7 @@ Every decision above `observe`, and every fail-mode decision, leaves a receipt.
 - **Signatures:** `ask` and `block` receipts are signed with the ledger's checkpoint key, once that key exists (after the first `glassbox up` or `import`).
 - **Checkpoints:** a signed checkpoint is forced right after any block, so those records are never in the "newer than the last checkpoint" gap.
 - **Contents:** the action (a short, redacted summary), every matched rule and where its decision came from, the message and guidance, the policy fingerprint, whether it was paused, any fail mode, and the decision's latency.
+- **Where you see them:** in the session replay, on the event each decision was about ("Blocked by glassbox", "Asked, then denied", "Enforcement paused: would have blocked", …, with the rule, message and guidance), with a count under the session header. Integrity events such as a pause also show there, and the latest ones on the overview. The team server doesn't show them yet.
 
 ## Limits (be aware)
 

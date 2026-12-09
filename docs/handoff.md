@@ -43,12 +43,13 @@ The maintainer installed glassbox into their own Claude Code on macOS and tried 
 |---|---|---|
 | 1 | An `ask` rule added after install let the action run unasked: Claude Code killed the hook at its 5 s timeout mid-wait and allowed the call | **Fixed** (#162) |
 | 2 | Nothing shows that an approval is waiting outside the Approvals page (no sidebar badge, tab title or banner); the desktop notification doesn't arrive every time | **Fixed** (#169) |
-| 3 | The UI doesn't show glassbox's decisions: blocked and asked calls look like ordinary tool errors, with no receipt or reason, and integrity events (such as a pause) aren't shown | API done (#168); UI open |
+| 3 | The UI doesn't show glassbox's decisions: blocked and asked calls look like ordinary tool errors, with no receipt or reason, and integrity events (such as a pause) aren't shown | **Fixed** locally (#168, #170); the team server doesn't serve them yet |
 | 4 | Self-protection misses a binary name built from variables in the same command (`G=glass; B=box; …/${G}${B} pause`); documented as missed, but this simple form can be resolved | **Fixed** (#163) |
 | 5 | The data directory was created world-readable (755) before `glassbox up` first ran, and `doctor` reports both FAIL and ok for it | **Fixed** (#164) |
 | 6 | `glassbox policy test --read <private key path>` is blocked by `secret-read.ssh`, though it never reads the file | **Fixed** (#165) |
 | 7 | `Cargo.lock` pins yanked crates: `serde` 1.0.229, `sha2` 0.11.2, `pin-project-lite` 0.2.18 | **Fixed** (#166) |
 | 8 | CI on `main` is red: the macOS hook-latency gate (p99 64.8 ms over 60 ms on a shared runner) and the Playwright search test | Latency gate **fixed** (#167); Playwright search open |
+| 9 | Found while fixing the others with the hooks installed: the shell lexer reads heredoc bodies as words, so a heredoc mentioning glassbox next to a glob character is blocked by self-protection (a false block) | Open (#171) |
 
 Confirmed working in the same test:
 - self-protection against reading the data directory, `glassbox pause`, shell writes to agent settings, and `bash -c`/`env` wrappers;

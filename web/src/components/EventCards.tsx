@@ -13,6 +13,7 @@ import {
   Info,
   Plug,
   Route,
+  ShieldAlert,
   Terminal,
   TriangleExclamationPoint,
   User,
@@ -22,7 +23,8 @@ import {
 import { Chip, ControlTags, HeuristicChip, RiskBadge } from "@/components/Chips";
 import { DiffView } from "@/components/DiffView";
 import { Markdown } from "@/components/Markdown";
-import { chainHref, type AgentEvent, type RiskTag } from "@/lib/api";
+import { chainHref, type AgentEvent, type Decision, type RiskTag } from "@/lib/api";
+import { describeDecision, useDecisionsFor, type DecisionTone } from "@/lib/decisions";
 import { Link } from "@/components/Link";
 import { formatBytes, formatDuration, formatTime, plural, shortModel } from "@/lib/format";
 import { riskRing } from "@/lib/risk";
@@ -353,6 +355,9 @@ function MessageCard({ event }: { event: AgentEvent }) {
 
 export function TimelineItemView({ item, active = false }: { item: Item; active?: boolean }) {
   const severity = itemSeverity(item);
+  const decisions = useDecisionsFor(
+    ...(item.type === "tool" || item.type === "subagent" ? [item.call.id, item.result?.id] : [item.event.id]),
+  );
   let body: ReactNode;
   switch (item.type) {
     case "message":
@@ -386,9 +391,49 @@ export function TimelineItemView({ item, active = false }: { item: Item; active?
       )}
     >
       {body}
+      <DecisionNotes decisions={decisions} />
       <RiskNotes risks={itemRisks(item)} />
       <TraceBackLink event={itemRiskyEvent(item)} />
     </div>
+  );
+}
+
+const DECISION_TONE: Record<DecisionTone, string> = {
+  block: "border-destructive/30 bg-destructive/5 [&_svg]:text-destructive",
+  ask: "border-amber-500/30 bg-amber-500/5 [&_svg]:text-amber-600 dark:[&_svg]:text-amber-400",
+  warn: "border-amber-500/30 bg-amber-500/5 [&_svg]:text-amber-600 dark:[&_svg]:text-amber-400",
+  info: "border-border bg-muted/40 [&_svg]:text-muted-foreground",
+};
+
+/**
+ * What glassbox itself did about this action (from its receipts), so a
+ * blocked call doesn't look like an ordinary tool error. Messages and
+ * guidance are glassbox's own text; rendered as text all the same.
+ */
+function DecisionNotes({ decisions }: { decisions: Decision[] }) {
+  const shown = decisions.flatMap((d) => {
+    const v = describeDecision(d);
+    return v ? [{ d, v }] : [];
+  });
+  if (!shown.length) return null;
+  return (
+    <ul className="mt-2 ml-10 space-y-1.5" aria-label="glassbox decisions">
+      {shown.map(({ d, v }) => (
+        <li key={d.id} className={cn("space-y-0.5 rounded-md border px-2 py-1.5 text-xs", DECISION_TONE[v.tone])}>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+            <ShieldAlert className="size-3.5 shrink-0" aria-hidden />
+            <span className="font-medium">{v.label}</span>
+            {d.rules.map((r) => (
+              <code key={r.id} className="font-mono text-[11px] text-muted-foreground">
+                {r.id}
+              </code>
+            ))}
+          </p>
+          {d.message ? <p className="break-words text-muted-foreground">{d.message}</p> : null}
+          {d.guidance ? <p className="break-words text-muted-foreground">Told the agent: {d.guidance}</p> : null}
+        </li>
+      ))}
+    </ul>
   );
 }
 

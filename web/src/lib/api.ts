@@ -615,6 +615,68 @@ export async function answerApproval(
   }
 }
 
+/** How an `ask` ended, from its approval receipts. */
+export interface ApprovalOutcome {
+  id: string;
+  /** The last step: requested, answered, used, timed_out, refused, … */
+  step: string;
+  verdict: "approved" | "denied" | null;
+  scope: string | null;
+  channel: string | null;
+}
+
+/** What glassbox's hook decided about one action (a receipt). */
+export interface Decision {
+  id: string;
+  /** The tool call it was about, once imported and linked. */
+  event_id: string | null;
+  tool_use_id: string | null;
+  ts: number;
+  phase: "pre" | "post" | "prompt";
+  decision: "observe" | "warn" | "guide" | "ask" | "block";
+  /** The agent was stopped or asked; false for "detected, not prevented" and while paused. */
+  enforced: boolean;
+  paused: boolean;
+  /** Redacted, agent-influenced: render as text. */
+  summary: string;
+  rules: { id: string; decision: string }[];
+  message: string | null;
+  guidance: string | null;
+  /** Set when glassbox itself failed: "open" (allowed) or "closed" (denied). */
+  fail_mode: string | null;
+  signed: boolean;
+  approval: ApprovalOutcome | null;
+}
+
+/** A pause, a removed hook, a policy fallback, a reset session history, … */
+export interface IntegrityItem {
+  id: string;
+  ts: number;
+  kind: string;
+  agent: string | null;
+  session_id: string | null;
+  detail: string;
+}
+
+export interface SessionDecisions {
+  decisions: Decision[];
+  integrity: IntegrityItem[];
+}
+
+/** A session's decisions; missing lists read as empty, so the replay never breaks on them. */
+export async function fetchSessionDecisions(id: string): Promise<SessionDecisions> {
+  const r = await getJson<Partial<SessionDecisions>>(`/api/v1/sessions/${encodeURIComponent(id)}/decisions`);
+  return {
+    decisions: Array.isArray(r.decisions) ? r.decisions : [],
+    integrity: Array.isArray(r.integrity) ? r.integrity : [],
+  };
+}
+
+export async function fetchIntegrity(limit = 10): Promise<IntegrityItem[]> {
+  const r = await getJson<unknown>(`/api/v1/integrity?limit=${limit}`);
+  return Array.isArray(r) ? (r as IntegrityItem[]) : [];
+}
+
 /** A team approval request (Phase C, C8b), as owners and admins see it. */
 export interface TeamApproval {
   id: string;

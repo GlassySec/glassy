@@ -10,7 +10,17 @@ import { Card, Section } from "@/components/ui/Card";
 import { Segmented } from "@/components/ui/Field";
 import { InfoTip } from "@/components/ui/InfoTip";
 import { PageBody, PageHeader } from "@/components/ui/PageHeader";
-import { eventHref, fetchOverview, fetchSessions, fetchVerify, type FirstSeen, type Overview, type RiskItem } from "@/lib/api";
+import {
+  eventHref,
+  fetchIntegrity,
+  fetchOverview,
+  fetchSessions,
+  fetchVerify,
+  type FirstSeen,
+  type Overview,
+  type RiskItem,
+} from "@/lib/api";
+import { integrityLabel } from "@/lib/decisions";
 import {
   COUNTED_SEVERITIES,
   DEFAULT_OVERVIEW_DAYS,
@@ -223,8 +233,40 @@ function OverviewBody({ o, days }: { o: Overview; days: number }) {
         )}
       </Section>
 
+      <IntegrityEvents />
+
       <Footer o={o} days={days} />
     </>
+  );
+}
+
+/**
+ * glassbox's own integrity events (a pause, a removed hook, a policy
+ * fallback), newest first; shown only when there are some. Local mode: the
+ * team server returns none for now.
+ */
+function IntegrityEvents() {
+  const q = useQuery({ queryKey: ["integrity"], queryFn: () => fetchIntegrity(5), retry: false });
+  if (!q.data?.length) return null;
+  return (
+    <Section title="Integrity events">
+      <Card>
+        <ul aria-label="Integrity events" className="divide-y divide-border/60">
+          {q.data.map((i) => (
+            <li key={i.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 px-5 py-2.5 text-sm">
+              <span className="font-medium">{integrityLabel(i.kind)}</span>
+              <span className="min-w-0 flex-1 break-words text-muted-foreground">{i.detail}</span>
+              {i.session_id ? (
+                <Link to={`/sessions/${encodeURIComponent(i.session_id)}`} className="text-meta hover:underline">
+                  Session
+                </Link>
+              ) : null}
+              <span className="text-meta text-muted-foreground tabular-nums">{formatDateTime(i.ts)}</span>
+            </li>
+          ))}
+        </ul>
+      </Card>
+    </Section>
   );
 }
 
