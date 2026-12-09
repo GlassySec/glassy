@@ -570,6 +570,51 @@ fn policy_set_updates_installed_hooks_and_old_hooks_never_outwait_the_agent() ->
     Ok(())
 }
 
+/// Found by hand: the data directory was world-readable (755) when
+/// `install` ran before anything else, and `doctor` then reported both
+/// "readable by other users" and "is private". Whichever command creates
+/// it, the directory starts owner-only.
+#[cfg(unix)]
+#[test]
+fn every_command_creates_the_data_directory_owner_only() -> R {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &Path| -> R<u32> { Ok(std::fs::metadata(p)?.permissions().mode() & 0o777) };
+    let firsts: [&[&str]; 5] = [
+        &["install", "--agent", "claude-code"],
+        &["policy", "test", "ls"],
+        &["policy", "set", "secret-read.ssh", "block"],
+        &["pause", "--for", "1m"],
+        &["doctor"],
+    ];
+    for args in firsts {
+        let tmp = tempfile::tempdir()?;
+        let data = tmp.path().join("data");
+        let claude = tmp.path().join("claude");
+        std::fs::create_dir_all(&claude)?;
+        glassbox(&data)
+            .env("CLAUDE_CONFIG_DIR", &claude)
+            .args(args)
+            .output()?;
+        if data.exists() {
+            assert_eq!(mode(&data)?, 0o700, "after `glassbox {}`", args.join(" "));
+        }
+    }
+    // The hook, first of all.
+    let tmp = tempfile::tempdir()?;
+    let data = tmp.path().join("data");
+    hook(&data, &cat_ssh_key("t-first"))?;
+    assert_eq!(mode(&data)?, 0o700, "after the first hook call");
+
+    // A directory someone loosened: `doctor` fails it, and doesn't also
+    // call it private.
+    std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755))?;
+    let out = glassbox(&data).arg("doctor").output()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert!(text.contains("readable by other users"), "{text}");
+    assert!(!text.contains("is private"), "{text}");
+    Ok(())
+}
+
 /// C6: `policy set` and `policy preset` edit rules.toml safely; `policy
 /// simulate` replays the history.
 #[test]

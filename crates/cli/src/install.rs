@@ -598,7 +598,8 @@ fn record_written(
         content,
     };
     let path = written_path(root, t);
-    if let Some(dir) = path.parent()
+    if glassbox_store::DataDir::at(root).ensure().is_ok()
+        && let Some(dir) = path.parent()
         && std::fs::create_dir_all(dir).is_ok()
         && let Ok(bytes) = serde_json::to_vec_pretty(&w)
     {

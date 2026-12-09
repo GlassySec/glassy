@@ -209,7 +209,12 @@ pub fn record_install(root: &Path, t: Target, installed: bool, config: &Path, no
     if !changed {
         return;
     }
-    if let Err(e) = std::fs::create_dir_all(root).and_then(|()| save(root, &r)) {
+    // `ensure`, not `create_dir_all`: `install` may be the first command
+    // to run, and the data directory must start owner-only.
+    let ready = glassbox_store::DataDir::at(root)
+        .ensure()
+        .map_err(|e| std::io::Error::other(e.to_string()));
+    if let Err(e) = ready.and_then(|()| save(root, &r)) {
         eprintln!("Couldn't record the install in {}: {e}", root.display());
     }
     // A repaired (not new) install isn't a new interval.
