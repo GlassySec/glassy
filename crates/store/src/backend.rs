@@ -67,6 +67,19 @@ pub trait ReadStore {
     /// Only the local store keeps raw records; the team server returns none
     /// (raw records never sync).
     fn raw_record_blobs(&self, session_id: &str) -> Result<Vec<(String, String)>, Error>;
+    /// glassbox's decisions about a session's actions, and its integrity
+    /// events. The team server keeps synced receipts in `team_receipts` and
+    /// doesn't serve them here yet: none, as before.
+    fn session_decisions(
+        &self,
+        _session_id: &str,
+    ) -> Result<crate::decisions::SessionDecisions, Error> {
+        Ok(crate::decisions::SessionDecisions::default())
+    }
+    /// The most recent integrity events (none on the team server yet).
+    fn recent_integrity(&self, _limit: i64) -> Result<Vec<crate::decisions::IntegrityItem>, Error> {
+        Ok(Vec::new())
+    }
 }
 
 /// Opens readers. Shared by all request handlers.
@@ -104,6 +117,15 @@ impl Backend for SqliteBackend {
 }
 
 impl ReadStore for Store {
+    fn session_decisions(
+        &self,
+        session_id: &str,
+    ) -> Result<crate::decisions::SessionDecisions, Error> {
+        crate::decisions::session_decisions(self.conn(), session_id)
+    }
+    fn recent_integrity(&self, limit: i64) -> Result<Vec<crate::decisions::IntegrityItem>, Error> {
+        crate::decisions::recent_integrity(self.conn(), limit)
+    }
     fn list_sessions(&self, limit: i64, offset: i64) -> Result<Vec<SessionSummary>, Error> {
         read::list_sessions(self.conn(), limit, offset)
     }

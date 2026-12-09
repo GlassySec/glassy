@@ -78,6 +78,15 @@ To link to one event in the UI, use `/sessions/<session id>?event=<event id>`.
 | `GET /api/v1/approvals` | `{csrf, approvals: [{id, created, expires, agent, session, project, kind, tool, summary, why, rules[], code}]}`: requests waiting for an answer, newest first. `summary` is the redacted, truncated action: render it as text. `csrf` is the token for answering. `404` on the team server. |
 | `POST /api/v1/approvals/{id}` | Body `{verdict: "approved"\|"denied", scope: "once"\|"session"\|"window", window_minutes?, automated}`. Header `X-Glassbox-Csrf: <csrf>` and a same-origin `Origin` are required. `automated: true` (the browser's `navigator.webdriver`) is refused with `403`. Returns `{id, verdict, scope, until, suspicious}`, or `409 {error}` if the request is unknown, expired or already answered. See `docs/approvals.md`. |
 
+## Decisions and integrity events
+
+What glassbox itself decided, from the receipts the importer stores. Local mode only for now: the team server returns empty lists.
+
+| Endpoint | Returns |
+|---|---|
+| `GET /api/v1/sessions/{id}/decisions` | `{decisions: [Decision], integrity: [Integrity]}` in time order. A `Decision` is `{id, event_id?, tool_use_id?, ts, phase: "pre"\|"post"\|"prompt", decision: "warn"\|"guide"\|"ask"\|"block"\|"observe", enforced, paused, summary, rules: [{id, decision}], message?, guidance?, fail_mode?, signed, approval?}`. `event_id` links it to the tool call once imported. `enforced: false` means "detected, not prevented" (after the action) or "would have…" (paused). `approval` is `{id, step, verdict?, scope?, channel?}` for an `ask`: the last step (`requested`, `answered`, `used`, `timed_out`, `refused`, …) and the answer, if any. `summary` is redacted: render it as text. `404` if the session doesn't exist. |
+| `GET /api/v1/integrity?limit` | `[Integrity]`, newest first: `{id, ts, kind, agent?, session_id?, detail}`, such as a pause, a removed hook, a policy fallback or a reset session history. `limit` defaults to 20 (max 200). |
+
 ## Policy simulation (Phase C, C6)
 
 | Endpoint | Returns |

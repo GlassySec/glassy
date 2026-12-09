@@ -151,6 +151,33 @@ fn ssh_key_read_is_blocked_at_block_and_flagged_at_observe() -> R {
         "SELECT signed FROM decisions WHERE tool_use_id = 't-signed'",
     )?;
     assert_eq!(signed, vec![vec!["1".to_owned()]]);
+
+    // What the UI reads (found by hand: blocked calls looked like ordinary
+    // tool errors): each decision linked to its event, with rule and reason.
+    use glassbox_store::backend::ReadStore;
+    let store = glassbox_store::Store::open(&data.join("glassbox.db"))?;
+    let read = store.session_decisions("sess-c1a")?;
+    assert_eq!(read.decisions.len(), 2, "{read:?}");
+    for d in &read.decisions {
+        assert_eq!(
+            (d.decision.as_str(), d.enforced, d.phase.as_str()),
+            ("block", true, "pre")
+        );
+        assert!(d.event_id.is_some(), "linked to the tool call: {d:?}");
+        assert!(
+            d.rules
+                .iter()
+                .any(|r| r.id == "secret-read.ssh" && r.decision == "block")
+        );
+        assert!(d.message.as_deref().is_some_and(|m| m.contains("SSH keys")));
+        assert!(d.approval.is_none());
+    }
+    assert!(
+        store
+            .session_decisions("no-such-session")?
+            .decisions
+            .is_empty()
+    );
     Ok(())
 }
 
