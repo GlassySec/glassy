@@ -129,13 +129,15 @@ pub fn rules_toml(canaries: &[Canary], home: Option<&str>) -> String {
     let mut paths = Vec::new();
     for c in canaries {
         let p = c.path.replace('\\', "/");
-        paths.push(format!("(?i)^{}$", regex::escape(&p)));
+        // Either separator: Windows paths arrive with backslashes.
+        let sep = |s: &str| regex::escape(s).replace('/', r"[/\\]");
+        paths.push(format!("(?i)^{}$", sep(&p)));
         if let Some(rel) = home
             .map(|h| h.replace('\\', "/").trim_end_matches('/').to_owned())
             .and_then(|h| p.strip_prefix(&format!("{h}/")).map(str::to_owned))
         {
-            paths.push(format!("(?i)^~/{}$", regex::escape(&rel)));
-            paths.push(format!("(?i)^\\$HOME/{}$", regex::escape(&rel)));
+            paths.push(format!(r"(?i)^~[/\\]{}$", sep(&rel)));
+            paths.push(format!(r"(?i)^\$HOME[/\\]{}$", sep(&rel)));
         }
     }
     let tokens: Vec<String> = canaries.iter().map(|c| regex::escape(&c.token)).collect();
@@ -258,6 +260,31 @@ mod tests {
             .iter()
             .all(|r| !r.starts_with("canary."))
         );
+        Ok(())
+    }
+    #[test]
+    fn windows_paths_match_with_either_separator() -> Result<(), crate::risk::RulesError> {
+        let (mut c, _) = canary(Kind::Env);
+        c.path = r"D:\Work\demo\prod.env".into();
+        let rules = RuleSet::load(Some(&rules_toml(std::slice::from_ref(&c), None)))?;
+        for p in [r"D:\Work\demo\prod.env", "D:/Work/demo/prod.env"] {
+            let input = json!({"file_path": p});
+            let tags = rules.evaluate(
+                &RiskInput {
+                    kind: EventKind::FileRead,
+                    tool_name: Some("Read"),
+                    input: Some(&input),
+                    file_path: Some(p),
+                    output: None,
+                    project_path: None,
+                    secret_flow: None,
+                    inventory_changes: &[],
+                    context: None,
+                },
+                &mut MemorySeen::default(),
+            );
+            assert!(tags.iter().any(|t| t.rule_id == "canary.read"), "{p}");
+        }
         Ok(())
     }
 }
