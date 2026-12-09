@@ -48,7 +48,7 @@ The maintainer installed glassbox into their own Claude Code on macOS and tried 
 | 5 | The data directory was created world-readable (755) before `glassbox up` first ran, and `doctor` reports both FAIL and ok for it | **Fixed** (#164) |
 | 6 | `glassbox policy test --read <private key path>` is blocked by `secret-read.ssh`, though it never reads the file | **Fixed** (#165) |
 | 7 | `Cargo.lock` pins yanked crates: `serde` 1.0.229, `sha2` 0.11.2, `pin-project-lite` 0.2.18 | **Fixed** (#166) |
-| 8 | CI on `main` is red: the macOS hook-latency gate (p99 64.8 ms over 60 ms on a shared runner) and the Playwright search test | Open |
+| 8 | CI on `main` is red: the macOS hook-latency gate (p99 64.8 ms over 60 ms on a shared runner) and the Playwright search test | Latency gate **fixed** (#167); Playwright search open |
 
 Confirmed working in the same test:
 - self-protection against reading the data directory, `glassbox pause`, shell writes to agent settings, and `bash -c`/`env` wrappers;
