@@ -123,7 +123,8 @@ After `glassbox login`, `glassbox up` uploads new activity every 30 seconds, bac
   - Each laptop also syncs its ledger: hashes and ids only, plus each record's origin, a source path relative to the agent's folder.
   - The server checks every record as it arrives (its hash, and its link to that device's previous record). It records gaps, breaks, rewrites of records it already has, and forged hashes as problems, and keeps the first copy.
   - `/api/v1/verify` then reports the device chains: it rechecks every stored record, so later edits in the server's database are caught too. Owners and admins see every device's chain, members their own.
-- **Not yet:** signed-checkpoint verification on the server (it needs each device's public key), and deleting server data when it's deleted on the laptop (server retention does that).
+- **Anchoring and receipts (Phase C):** laptops also sync their decision, approval and integrity receipts (redacted summaries), their signed checkpoints and their checkpoint key. The server pins the key and verifies the checkpoints, so a chain cut back after a sync is reported (`truncated`). See [team-policy.md](team-policy.md), which also covers the organization's signed policy and exemptions.
+- **Not yet:** deleting server data when it's deleted on the laptop (server retention does that).
 
 ## The team UI
 

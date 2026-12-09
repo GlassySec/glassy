@@ -142,4 +142,17 @@ Called by a signed-in browser (same-origin rules as above):
   - `200 {org, stats: {rows, blobs, refused}}`;
   - `400 {error}` for an invalid batch;
   - `401` if the token is revoked or the user lost access.
+- **Receipts, checkpoints and the device key (C8a):** `receipts: [{kind, row}]` (`decisions`, `approvals` or `integrity_events`, allowlisted columns), `checkpoints: [<signed checkpoint JSON>]` and `public_key` (hex). The server pins the key, verifies checkpoints and records chain problems (`docs/team-policy.md`). `stats` adds `receipts` and `chain_problems`.
 - **Idempotent:** resending a batch changes nothing.
+
+### Team policy (Phase C, C8a)
+
+Called by laptops with `Authorization: Bearer <device token>`:
+
+| Endpoint | Does |
+|---|---|
+| `GET /api/v1/policy/key` | `{org, public_key, fingerprint}`: the key `glassbox login` pins. |
+| `GET /api/v1/policy` | The newest signed policy document `{org, version, policy, exemptions, allow_pause, created_at, signature}`, or `204` if none is published. |
+| `POST /api/v1/exemptions` `{rule, project?, until, reason}` | Requests an exemption for the device's user (`201 {id}`; `400 {error}` for an unknown rule, a missing reason, or more than 90 days). |
+
+Admins publish versions and decide on requests with `glassbox server policy` and `glassbox server exemptions` (`docs/team-policy.md`).

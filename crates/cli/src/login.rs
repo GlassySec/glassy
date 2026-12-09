@@ -19,6 +19,8 @@ pub struct Saved {
     pub token: String,
     pub device_id: String,
     pub org: String,
+    /// The org policy key pinned at login (hex Ed25519; C8a).
+    pub policy_key: String,
 }
 
 fn file() -> anyhow::Result<PathBuf> {
@@ -39,6 +41,7 @@ pub fn load() -> anyhow::Result<Option<Saved>> {
         token: s("token"),
         device_id: s("device_id"),
         org: s("org"),
+        policy_key: s("policy_key"),
     }))
 }
 
@@ -51,6 +54,7 @@ fn save(saved: &Saved) -> anyhow::Result<()> {
         "token": saved.token,
         "device_id": saved.device_id,
         "org": saved.org,
+        "policy_key": saved.policy_key,
     });
     // Create private first, then write, so the token is never world-readable.
     let mut opts = std::fs::OpenOptions::new();
@@ -119,6 +123,82 @@ fn post(
     Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
 }
 
+/// GET; returns (status, body as JSON or Null).
+fn get(agent: &ureq::Agent, url: &str, bearer: &str) -> anyhow::Result<(u16, Value)> {
+    let mut resp = agent
+        .get(url)
+        .header("authorization", &format!("Bearer {bearer}"))
+        .call()
+        .with_context(|| format!("contacting {url}"))?;
+    let status = resp.status().as_u16();
+    let text = resp
+        .body_mut()
+        .with_config()
+        .limit(8 * 1024 * 1024)
+        .read_to_string()
+        .unwrap_or_default();
+    Ok((status, serde_json::from_str(&text).unwrap_or(Value::Null)))
+}
+
+/// The organization's policy key, to pin (empty if the server predates
+/// signed team policy).
+fn fetch_policy_key(agent: &ureq::Agent, saved: &Saved) -> anyhow::Result<String> {
+    let (status, v) = get(
+        agent,
+        &format!("{}/api/v1/policy/key", saved.server),
+        &saved.token,
+    )?;
+    match status {
+        200 => {
+            let key = v["public_key"].as_str().unwrap_or_default();
+            if glassbox_core::ledger::verifying_key_from_hex(key).is_none() {
+                bail!("the server sent an invalid policy key");
+            }
+            Ok(key.to_owned())
+        }
+        404 => Ok(String::new()),
+        s => bail!("couldn't fetch the organization's policy key (HTTP {s})"),
+    }
+}
+
+/// Fetch the organization's signed policy and cache it if it verifies
+/// against the pinned key. A bad one keeps the cached version and is
+/// recorded as an integrity event. Returns the version in force.
+fn fetch_policy(agent: &ureq::Agent, saved: &Saved) -> anyhow::Result<Option<u64>> {
+    if saved.policy_key.is_empty() {
+        return Ok(None);
+    }
+    let root = DataDir::resolve()?.root().to_path_buf();
+    let (status, v) = get(
+        agent,
+        &format!("{}/api/v1/policy", saved.server),
+        &saved.token,
+    )?;
+    match status {
+        200 => {}
+        204 | 404 => return Ok(None),
+        s => bail!("couldn't fetch the organization's policy (HTTP {s})"),
+    }
+    let now = crate::now_ms();
+    let doc: Option<glassbox_core::org_policy::OrgPolicy> = serde_json::from_value(v).ok();
+    match doc {
+        Some(doc) if doc.org == saved.org && doc.verify(&saved.policy_key) => {
+            glassbox_store::org::save(&root, &doc)?;
+            Ok(Some(doc.version))
+        }
+        _ => {
+            let _ = glassbox_hooks::record_integrity(
+                &root,
+                "org_policy_invalid",
+                None,
+                "the team server sent a policy that doesn't verify with the pinned key; the cached one stays in force".into(),
+                now,
+            );
+            bail!("the organization's policy didn't verify with the key pinned at login")
+        }
+    }
+}
+
 pub fn login(server: &str, name: Option<String>) -> anyhow::Result<ExitCode> {
     if let Some(s) = load()? {
         bail!(
@@ -166,17 +246,24 @@ pub fn login(server: &str, name: Option<String>) -> anyhow::Result<ExitCode> {
         )?;
         match (status, v["error"].as_str()) {
             (200, _) => {
-                let saved = Saved {
+                let mut saved = Saved {
                     server: server.clone(),
                     token: v["access_token"].as_str().unwrap_or_default().to_owned(),
                     device_id: v["device_id"].as_str().unwrap_or_default().to_owned(),
                     org: v["org"].as_str().unwrap_or_default().to_owned(),
+                    policy_key: String::new(),
                 };
                 if saved.token.is_empty() {
                     bail!("unexpected answer from the server");
                 }
+                saved.policy_key = fetch_policy_key(&agent, &saved)?;
                 save(&saved)?;
                 println!("Logged in to {server} (organization {}).", saved.org);
+                if let Some(fp) = glassbox_core::org_policy::key_fingerprint(&saved.policy_key) {
+                    println!(
+                        "Pinned the organization's policy key {fp}. Compare it with your admin's (`glassbox server policy key`)."
+                    );
+                }
                 return Ok(ExitCode::SUCCESS);
             }
             (_, Some("authorization_pending")) => {}
@@ -209,6 +296,8 @@ pub fn logout() -> anyhow::Result<ExitCode> {
         ),
     }
     std::fs::remove_file(file()?)?;
+    // The policy came from that organization.
+    let _ = std::fs::remove_file(DataDir::resolve()?.root().join(glassbox_store::org::FILE));
     // A later login (maybe as someone else) starts its sync from scratch.
     let _ = std::fs::remove_file(cursor_file()?);
     println!("Logged out.");
@@ -251,6 +340,8 @@ pub struct SyncTotals {
     pub batches: u64,
     pub rows: u64,
     pub blobs: u64,
+    /// The organization's policy version in force after this run.
+    pub policy_version: Option<u64>,
 }
 
 /// Upload everything new since the last sync. Each accepted batch moves
@@ -272,6 +363,7 @@ pub fn sync_once(db_path: &std::path::Path) -> anyhow::Result<Option<SyncTotals>
             if next != cursor {
                 save_cursor(&saved, &next)?;
             }
+            totals.policy_version = fetch_policy(&agent, &saved)?;
             return Ok(Some(totals));
         }
         let (status, v) = post(
@@ -333,4 +425,105 @@ pub fn spawn_background_sync(db_path: PathBuf) -> Option<String> {
             }
         });
     Some(server)
+}
+
+// ---- exemptions (Phase C, C8a) ---------------------------------------------
+
+#[derive(Debug, clap::Subcommand)]
+pub enum ExemptCmd {
+    /// Request an exemption from a rule of the organization's policy.
+    Request {
+        /// The rule, e.g. secret-read.env-file.
+        #[arg(long)]
+        rule: String,
+        /// `project`: this directory and everything under it (default);
+        /// `all`: every project.
+        #[arg(long, default_value = "project")]
+        scope: String,
+        /// How long, e.g. 8h or 7d (up to 90 days).
+        #[arg(long = "for", default_value = "7d")]
+        for_: String,
+        /// Why (the admin sees it).
+        #[arg(long)]
+        reason: String,
+    },
+    /// Show the exemptions in force on this computer.
+    List,
+}
+
+pub fn exempt(cmd: ExemptCmd) -> anyhow::Result<ExitCode> {
+    match cmd {
+        ExemptCmd::Request {
+            rule,
+            scope,
+            for_,
+            reason,
+        } => {
+            let Some(saved) = load()? else {
+                bail!("not logged in to a team server; run `glassbox login <server>` first");
+            };
+            let project = match scope.as_str() {
+                "project" => Some(std::env::current_dir()?.display().to_string()),
+                "all" => None,
+                _ => bail!("--scope is project or all"),
+            };
+            // Days are allowed here (not for `pause`): exemptions run up to 90.
+            let d = match for_.trim().strip_suffix('d') {
+                Some(n) => Duration::from_secs(
+                    n.parse::<u64>()
+                        .map_err(|_| anyhow::anyhow!("bad duration {for_:?} (e.g. 8h, 7d)"))?
+                        * 86_400,
+                ),
+                None => crate::policy::parse_duration(&for_).map_err(anyhow::Error::msg)?,
+            };
+            let until = crate::now_ms() + i64::try_from(d.as_millis()).unwrap_or(i64::MAX);
+            let (status, v) = post(
+                &agent(),
+                &format!("{}/api/v1/exemptions", saved.server),
+                &json!({ "rule": rule, "project": project, "until": until, "reason": reason }),
+                Some(&saved.token),
+            )?;
+            match status {
+                201 => {
+                    println!(
+                        "Requested exemption {} from {rule}. Once an admin grants it, the next sync brings it here.",
+                        v["id"].as_str().unwrap_or("?")
+                    );
+                    Ok(ExitCode::SUCCESS)
+                }
+                400 => bail!(
+                    "the server refused the request: {}",
+                    v["error"].as_str().unwrap_or("invalid")
+                ),
+                401 => bail!("this computer's access was revoked; log in again"),
+                404 => bail!("this team server doesn't support exemptions yet"),
+                s => bail!("the request failed (HTTP {s})"),
+            }
+        }
+        ExemptCmd::List => {
+            let root = DataDir::resolve()?.root().to_path_buf();
+            match glassbox_store::org::load(&root) {
+                Err(why) => bail!("the cached organization policy is invalid: {why}"),
+                Ok(None) => println!("No organization policy on this computer."),
+                Ok(Some(doc)) => {
+                    let now = crate::now_ms();
+                    println!("Organization {} policy version {}.", doc.org, doc.version);
+                    let live: Vec<_> = doc.exemptions.iter().filter(|e| e.until > now).collect();
+                    if live.is_empty() {
+                        println!("No exemptions in force.");
+                    }
+                    for e in live {
+                        println!(
+                            "{}: {} in {} until {}",
+                            e.id,
+                            e.rule,
+                            e.project.as_deref().unwrap_or("all projects"),
+                            glassbox_core::time::format_rfc3339_utc(e.until)
+                        );
+                    }
+                }
+            }
+            Ok(ExitCode::SUCCESS)
+        }
+    }
 }

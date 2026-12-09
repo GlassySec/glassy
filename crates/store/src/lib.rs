@@ -16,6 +16,7 @@ pub mod ingest;
 mod inventory;
 pub mod ledger;
 pub mod migrate;
+pub mod org;
 pub mod paths;
 pub mod pg;
 pub mod read;
@@ -149,8 +150,15 @@ impl Store {
             Some(root) => canary::with_canaries(root, user_rules),
             None => user_rules,
         };
-        let rules = glassbox_core::risk::RuleSet::load(user_rules.as_deref())
-            .map_err(|e| Error::Rules(e.to_string()))?;
+        // The organization's policy (C8a), when it verifies.
+        let org = key_path
+            .and_then(Path::parent)
+            .and_then(|root| org::load(root).ok().flatten());
+        let rules = glassbox_core::risk::RuleSet::load_layers(
+            org.as_ref().map(|o| o.policy.as_str()),
+            user_rules.as_deref(),
+        )
+        .map_err(|e| Error::Rules(e.to_string()))?;
         enrich::backfill(&conn)?;
         let secret_key = secrets::load_or_create_key(&conn, true)?;
         risk::refresh(&conn, &rules)?;

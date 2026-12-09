@@ -30,6 +30,10 @@ All notable changes to glassbox are recorded here. The format follows [Keep a Ch
 - `docs/aarm.md`: a partial AARM self-assessment, every requirement mapped to a component and a test (kept in sync by a test).
 - Claude Code's pre-tool hook now fails closed (`onFailure: block`) once a rule asks or blocks, like Codex and Cursor.
 - Fix: on Windows, every hook call waited about 2 s for a file lock it could never get (the spool file is now opened so it can be locked).
+- Signed team policy: `glassbox server policy push` publishes an organization's policy floor, signed with a per-organization key that `glassbox login` pins (fingerprint shown); sync fetches and verifies it, and the hook layers it so no local setting can weaken a rule it decides on (or disable it, fail it open, or pause enforcement when the org forbids it). A policy that doesn't verify is never used and is recorded as `org_policy_invalid`.
+- Exemptions: `glassbox exempt request --rule … --for 7d --reason …`, granted or denied with `glassbox server exemptions`; a grant ships in the next signed version, expires on its own, and every affected decision names it.
+- Sync now carries decision, approval and integrity receipts, and signed checkpoints with the device's key: the server pins the key, verifies checkpoints, and reports a chain cut back and rewritten below a signed head (`truncated`), forged checkpoints and key changes.
+- `glassbox policy test` now layers the organization's policy, canaries and exemptions exactly as the hook does (it used to read only `rules.toml`). Decision receipts record the org policy version.
 
 ### Team server (V1, feature-complete; see docs/team-server.md and docs/v1-dod.md)
 - Storage interfaces, so the same API and UI read from SQLite or Postgres; a Postgres backend (one schema per organization) tested for identical results against SQLite; S3-compatible blob storage (AWS S3, R2, MinIO) with integrity checks on every read.

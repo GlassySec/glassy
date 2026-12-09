@@ -25,6 +25,52 @@ use crate::{Error, ledger, read, search};
 
 const ORG_DDL: &str = include_str!("../migrations-pg/0001_org.sql");
 const VISIBILITY_DDL: &str = include_str!("../migrations-pg/0002_visibility.sql");
+/// Additions applied to every org schema, new or existing (idempotent).
+const UPGRADE_DDL: &str = include_str!("../migrations-pg/0003_anchoring.sql");
+
+/// Apply [`UPGRADE_DDL`] to an org's schema (search path already set),
+/// once per process and organization.
+fn upgrade_once(client: &mut Client, org: &str) -> Result<(), Error> {
+    use std::collections::HashSet;
+    use std::sync::{Mutex, OnceLock};
+    static DONE: OnceLock<Mutex<HashSet<String>>> = OnceLock::new();
+    let done = DONE.get_or_init(Default::default);
+    if done.lock().map(|d| d.contains(org)).unwrap_or(false) {
+        return Ok(());
+    }
+    let exists = client
+        .query_opt(
+            "SELECT 1 FROM information_schema.schemata WHERE schema_name = $1",
+            &[&org_schema(org)?],
+        )?
+        .is_some();
+    if !exists {
+        return Ok(());
+    }
+    upgrade(client, org)?;
+    if let Ok(mut d) = done.lock() {
+        d.insert(org.to_owned());
+    }
+    Ok(())
+}
+
+fn upgrade(client: &mut Client, org: &str) -> Result<(), Error> {
+    let schema = org_schema(org)?;
+    let role = org_role(org)?;
+    let mut tx = client.transaction()?;
+    tx.batch_execute(&format!("SET LOCAL search_path TO \"{schema}\";"))?;
+    tx.batch_execute(UPGRADE_DDL)?;
+    if tx
+        .query_opt("SELECT 1 FROM pg_roles WHERE rolname = $1", &[&role])?
+        .is_some()
+    {
+        tx.batch_execute(&format!(
+            "GRANT SELECT ON ALL TABLES IN SCHEMA \"{schema}\" TO \"{role}\";"
+        ))?;
+    }
+    tx.commit()?;
+    Ok(())
+}
 /// Version of the per-org schema (`meta.pg_schema_version`).
 pub const PG_SCHEMA_VERSION: i64 = 1;
 
@@ -133,6 +179,7 @@ impl PgDb {
         let schema = org_schema(org)?;
         let mut client = Client::connect(url, NoTls)?;
         client.batch_execute(&format!("SET search_path TO \"{schema}\""))?;
+        upgrade_once(&mut client, org)?;
         Ok(Self {
             client: RefCell::new(client),
             cipher: None,
@@ -297,6 +344,7 @@ pub fn create_org(url: &str, org: &str) -> Result<(), Error> {
     ))?;
     tx.batch_execute(ORG_DDL)?;
     tx.batch_execute(VISIBILITY_DDL)?;
+    tx.batch_execute(UPGRADE_DDL)?;
     // The role team-mode readers switch to: this schema only, read only,
     // subject to the visibility policies.
     let role = org_role(org)?;

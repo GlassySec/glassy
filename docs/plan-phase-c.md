@@ -1,6 +1,6 @@
 # Phase C plan: enforcement, approvals and SIEM
 
-_Status: **approved 2026-12-07, with every recommended decision adopted** (DECISIONS #137). Milestones C1a (#138) and C1b (#139, formats to confirm) are done ([enforcement.md](enforcement.md)); C1c is next. The research behind it is in [research/phase-c.md](research/phase-c.md). The design decisions are DECISIONS #124–#136, and the answers to the maintainer's questions (D1–D16) are at the end of this file._
+_Status: **approved 2026-12-07, with every recommended decision adopted** (DECISIONS #137). Milestones C1 to C7, C5, C9 and C8a are done (DECISIONS #138 to #152; C1b's formats are still to be confirmed); C8b is next, then C10. [status.md](status.md) has the table. The research behind it is in [research/phase-c.md](research/phase-c.md). The design decisions are DECISIONS #124–#136, and the answers to the maintainer's questions (D1–D16) are at the end of this file._
 
 ## Positioning
 

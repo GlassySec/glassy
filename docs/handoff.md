@@ -1,10 +1,10 @@
 # Handoff: where Phase C stands and how to pick it up
 
-_Last updated: 2026-12-08, after C9. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
+_Last updated: 2026-12-09, after C8a. Read this first, then `docs/status.md`, `docs/plan-phase-c.md` and the end of `DECISIONS.md`._
 
 ## State
 
-- **Branch `main`.** C3b is the latest milestone; check `git log` and the latest CI run before going on.
+- **Branch `main`.** C8a is the latest milestone; check `git log` and the latest CI run before going on.
 - **The working tree is clean.**
 - **Phase C progress,** in the adopted order C1 → C4 → C2 → C3 → C6 → C7 → C5 → C9 → C8 → C10:
 
@@ -22,14 +22,17 @@ _Last updated: 2026-12-08, after C9. Read this first, then `docs/status.md`, `do
 | C7c: Sigma detection pack | done | #149 | `content/`, `crates/core/tests/sigma.rs` |
 | C5: install and coverage, Copilot CLI | done | #150 | `crates/cli/src/{install,discover}.rs`, `crates/hooks/src/coverage.rs` |
 | C9: evidence, canaries, AARM | done | #151 | `crates/store/src/evidence.rs`, `crates/verify/`, `crates/core/src/canary.rs`, `docs/aarm.md` |
-| **C8a: team policy** | **next** | | see below |
-| C8b, C10 | not started | | `docs/plan-phase-c.md` → Milestones |
+| C8a: signed team policy, exemptions, anchoring | done | #152 | `crates/core/src/org_policy.rs`, `crates/store/src/{org.rs,team/policy.rs,sync.rs}`, `docs/team-policy.md` |
+| **C8b: team approvals, managed install** | **next** | | see below |
+| C10 | not started | | `docs/plan-phase-c.md` → Milestones |
 
 User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass-catalog.md`, `provenance.md`, `approvals.md`.
 
-## Next: C8a, then C8b (team and managed policy)
+## Next: C8b, then C10
 
-From the plan's "Team and managed policy (C8)": a signed org policy (per-org Ed25519 key, pinned at `glassbox login`, verified at sync, cached; a bad signature keeps the last good version and raises an integrity event) loaded as the org-floor layer; exemptions with expiry; sync of decisions, approvals and integrity events; checkpoint anchoring (the server verifies signed checkpoints per device). Then C8b: team approvals (`ask_via = "team"`, server Approvals page, different-person rule, signed answers), `install --managed`, `doctor --managed`, MDM docs. Then C10, the definition-of-done check.
+C8b, from the plan's "Team and managed policy (C8)": team approvals (`ask_via = "team"`: the hook sends the request to the server with the device token, the server Approvals page with approvers by role, a Slack message with a link, the different-person rule, answers signed by a server key pinned at login and verified before the receipt), `install --managed` (each agent's managed configuration plus `/etc/glassbox/managed.toml` and its macOS and Windows equivalents), `doctor --managed`, MDM docs with sample profiles, and optionally fleet discovery reports at sync. A team UI for policy, exemptions and synced receipts was left out of C8a (CLI only; DECISIONS #152) and fits with C8b's server pages. Then C10: `docs/phase-c-dod.md`, mapping every Phase C done-when to its test.
+
+C8a building blocks to reuse: `Control::policy_signing_key` (seal a per-org key the same way for the approval-answer key), `upgrade_once` in `crates/store/src/pg.rs` (additive org tables go in `migrations-pg/0003_anchoring.sql` or a new `IF NOT EXISTS` file), `device_of` in `crates/server/src/team.rs` (device bearer auth), and `fetch_policy_key` in `crates/cli/src/login.rs` (pin at login).
 
 ## Waiting on the maintainer
 
@@ -57,3 +60,6 @@ From the plan's "Team and managed policy (C8)": a signed org policy (per-org Ed2
 - **`cargo fmt` after any path or text rewrite in tests:** CI fails `fmt --check` on lines that grew.
 - **A new `Receipt` variant breaks exhaustive matches** in `crates/hooks/tests/claude.rs`. Use `_ =>`.
 - **Adding a field to `RiskInput` or `Observation`** means updating every literal: grep for `inventory_changes:` or `receipts:` respectively.
+- **Org-schema tables need `upgrade_once`.** Org schemas have no numbered migration runner: additive tables use `CREATE TABLE IF NOT EXISTS` in `crates/store/migrations-pg/0003_anchoring.sql`, applied on org creation and on first `PgDb::connect` per process. Grant `SELECT` to the org role there too.
+- **Perl `$1[`** in a replacement is read as an array element. Write `${1}`.
+- **No `python3`** in the container. Use perl or the Edit tool.

@@ -40,6 +40,7 @@ const DEVICE_CLIENT_PATHS: &[&str] = &[
     "/api/v1/device/token",
     "/api/v1/device/logout",
     "/api/v1/sync",
+    "/api/v1/exemptions",
 ];
 /// Device logins that may be started per minute (server-wide).
 const MAX_DEVICE_STARTS_PER_MIN: u32 = 60;
@@ -126,6 +127,9 @@ pub fn router(team: TeamState) -> std::io::Result<Router> {
         .route("/api/v1/devices", get(devices))
         .route("/api/v1/team/directory", get(directory))
         .route("/api/v1/devices/{id}/revoke", post(revoke_device))
+        .route("/api/v1/policy", get(policy_current))
+        .route("/api/v1/policy/key", get(policy_key))
+        .route("/api/v1/exemptions", post(exemption_request))
         .route(
             "/api/v1/sync",
             post(sync_upload).layer(axum::extract::DefaultBodyLimit::max(MAX_SYNC_BODY)),
@@ -728,5 +732,101 @@ async fn directory(State(team): State<TeamState>, headers: HeaderMap) -> Respons
         Ok(Some((members, projects))) => {
             axum::Json(json!({ "members": members, "projects": projects })).into_response()
         }
+    }
+}
+
+// ---- signed team policy (Phase C, C8a) --------------------------------------
+
+/// The calling device, from its bearer token.
+async fn device_of(
+    team: &TeamState,
+    headers: &HeaderMap,
+) -> Result<glassbox_store::team::DeviceLogin, Response> {
+    let Some(token) = bearer(headers) else {
+        return Err(json_error(StatusCode::UNAUTHORIZED, "unauthorized"));
+    };
+    let t = team.clone();
+    match blocking(move || t.0.control.device_login(&token)).await? {
+        Some(d) => Ok(d),
+        None => Err(json_error(StatusCode::UNAUTHORIZED, "unauthorized")),
+    }
+}
+
+/// The organization's policy key, which `glassbox login` pins.
+async fn policy_key(State(team): State<TeamState>, headers: HeaderMap) -> Response {
+    let dev = match device_of(&team, &headers).await {
+        Ok(d) => d,
+        Err(resp) => return resp,
+    };
+    let t = team.clone();
+    let org = dev.org_id.clone();
+    match blocking(move || t.0.control.policy_public_key(&org)).await {
+        Err(resp) => resp,
+        Ok(key) => axum::Json(json!({
+            "org": dev.org_id,
+            "public_key": key,
+            "fingerprint": glassbox_core::org_policy::key_fingerprint(&key),
+        }))
+        .into_response(),
+    }
+}
+
+/// The newest signed policy of the device's organization (204: none yet).
+async fn policy_current(State(team): State<TeamState>, headers: HeaderMap) -> Response {
+    let dev = match device_of(&team, &headers).await {
+        Ok(d) => d,
+        Err(resp) => return resp,
+    };
+    let t = team.clone();
+    match blocking(move || t.0.control.current_policy(&dev.org_id)).await {
+        Err(resp) => resp,
+        Ok(None) => StatusCode::NO_CONTENT.into_response(),
+        Ok(Some(doc)) => axum::Json(doc).into_response(),
+    }
+}
+
+#[derive(Deserialize)]
+struct ExemptionBody {
+    rule: String,
+    #[serde(default)]
+    project: Option<String>,
+    until: i64,
+    reason: String,
+}
+
+/// `glassbox exempt request`: a developer asks for an exemption; an admin
+/// grants or denies it.
+async fn exemption_request(
+    State(team): State<TeamState>,
+    headers: HeaderMap,
+    body: axum::Json<ExemptionBody>,
+) -> Response {
+    let dev = match device_of(&team, &headers).await {
+        Ok(d) => d,
+        Err(resp) => return resp,
+    };
+    let b = body.0;
+    if b.project.as_ref().is_some_and(|p| p.len() > 4096) || b.rule.len() > 200 {
+        return json_error(StatusCode::BAD_REQUEST, "invalid request");
+    }
+    let t = team.clone();
+    match tokio::task::spawn_blocking(move || {
+        t.0.control.request_exemption(
+            &dev.org_id,
+            &dev.user_id,
+            &b.rule,
+            b.project.as_deref(),
+            b.until,
+            &b.reason,
+        )
+    })
+    .await
+    {
+        Ok(Ok(id)) => (StatusCode::CREATED, axum::Json(json!({ "id": id }))).into_response(),
+        // Validation messages are written for the requester.
+        Ok(Err(glassbox_store::Error::Db(m))) if !m.starts_with("postgres") => {
+            json_error(StatusCode::BAD_REQUEST, &m)
+        }
+        _ => json_error(StatusCode::INTERNAL_SERVER_ERROR, "server error"),
     }
 }

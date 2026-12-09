@@ -37,6 +37,9 @@ pub fn parse_duration(s: &str) -> Result<Duration, String> {
 pub fn pause(for_: Option<String>, reason: Option<String>) -> anyhow::Result<ExitCode> {
     let dir = DataDir::resolve()?;
     dir.ensure()?;
+    if !glassbox_hooks::load_policy(dir.root(), now_ms()).allow_pause {
+        bail!("your organization's policy doesn't allow pausing enforcement");
+    }
     let duration = match for_ {
         Some(s) => parse_duration(&s).map_err(anyhow::Error::msg)?,
         None => glassbox_hooks::pause::DEFAULT_PAUSE,
@@ -198,6 +201,12 @@ fn test(
         }
     );
     println!("Policy:   {source}");
+    if let Some(Ok(Some(org))) = dir.as_ref().map(|d| glassbox_store::org::load(d.root())) {
+        println!(
+            "Org:      {} policy version {} (a floor: local settings can't weaken it)",
+            org.org, org.version
+        );
+    }
     if v.rules.is_empty() {
         println!("Rules:    none matched");
     } else {

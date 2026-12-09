@@ -168,6 +168,27 @@ pub enum AskVia {
     Team,
 }
 
+impl FailPolicy {
+    /// Per decision, the stricter of the two (closed beats open): an org
+    /// floor can't be loosened locally (C8a).
+    pub fn stricter(self, other: FailPolicy) -> FailPolicy {
+        let s = |a: FailMode, b: FailMode| {
+            if a == FailMode::Closed || b == FailMode::Closed {
+                FailMode::Closed
+            } else {
+                FailMode::Open
+            }
+        };
+        FailPolicy {
+            observe: s(self.observe, other.observe),
+            warn: s(self.warn, other.warn),
+            guide: s(self.guide, other.guide),
+            ask: s(self.ask, other.ask),
+            block: s(self.block, other.block),
+        }
+    }
+}
+
 /// One matched rule, as listed in a receipt.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MatchedRule {
@@ -269,6 +290,9 @@ pub struct PolicyRef {
     /// `user`, `last_known_good` (the user's file was broken) or `builtin`.
     pub source: String,
     pub paused: bool,
+    /// The organization's policy version in force (team mode, C8a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub org_version: Option<u64>,
 }
 
 /// An Ed25519 signature over the receipt's canonical JSON without `sig`.

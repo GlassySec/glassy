@@ -301,6 +301,7 @@ pub struct RuleSet {
     fail: FailPolicy,
     destinations: Destinations,
     approvals: crate::approval::Settings,
+    exemptions: Vec<crate::org_policy::Exemption>,
 }
 
 /// Expected hosts per secret kind.
@@ -489,12 +490,24 @@ impl RuleSet {
     /// Built-in rules merged with a user rules file (same `id` replaces a
     /// built-in; `disable` removes rules).
     pub fn load(user: Option<&str>) -> Result<Self, RulesError> {
+        Self::load_layers(None, user)
+    }
+
+    /// [`RuleSet::load`] under an organization's policy (Phase C, C8a): its
+    /// rules and decisions are a **floor**. A rule's decision is the stricter
+    /// of the org's and the user's; a rule the org decides on or defines
+    /// can't be disabled locally; fail modes merge to the stricter.
+    pub fn load_layers(org: Option<&str>, user: Option<&str>) -> Result<Self, RulesError> {
         let parse = |src: &str, name: &str| {
             toml::from_str::<RuleFile>(src).map_err(|e| RulesError(format!("{name}: {e}")))
         };
         let builtin = parse(BUILTIN_RULES, "built-in rules")?;
         let user_file = match user {
             Some(src) => parse(src, "rules.toml")?,
+            None => RuleFile::default(),
+        };
+        let org_file = match org {
+            Some(src) => parse(src, "the organization's policy")?,
             None => RuleFile::default(),
         };
         if !builtin.decisions.is_empty() || builtin.fail.is_some() || builtin.approvals.is_some() {
@@ -510,6 +523,29 @@ impl RuleSet {
                 None => defs.push((def, "user")),
             }
         }
+        // Org rules win over local ones with the same id.
+        for def in org_file.rule.clone() {
+            match defs.iter_mut().find(|(d, _)| d.id == def.id) {
+                Some(existing) => *existing = (def, "org"),
+                None => defs.push((def, "org")),
+            }
+        }
+        // The org's decisions: its `[decisions]`, then its preset's.
+        let org_preset: std::collections::BTreeMap<String, Decision> = match &org_file.preset {
+            None => Default::default(),
+            Some(name) => presets()
+                .into_iter()
+                .find(|p| &p.name == name)
+                .map(|p| p.decisions)
+                .ok_or_else(|| {
+                    RulesError(format!(
+                        "the organization's policy: unknown preset {name:?}"
+                    ))
+                })?,
+        };
+        let org_decides =
+            |id: &str| org_file.decisions.contains_key(id) || org_preset.contains_key(id);
+        let org_ids: HashSet<String> = org_file.rule.iter().map(|d| d.id.clone()).collect();
         let preset_decisions = match &user_file.preset {
             None => None,
             Some(name) => Some(
@@ -530,7 +566,16 @@ impl RuleSet {
             ),
         };
         let disabled: HashSet<&str> = user_file.disable.iter().map(String::as_str).collect();
-        defs.retain(|(d, _)| !disabled.contains(d.id.as_str()));
+        defs.retain(|(d, _)| {
+            !disabled.contains(d.id.as_str()) || org_decides(&d.id) || org_ids.contains(&d.id)
+        });
+        for id in org_file.decisions.keys() {
+            if !defs.iter().any(|(d, _)| &d.id == id) {
+                return Err(RulesError(format!(
+                    "the organization's policy: [decisions] names unknown rule {id:?}"
+                )));
+            }
+        }
         for id in user_file.decisions.keys() {
             if !defs.iter().any(|(d, _)| &d.id == id) {
                 return Err(RulesError(format!(
@@ -553,7 +598,21 @@ impl RuleSet {
             } else if from_preset.is_some() {
                 layer = "preset";
             }
-            let policy = rule_policy(&def, override_)?;
+            let mut policy = rule_policy(&def, override_)?;
+            // The org floor: a stricter org decision wins (ties too, so its
+            // message is the one shown).
+            let org_override = org_file
+                .decisions
+                .get(&def.id)
+                .cloned()
+                .or_else(|| org_preset.get(&def.id).map(|d| DecisionOverride::Plain(*d)));
+            if let Some(o) = org_override {
+                let floor = rule_policy(&def, Some(&o))?;
+                if floor.decision >= policy.decision {
+                    policy = floor;
+                    layer = "org";
+                }
+            }
             if !seen_ids.insert(def.id.clone()) {
                 return Err(RulesError(format!("duplicate rule id {}", def.id)));
             }
@@ -600,7 +659,8 @@ impl RuleSet {
         }
         let fingerprint = sha256_hex(
             format!(
-                "engine {ENGINE_VERSION}\0{BUILTIN_RULES}\0{BUILTIN_DESTINATIONS}\0{BUILTIN_PRESETS}\0{}",
+                "engine {ENGINE_VERSION}\0{BUILTIN_RULES}\0{BUILTIN_DESTINATIONS}\0{BUILTIN_PRESETS}\0{}\0{}",
+                org.unwrap_or(""),
                 user.unwrap_or("")
             )
             .as_bytes(),
@@ -608,9 +668,14 @@ impl RuleSet {
         Ok(Self {
             rules,
             fingerprint,
-            fail: user_file.fail.unwrap_or_default(),
+            // The org's `[fail]`, when it sets one, is a floor.
+            fail: match org_file.fail {
+                Some(org) => user_file.fail.unwrap_or_default().stricter(org),
+                None => user_file.fail.unwrap_or_default(),
+            },
             destinations,
             approvals: user_file.approvals.unwrap_or_default(),
+            exemptions: Vec::new(),
         })
     }
 
@@ -661,6 +726,24 @@ impl RuleSet {
             .map(|r| r.policy.ask_via)
             .find(|v| *v != AskVia::Native)
             .unwrap_or_default()
+    }
+
+    /// The org's exemptions (C8a).
+    pub fn with_exemptions(mut self, exemptions: Vec<crate::org_policy::Exemption>) -> Self {
+        self.exemptions = exemptions;
+        self
+    }
+
+    /// An exemption that lifts `rule` for an action in `project` now.
+    pub fn exemption(
+        &self,
+        rule: &str,
+        project: Option<&str>,
+        now: i64,
+    ) -> Option<&crate::org_policy::Exemption> {
+        self.exemptions
+            .iter()
+            .find(|e| e.applies(rule, project, now))
     }
 
     /// Approval timings and limits.
@@ -2260,6 +2343,88 @@ mod preset_tests {
             Some((Decision::Warn, "user"))
         );
         assert!(RuleSet::load(Some("preset = \"lax\"\n")).is_err());
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod org_floor_tests {
+    use super::*;
+    use crate::org_policy::Exemption;
+    use crate::policy::FailMode;
+
+    #[test]
+    fn the_org_floor_cant_be_loosened_locally() -> Result<(), RulesError> {
+        let org = "[decisions]\n\"secret-read.ssh\" = \"block\"\n\"rce.pipe-to-shell\" = \"warn\"\n\n[fail]\nask = \"closed\"\n";
+        // The user tries to loosen, disable and fail open.
+        let user = "disable = [\"secret-read.ssh\"]\n\n[decisions]\n\"rce.pipe-to-shell\" = \"block\"\n\n[fail]\nblock = \"open\"\nask = \"open\"\n";
+        let r = RuleSet::load_layers(Some(org), Some(user))?;
+        let d = |id: &str| r.rule_policy(id).map(|(p, l)| (p.decision, l));
+        assert_eq!(
+            d("secret-read.ssh"),
+            Some((Decision::Block, "org")),
+            "can't be disabled"
+        );
+        assert_eq!(
+            d("rce.pipe-to-shell"),
+            Some((Decision::Block, "user")),
+            "tightening is fine"
+        );
+        let loosen = RuleSet::load_layers(
+            Some(org),
+            Some("[decisions]\n\"secret-read.ssh\" = \"observe\"\n"),
+        )?;
+        assert_eq!(
+            loosen
+                .rule_policy("secret-read.ssh")
+                .map(|(p, _)| p.decision),
+            Some(Decision::Block)
+        );
+        assert_eq!(
+            r.fail_policy().ask,
+            FailMode::Closed,
+            "the stricter fail mode wins"
+        );
+        // An org-defined rule replaces a local one with the same id.
+        let org_rule = "[[rule]]\nid = \"acme.no-prod\"\ntitle = \"Production host\"\nseverity = \"high\"\nexplanation = \"x\"\ndecision = \"block\"\ncommand = ['prod\\.acme']\n";
+        let mine = "[[rule]]\nid = \"acme.no-prod\"\ntitle = \"Mine\"\nseverity = \"low\"\nexplanation = \"y\"\ncommand = ['never']\n";
+        let r = RuleSet::load_layers(Some(org_rule), Some(mine))?;
+        assert_eq!(
+            r.rule_policy("acme.no-prod").map(|(p, l)| (p.decision, l)),
+            Some((Decision::Block, "org"))
+        );
+        assert!(
+            RuleSet::load_layers(Some("[decisions]\n\"no.such\" = \"block\"\n"), None).is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn exemptions_are_looked_up_by_rule_project_and_time() -> Result<(), RulesError> {
+        let r = RuleSet::load_layers(
+            Some("[decisions]\n\"secret-read.env-file\" = \"block\"\n"),
+            None,
+        )?
+        .with_exemptions(vec![Exemption {
+            id: "exm_1".into(),
+            rule: "secret-read.env-file".into(),
+            project: Some("/tmp/demo".into()),
+            until: 1_000,
+            reason: "migration".into(),
+        }]);
+        assert!(
+            r.exemption("secret-read.env-file", Some("/tmp/demo/api"), 500)
+                .is_some()
+        );
+        assert!(
+            r.exemption("secret-read.env-file", Some("/tmp/demo/api"), 1_000)
+                .is_none(),
+            "expired"
+        );
+        assert!(
+            r.exemption("secret-read.env-file", Some("/tmp/other"), 500)
+                .is_none()
+        );
         Ok(())
     }
 }

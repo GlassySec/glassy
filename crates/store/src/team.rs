@@ -20,12 +20,15 @@ use crate::{Error, pg};
 
 const SCHEMA: &str = "glassbox_control";
 /// Control-schema migrations, applied in order, each once.
+pub mod policy;
+
 const MIGRATIONS: &[&str] = &[
     include_str!("../migrations-pg/control_0001.sql"),
     include_str!("../migrations-pg/control_0002.sql"),
     include_str!("../migrations-pg/control_0003.sql"),
     include_str!("../migrations-pg/control_0004.sql"),
     include_str!("../migrations-pg/control_0005.sql"),
+    include_str!("../migrations-pg/control_0006.sql"),
 ];
 /// Version of the control schema (`meta.control_schema_version`).
 pub const CONTROL_SCHEMA_VERSION: usize = MIGRATIONS.len();

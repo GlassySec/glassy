@@ -45,6 +45,16 @@ pub struct Cursor {
     /// Highest local ledger `seq` sent.
     #[serde(default)]
     pub ledger_seq: i64,
+    /// Highest local `rowid` sent, per receipt table (C8a).
+    #[serde(default)]
+    pub decisions_rowid: i64,
+    #[serde(default)]
+    pub approvals_rowid: i64,
+    #[serde(default)]
+    pub integrity_rowid: i64,
+    /// Highest checkpoint `seq` sent (C8a).
+    #[serde(default)]
+    pub checkpoint_seq: i64,
 }
 
 /// One upload: rows per table, and redacted full outputs by hash.
@@ -55,7 +65,92 @@ pub struct Batch {
     /// This device's ledger records, in order (hashes and ids, no content).
     #[serde(default)]
     pub ledger: Vec<LedgerRow>,
+    /// Enforcement receipts (decisions, approvals, integrity events), as
+    /// the laptop's views of them (C8a). Text fields are redacted summaries.
+    #[serde(default)]
+    pub receipts: Vec<ReceiptRow>,
+    /// The device's checkpoint key (hex Ed25519), pinned by the server on
+    /// first sight (C8a).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub public_key: Option<String>,
+    /// Signed checkpoint bodies covering records already sent (C8a).
+    #[serde(default)]
+    pub checkpoints: Vec<String>,
 }
+
+/// One receipt row: its table and its allowlisted columns.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ReceiptRow {
+    pub kind: String,
+    pub row: Map<String, Json>,
+}
+
+/// Receipt tables a laptop may send, and their columns.
+const RECEIPT_COLUMNS: &[(&str, &[&str])] = &[
+    (
+        "decisions",
+        &[
+            "id",
+            "tool_use_id",
+            "session_id",
+            "agent",
+            "ts",
+            "phase",
+            "decision",
+            "enforced",
+            "kind",
+            "tool_name",
+            "summary",
+            "rules",
+            "message",
+            "policy_fingerprint",
+            "policy_source",
+            "paused",
+            "fail_mode",
+            "fail_reason",
+            "latency_us",
+            "signed",
+            "receipt_hash",
+        ],
+    ),
+    (
+        "approvals",
+        &[
+            "id",
+            "approval_id",
+            "ts",
+            "step",
+            "agent",
+            "session_id",
+            "decision_id",
+            "summary",
+            "verdict",
+            "scope",
+            "channel",
+            "answer_ms",
+            "suspicious",
+            "signed",
+            "receipt_hash",
+        ],
+    ),
+    (
+        "integrity_events",
+        &[
+            "id",
+            "ts",
+            "kind",
+            "agent",
+            "session_id",
+            "detail",
+            "receipt_hash",
+        ],
+    ),
+];
+
+/// Receipts per batch, per table.
+const BATCH_RECEIPTS: i64 = 2000;
+/// Largest receipt row or checkpoint body accepted.
+const MAX_RECEIPT_BYTES: usize = 64 * 1024;
 
 /// One ledger record as the laptop chained it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,7 +166,10 @@ pub struct LedgerRow {
 
 impl Batch {
     pub fn rows(&self) -> usize {
-        self.tables.values().map(Vec::len).sum::<usize>() + self.ledger.len()
+        self.tables.values().map(Vec::len).sum::<usize>()
+            + self.ledger.len()
+            + self.receipts.len()
+            + self.checkpoints.len()
     }
     pub fn is_empty(&self) -> bool {
         self.rows() == 0
@@ -410,6 +508,51 @@ pub fn collect(conn: &Connection, cursor: &Cursor) -> Result<(Batch, Cursor), Er
         next.ledger_seq = next.ledger_seq.max(row.seq);
         b.ledger.push(row);
     }
+
+    // Receipts (C8a).
+    for (table, cols) in RECEIPT_COLUMNS {
+        let from = match *table {
+            "decisions" => &mut next.decisions_rowid,
+            "approvals" => &mut next.approvals_rowid,
+            _ => &mut next.integrity_rowid,
+        };
+        let sql = format!(
+            "SELECT rowid, {} FROM {table} WHERE rowid > ?1 ORDER BY rowid LIMIT ?2",
+            cols.join(", ")
+        );
+        for r in Db::query(conn, &sql, &[(*from).into(), BATCH_RECEIPTS.into()])? {
+            *from = (*from).max(r.int(0)?);
+            b.receipts.push(ReceiptRow {
+                kind: (*table).to_owned(),
+                row: cols
+                    .iter()
+                    .zip(r.0.iter().skip(1))
+                    .map(|(c, v)| ((*c).to_owned(), to_json(v)))
+                    .collect(),
+            });
+        }
+    }
+
+    // Signed checkpoints over records the server already has or gets in
+    // this batch, and the key that signed them (anchoring, C8a).
+    for r in Db::query(
+        conn,
+        "SELECT seq, body FROM checkpoints WHERE seq > ?1 AND seq <= ?2 ORDER BY seq LIMIT 500",
+        &[cursor.checkpoint_seq.into(), next.ledger_seq.into()],
+    )? {
+        next.checkpoint_seq = next.checkpoint_seq.max(r.int(0)?);
+        b.checkpoints.push(r.text(1)?);
+    }
+    if !b.checkpoints.is_empty() {
+        b.public_key = Db::query(
+            conn,
+            "SELECT value FROM meta WHERE key = 'checkpoint_public_key'",
+            &[],
+        )?
+        .first()
+        .map(|r| r.text(0))
+        .transpose()?;
+    }
     Ok((b, next))
 }
 
@@ -424,6 +567,8 @@ pub struct IngestStats {
     pub ledger: u64,
     /// Gaps, breaks or rewrites found in this device's chain.
     pub chain_problems: u64,
+    /// Receipts stored for the first time (C8a).
+    pub receipts: u64,
     /// Findings stored for the first time (for alerts and exports).
     #[serde(skip)]
     pub new_findings: Vec<NewFinding>,
@@ -458,6 +603,29 @@ pub fn ingest(
                 return Err(Error::Db(format!("sync: unknown column {t}.{k}")));
             }
         }
+    }
+    for r in &batch.receipts {
+        let cols = RECEIPT_COLUMNS
+            .iter()
+            .find(|(t, _)| *t == r.kind)
+            .map(|(_, c)| *c)
+            .ok_or_else(|| Error::Db(format!("sync: unknown receipt table {:?}", r.kind)))?;
+        if let Some(k) = r.row.keys().find(|k| !cols.contains(&k.as_str())) {
+            return Err(Error::Db(format!("sync: unknown column {}.{k}", r.kind)));
+        }
+        if r.row.values().any(|v| v.is_array() || v.is_object())
+            || r.row.get("id").and_then(Json::as_str).is_none()
+            || serde_json::to_string(&r.row).map_or(usize::MAX, |s| s.len()) > MAX_RECEIPT_BYTES
+        {
+            return Err(Error::Db(format!("sync: invalid {} receipt", r.kind)));
+        }
+    }
+    if batch
+        .checkpoints
+        .iter()
+        .any(|c| c.len() > MAX_RECEIPT_BYTES)
+    {
+        return Err(Error::Db("sync: checkpoint too large".into()));
     }
     let mut stats = IngestStats::default();
     db.batch("BEGIN")?;
@@ -632,6 +800,31 @@ pub fn ingest(
         }
         stats.chain_problems += ingest_ledger(db, &batch.ledger, user_id, device_id)?;
         stats.ledger += batch.ledger.len() as u64;
+        stats.chain_problems += anchor(
+            db,
+            batch.public_key.as_deref(),
+            &batch.checkpoints,
+            user_id,
+            device_id,
+        )?;
+        for r in &batch.receipts {
+            let text = |k: &str| r.row.get(k).and_then(Json::as_str).map(str::to_owned);
+            let inserted = db.query(
+                "INSERT INTO team_receipts (device_id, user_id, kind, id, ts, session_id, body, received_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT DO NOTHING RETURNING 1",
+                &[
+                    device_id.into(),
+                    user_id.into(),
+                    r.kind.clone().into(),
+                    text("id").unwrap_or_default().into(),
+                    r.row.get("ts").and_then(Json::as_i64).unwrap_or(0).into(),
+                    text("session_id").map_or(Value::Null, Value::from),
+                    serde_json::to_string(&r.row)?.into(),
+                    now_ms().into(),
+                ],
+            )?;
+            stats.receipts += inserted.len() as u64;
+        }
         Ok(())
     })();
     match result {
@@ -702,27 +895,19 @@ fn ingest_ledger(
     device_id: &str,
 ) -> Result<u64, Error> {
     use glassbox_core::ledger::{GENESIS, chain_hash};
-    let now = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as i64)
-        .unwrap_or(0);
+    let now = now_ms();
     let mut problems = 0;
     let mut problem = |seq: i64, kind: &str, detail: String| -> Result<(), Error> {
         problems += 1;
-        db.query(
-            "INSERT INTO device_chain_problems (device_id, user_id, seq, kind, detail, at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING RETURNING 1",
-            &[
-                device_id.into(),
-                user_id.into(),
-                seq.into(),
-                kind.into(),
-                detail.into(),
-                now.into(),
-            ],
-        )?;
-        Ok(())
+        record_problem(db, device_id, user_id, seq, kind, detail)
     };
+    // The newest head this device signed and the server verified.
+    let anchored: Option<i64> = db
+        .query_one(
+            "SELECT MAX(seq) FROM device_checkpoints WHERE device_id = ?1",
+            &[device_id.into()],
+        )?
+        .and_then(|r| r.int(0).ok());
     let mut sorted: Vec<&LedgerRow> = rows.iter().collect();
     sorted.sort_by_key(|r| r.seq);
     for r in sorted {
@@ -747,8 +932,28 @@ fn ingest_ledger(
                     "rewritten",
                     "a record the server already has was sent with different content".into(),
                 )?;
+                if let Some(head) = anchored.filter(|h| *h >= r.seq) {
+                    problem(
+                        r.seq,
+                        "truncated",
+                        format!(
+                            "the device's chain was cut back and rewritten below its signed head (seq {head})"
+                        ),
+                    )?;
+                }
             }
             continue;
+        }
+        if let Some(cp) = db.query_one(
+            "SELECT head_hash FROM device_checkpoints WHERE device_id = ?1 AND seq = ?2",
+            &[device_id.into(), r.seq.into()],
+        )? && cp.text(0)? != r.hash
+        {
+            problem(
+                r.seq,
+                "checkpoint_mismatch",
+                "the record doesn't match the device's signed checkpoint".into(),
+            )?;
         }
         let expected_prev = if r.seq == 1 {
             Some(GENESIS.to_owned())
@@ -788,6 +993,157 @@ fn ingest_ledger(
                 now.into(),
             ],
         )?;
+    }
+    Ok(problems)
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as i64)
+        .unwrap_or(0)
+}
+
+fn record_problem(
+    db: &PgDb,
+    device_id: &str,
+    user_id: &str,
+    seq: i64,
+    kind: &str,
+    detail: String,
+) -> Result<(), Error> {
+    db.query(
+        "INSERT INTO device_chain_problems (device_id, user_id, seq, kind, detail, at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING RETURNING 1",
+        &[
+            device_id.into(),
+            user_id.into(),
+            seq.into(),
+            kind.into(),
+            detail.into(),
+            now_ms().into(),
+        ],
+    )?;
+    Ok(())
+}
+
+/// Checkpoint anchoring (C8a): pin the device's key on first sight, verify
+/// each signed checkpoint against it, and compare its head with the records
+/// the server holds. Verified heads are kept; a later rewrite below one is
+/// reported as truncation. Returns the number of problems found.
+fn anchor(
+    db: &PgDb,
+    public_key: Option<&str>,
+    checkpoints: &[String],
+    user_id: &str,
+    device_id: &str,
+) -> Result<u64, Error> {
+    use glassbox_core::ledger::{Checkpoint, key_id, verifying_key_from_hex};
+    let mut problems = 0u64;
+    let pinned: Option<String> = db
+        .query_one(
+            "SELECT public_key FROM device_keys WHERE device_id = ?1",
+            &[device_id.into()],
+        )?
+        .map(|r| r.text(0))
+        .transpose()?;
+    let pinned = match (pinned, public_key) {
+        (Some(p), Some(k)) if p != k => {
+            problems += 1;
+            record_problem(
+                db,
+                device_id,
+                user_id,
+                0,
+                "key_changed",
+                "the device presented a different checkpoint key than the one pinned".into(),
+            )?;
+            Some(p)
+        }
+        (Some(p), _) => Some(p),
+        (None, Some(k)) => {
+            let key = verifying_key_from_hex(k)
+                .ok_or_else(|| Error::Db("sync: invalid device key".into()))?;
+            db.query(
+                "INSERT INTO device_keys (device_id, user_id, public_key, key_id, first_seen)
+                 VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT DO NOTHING RETURNING 1",
+                &[
+                    device_id.into(),
+                    user_id.into(),
+                    k.into(),
+                    key_id(&key).into(),
+                    now_ms().into(),
+                ],
+            )?;
+            Some(k.to_owned())
+        }
+        (None, None) => None,
+    };
+    if checkpoints.is_empty() {
+        return Ok(problems);
+    }
+    let key = pinned
+        .as_deref()
+        .and_then(verifying_key_from_hex)
+        .ok_or_else(|| Error::Db("sync: checkpoints without a device key".into()))?;
+    for body in checkpoints {
+        let cp: Checkpoint =
+            serde_json::from_str(body).map_err(|_| Error::Db("sync: invalid checkpoint".into()))?;
+        let seq =
+            i64::try_from(cp.seq).map_err(|_| Error::Db("sync: invalid checkpoint".into()))?;
+        let mut problem = |kind: &str, detail: &str| {
+            problems += 1;
+            record_problem(db, device_id, user_id, seq, kind, detail.into())
+        };
+        if !cp.verify_signature(&key) || cp.key_id != key_id(&key) {
+            problem(
+                "bad_checkpoint",
+                "a checkpoint isn't signed by the device's pinned key",
+            )?;
+            continue;
+        }
+        let held = db
+            .query_one(
+                "SELECT hash FROM device_ledger WHERE device_id = ?1 AND seq = ?2",
+                &[device_id.into(), seq.into()],
+            )?
+            .map(|r| r.text(0))
+            .transpose()?;
+        if held.is_some_and(|h| h != cp.head_hash) {
+            problem(
+                "checkpoint_mismatch",
+                "a signed checkpoint doesn't match the record the server holds",
+            )?;
+            continue;
+        }
+        let stored = db
+            .query_one(
+                "SELECT head_hash FROM device_checkpoints WHERE device_id = ?1 AND seq = ?2",
+                &[device_id.into(), seq.into()],
+            )?
+            .map(|r| r.text(0))
+            .transpose()?;
+        match stored {
+            Some(h) if h != cp.head_hash => problem(
+                "checkpoint_mismatch",
+                "two signed checkpoints disagree about the same record",
+            )?,
+            Some(_) => {}
+            None => {
+                db.query(
+                    "INSERT INTO device_checkpoints (device_id, user_id, seq, head_hash, body, received_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6) ON CONFLICT DO NOTHING RETURNING 1",
+                    &[
+                        device_id.into(),
+                        user_id.into(),
+                        seq.into(),
+                        cp.head_hash.clone().into(),
+                        body.clone().into(),
+                        now_ms().into(),
+                    ],
+                )?;
+            }
+        }
     }
     Ok(problems)
 }

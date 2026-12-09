@@ -16,6 +16,7 @@ pub mod inventory;
 pub mod jcs;
 pub mod ledger;
 pub mod model;
+pub mod org_policy;
 pub mod policy;
 pub mod policy_text;
 pub mod preview;

@@ -131,58 +131,105 @@ pub struct LoadedPolicy {
     pub source: &'static str,
     /// Why the user's `rules.toml` wasn't used, if it wasn't.
     pub error: Option<String>,
+    /// The organization's policy version in force (team mode, C8a).
+    pub org_version: Option<u64>,
+    /// Whether `glassbox pause` may suspend enforcement (the org can forbid it).
+    pub allow_pause: bool,
 }
 
-/// Load `rules.toml` from the data directory. A broken file never silently
-/// weakens enforcement: it falls back to the last policy that compiled
-/// (`policy.lkg.toml`), then to the built-in rules, and the fallback is
-/// reported once as an integrity receipt.
-pub fn load_policy(root: &Path, now: i64) -> LoadedPolicy {
-    let user_path = root.join("rules.toml");
-    let lkg_path = root.join("policy.lkg.toml");
-    let user = match std::fs::read_to_string(&user_path) {
-        Ok(t) => Some(t),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
-        Err(e) => {
-            return fallback(
+/// The organization's signed policy (`org-policy.json`), cached by sync,
+/// if its signature verifies with the key pinned at login (`team.json`).
+/// A copy that doesn't verify is ignored and reported.
+pub fn org_policy(root: &Path, now: i64) -> Option<glassbox_core::org_policy::OrgPolicy> {
+    match glassbox_store::org::load(root) {
+        Ok(doc) => doc,
+        Err(why) => {
+            let _ = record_integrity(
                 root,
-                &lkg_path,
-                format!("rules.toml is unreadable: {e}"),
+                "org_policy_invalid",
+                None,
+                format!("the cached organization policy was ignored: {why}"),
                 now,
             );
+            None
         }
-    };
-    let canaries = glassbox_store::canary::with_canaries(root, None);
-    let Some(text) = user else {
-        // Canary rules (C9) on top of the built-in ones.
-        let rules = canaries
-            .and_then(|c| RuleSet::load(Some(&c)).ok())
-            .unwrap_or_else(builtin);
-        return LoadedPolicy {
-            rules,
-            source: "builtin",
-            error: None,
-        };
-    };
-    let full = format!("{text}{}", canaries.unwrap_or_default());
-    match RuleSet::load(Some(&full)) {
-        Ok(rules) => {
-            // Keep a last-known-good copy (only rewritten when it changed).
-            if std::fs::read_to_string(&lkg_path).ok().as_deref() != Some(text.as_str()) {
-                let tmp = root.join("policy.lkg.toml.tmp");
-                if std::fs::write(&tmp, &text).is_ok() {
-                    let _ = std::fs::rename(&tmp, &lkg_path);
-                }
-            }
-            let _ = std::fs::remove_file(root.join("policy.error"));
-            LoadedPolicy {
-                rules,
-                source: "user",
-                error: None,
-            }
-        }
-        Err(e) => fallback(root, &lkg_path, format!("rules.toml: {e}"), now),
     }
+}
+
+/// Load the policy from the data directory: the organization's (a floor,
+/// C8a), the user's `rules.toml`, and canaries (C9). A broken `rules.toml`
+/// never silently weakens enforcement: it falls back to the last policy
+/// that compiled (`policy.lkg.toml`), then to the built-in rules, and the
+/// fallback is reported once as an integrity receipt.
+pub fn load_policy(root: &Path, now: i64) -> LoadedPolicy {
+    load_policy_with(root, now, false)
+}
+
+/// [`load_policy`]; `quiet` (`policy test`) changes nothing on disk and
+/// reports nothing, but layers the policy exactly as the hook does.
+fn load_policy_with(root: &Path, now: i64, quiet: bool) -> LoadedPolicy {
+    let org = if quiet {
+        glassbox_store::org::load(root).ok().flatten()
+    } else {
+        org_policy(root, now)
+    };
+    let canaries = glassbox_store::canary::with_canaries(root, None).unwrap_or_default();
+    let build = |user: Option<&str>| {
+        let user = match user {
+            Some(u) => Some(format!("{u}{canaries}")),
+            None if canaries.is_empty() => None,
+            None => Some(canaries.clone()),
+        };
+        RuleSet::load_layers(org.as_ref().map(|o| o.policy.as_str()), user.as_deref()).map(|r| {
+            r.with_exemptions(
+                org.as_ref()
+                    .map(|o| o.exemptions.clone())
+                    .unwrap_or_default(),
+            )
+        })
+    };
+    let done = |rules: RuleSet, source: &'static str, error: Option<String>| LoadedPolicy {
+        rules,
+        source,
+        error,
+        org_version: org.as_ref().map(|o| o.version),
+        allow_pause: org.as_ref().is_none_or(|o| o.allow_pause),
+    };
+    let user_path = root.join("rules.toml");
+    let lkg_path = root.join("policy.lkg.toml");
+    let error = match std::fs::read_to_string(&user_path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => match build(None) {
+            Ok(rules) => return done(rules, "builtin", None),
+            Err(e) => format!("the organization's policy: {e}"),
+        },
+        Err(e) => format!("rules.toml is unreadable: {e}"),
+        Ok(text) => match build(Some(&text)) {
+            Ok(rules) if quiet => return done(rules, "user", None),
+            Ok(rules) => {
+                // Keep a last-known-good copy (only rewritten when it changed).
+                if std::fs::read_to_string(&lkg_path).ok().as_deref() != Some(text.as_str()) {
+                    let tmp = root.join("policy.lkg.toml.tmp");
+                    if std::fs::write(&tmp, &text).is_ok() {
+                        let _ = std::fs::rename(&tmp, &lkg_path);
+                    }
+                }
+                let _ = std::fs::remove_file(root.join("policy.error"));
+                return done(rules, "user", None);
+            }
+            Err(e) => format!("rules.toml: {e}"),
+        },
+    };
+    if !quiet {
+        report_fallback(root, &error, now);
+    }
+    if let Some(rules) = std::fs::read_to_string(&lkg_path)
+        .ok()
+        .and_then(|t| build(Some(&t)).ok())
+    {
+        return done(rules, "last_known_good", Some(error));
+    }
+    let rules = build(None).unwrap_or_else(|_| builtin());
+    done(rules, "builtin", Some(error))
 }
 
 fn builtin() -> RuleSet {
@@ -192,8 +239,8 @@ fn builtin() -> RuleSet {
     })
 }
 
-fn fallback(root: &Path, lkg_path: &Path, error: String, now: i64) -> LoadedPolicy {
-    // Report each distinct error once, not on every hook call.
+/// Report each distinct policy error once, not on every hook call.
+fn report_fallback(root: &Path, error: &str, now: i64) {
     let marker = root.join("policy.error");
     let digest = glassbox_core::ids::sha256_hex(error.as_bytes());
     if std::fs::read_to_string(&marker).ok().as_deref() != Some(digest.as_str()) {
@@ -208,25 +255,10 @@ fn fallback(root: &Path, lkg_path: &Path, error: String, now: i64) -> LoadedPoli
                     kind: "policy_fallback".into(),
                     agent: None,
                     session: None,
-                    detail: error.clone(),
+                    detail: error.to_owned(),
                 }),
             );
         }
-    }
-    if let Some(rules) = std::fs::read_to_string(lkg_path)
-        .ok()
-        .and_then(|t| RuleSet::load(Some(&t)).ok())
-    {
-        return LoadedPolicy {
-            rules,
-            source: "last_known_good",
-            error: Some(error),
-        };
-    }
-    LoadedPolicy {
-        rules: builtin(),
-        source: "builtin",
-        error: Some(error),
     }
 }
 
@@ -313,9 +345,23 @@ pub fn evaluate_explained(
             s.chars().take(600).collect::<String>()
         })
         .unwrap_or_default();
+    // An org exemption (C8a) lifts its rule for this project until it expires;
+    // the receipt names it.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
+        .unwrap_or(0);
     let matches: Vec<(String, glassbox_core::policy::RulePolicy, String)> = tags
         .into_iter()
-        .map(|(tag, p, layer)| (tag.rule_id, p, layer.to_owned()))
+        .map(|(tag, mut p, layer)| {
+            match rules.exemption(&tag.rule_id, action.project.as_deref(), now) {
+                Some(e) => {
+                    p.decision = Decision::Observe;
+                    (tag.rule_id, p, format!("exemption {}", e.id))
+                }
+                None => (tag.rule_id, p, layer.to_owned()),
+            }
+        })
         .collect();
     (glassbox_core::policy::combine(&matches, action.phase), why)
 }
@@ -445,13 +491,13 @@ pub fn summarize(e: &Event) -> String {
     out
 }
 
-/// Build the receipt for an outcome, signed for `ask` and `block`.
+/// Build the receipt for an outcome, signed for `ask` and `block`. `policy`
+/// names the policy in force; its `paused` is taken from the outcome.
 pub fn receipt(
     root: Option<&Path>,
     action: &Action,
     outcome: &Outcome,
-    policy_fingerprint: &str,
-    policy_source: &str,
+    policy: PolicyRef,
     now: i64,
     started: Instant,
 ) -> Result<DecisionReceipt, HookError> {
@@ -474,9 +520,8 @@ pub fn receipt(
         message: outcome.verdict.message.clone(),
         guidance: outcome.verdict.guidance.clone(),
         policy: PolicyRef {
-            fingerprint: policy_fingerprint.to_owned(),
-            source: policy_source.to_owned(),
             paused: outcome.paused,
+            ..policy
         },
         fail: outcome.fail.clone(),
         latency_us: u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
@@ -625,9 +670,12 @@ pub fn run_for(
             rules: builtin(),
             source: "builtin",
             error: None,
+            org_version: None,
+            allow_pause: true,
         },
     };
-    let paused = root.and_then(|r| pause::active(r, now)).is_some();
+    // The organization can forbid pausing (C8a).
+    let paused = policy.allow_pause && root.and_then(|r| pause::active(r, now)).is_some();
     // Self-protection first: compiled in, no policy layer or pause lifts it.
     if let Some(root) = root
         && let Some(outcome) = protect::check(&action, root, env, paused)
@@ -637,8 +685,12 @@ pub fn run_for(
             Some(root),
             &action,
             &outcome,
-            &fingerprint,
-            policy.source,
+            PolicyRef {
+                fingerprint,
+                source: policy.source.to_owned(),
+                paused,
+                org_version: policy.org_version,
+            },
             now,
             started,
         ) {
@@ -667,6 +719,7 @@ pub fn run_for(
     }
     let fingerprint = policy.rules.fingerprint().to_owned();
     let source = policy.source;
+    let org_version = policy.org_version;
     let rules = std::sync::Arc::new(policy.rules);
     let (r2, a2) = (rules.clone(), action.clone());
     // Provenance rules (C2) need the session's context, folded inside the
@@ -699,8 +752,12 @@ pub fn run_for(
             Some(root),
             &action,
             &outcome,
-            &fingerprint,
-            source,
+            PolicyRef {
+                fingerprint,
+                source: source.to_owned(),
+                paused,
+                org_version,
+            },
             now,
             started,
         )
@@ -793,11 +850,13 @@ pub fn simulate(
     let line = glassbox_ingest::hook::spool_line(payload, now);
     let action = claude::action(&line)?;
     let policy = match root {
-        Some(r) => load_policy_quiet(r),
+        Some(r) => load_policy_with(r, now, true),
         None => LoadedPolicy {
             rules: builtin(),
             source: "builtin",
             error: None,
+            org_version: None,
+            allow_pause: true,
         },
     };
     let paused = root.and_then(|r| pause::active(r, now)).is_some();
@@ -810,29 +869,6 @@ pub fn simulate(
     };
     let reply = claude::render(&action, &outcome, payload);
     Some((action, outcome, reply, policy.source))
-}
-
-/// Load policy without touching the last-known-good copy or reporting.
-fn load_policy_quiet(root: &Path) -> LoadedPolicy {
-    match std::fs::read_to_string(root.join("rules.toml")) {
-        Err(_) => LoadedPolicy {
-            rules: builtin(),
-            source: "builtin",
-            error: None,
-        },
-        Ok(t) => match RuleSet::load(Some(&t)) {
-            Ok(rules) => LoadedPolicy {
-                rules,
-                source: "user",
-                error: None,
-            },
-            Err(e) => LoadedPolicy {
-                rules: builtin(),
-                source: "builtin",
-                error: Some(e.to_string()),
-            },
-        },
-    }
 }
 
 /// The spool directory of a data dir (for tests and tools).

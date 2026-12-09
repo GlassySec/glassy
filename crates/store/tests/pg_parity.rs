@@ -1094,7 +1094,7 @@ fn device_chains_are_verified_per_device() -> R {
     rewritten.hash = glassbox_core::ledger::chain_hash(&rewritten.record, &rewritten.prev_hash);
     assert_eq!(
         sync::ingest(&db, &only(&[rewritten]), "u_a", "d_a")?.chain_problems,
-        1
+        2
     );
     let mut forged = ledger[0].clone();
     forged.hash = glassbox_core::ids::sha256_hex(b"forged");
@@ -1104,7 +1104,8 @@ fn device_chains_are_verified_per_device() -> R {
     );
     let kinds = db.query("SELECT kind FROM device_chain_problems ORDER BY kind", &[])?;
     let kinds: Vec<String> = kinds.iter().map(|r| r.text(0)).collect::<Result<_, _>>()?;
-    assert_eq!(kinds, vec!["bad_hash", "gap", "rewritten"]);
+    // Device A anchored its head, so the rewrite is also a truncation (C8a).
+    assert_eq!(kinds, vec!["bad_hash", "gap", "rewritten", "truncated"]);
     // The first copy is kept.
     let kept = db
         .query_one(
@@ -1124,6 +1125,225 @@ fn device_chains_are_verified_per_device() -> R {
         Some(Problem::Device { kind, seq, .. }) => assert_eq!((kind.as_str(), seq), ("altered", 3)),
         other => return Err(format!("expected an alteration, got {other:?}").into()),
     }
+    ctl.delete_org(&org)?;
+    Ok(())
+}
+
+/// Signed team policy (C8a): versions are signed with the org's policy key
+/// and carry unexpired exemptions; exemption requests are validated and
+/// granting one publishes a new signed version.
+#[test]
+fn team_policy_is_signed_and_exemptions_are_granted() -> R {
+    use glassbox_store::crypto::MasterKey;
+    use glassbox_store::team::Control;
+    let Some(pg) = start_pg()? else {
+        return Ok(());
+    };
+    let ctl =
+        Control::open(&pg.url)?.with_master_key(MasterKey::from_hex(&MasterKey::generate_hex()?)?);
+    let org = format!("pol_{}", std::process::id());
+    ctl.create_org(&org, "Policy")?;
+    let key = ctl.policy_public_key(&org)?;
+    assert_eq!(ctl.policy_public_key(&org)?, key, "the key is stable");
+    assert!(ctl.current_policy(&org)?.is_none());
+    assert!(
+        ctl.push_policy(
+            &org,
+            "[decisions]\n\"no-such.rule\" = \"block\"\n",
+            true,
+            None
+        )
+        .is_err(),
+        "a policy that doesn't load is refused"
+    );
+    let floor = "[decisions]\n\"secret-read.ssh\" = \"block\"\n";
+    let v1 = ctl.push_policy(&org, floor, false, None)?;
+    assert_eq!(v1.version, 1);
+    assert!(v1.verify(&key) && !v1.allow_pause);
+    assert_eq!(ctl.current_policy(&org)?, Some(v1.clone()));
+
+    // Requests are checked: known rule, a reason, at most 90 days.
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis() as i64;
+    let day = 86_400_000;
+    for (rule, until, reason) in [
+        ("no-such.rule", now + day, "x"),
+        ("secret-read.env-file", now + 91 * day, "x"),
+        ("secret-read.env-file", now - 1, "x"),
+        ("secret-read.env-file", now + day, "  "),
+    ] {
+        assert!(
+            ctl.request_exemption(&org, "u_dev", rule, None, until, reason)
+                .is_err()
+        );
+    }
+    let a = ctl.request_exemption(
+        &org,
+        "u_dev",
+        "secret-read.env-file",
+        Some("/tmp/demo/api"),
+        now + 7 * day,
+        "fixture migration",
+    )?;
+    let b = ctl.request_exemption(&org, "u_dev", "secret-read.ssh", None, now + day, "no")?;
+    let v2 = ctl
+        .decide_exemption(&org, &a, true)?
+        .ok_or("granting publishes")?;
+    assert_eq!(v2.version, 2);
+    assert!(v2.verify(&key));
+    assert_eq!(v2.policy, floor);
+    assert_eq!(
+        v2.exemptions
+            .iter()
+            .map(|e| e.id.as_str())
+            .collect::<Vec<_>>(),
+        vec![a.as_str()]
+    );
+    assert!(!v2.allow_pause, "settings carry over");
+    assert!(ctl.decide_exemption(&org, &b, false)?.is_none());
+    assert!(
+        ctl.decide_exemption(&org, &b, true).is_err(),
+        "decided once"
+    );
+    let statuses: Vec<(String, String)> = ctl
+        .exemption_requests(&org)?
+        .into_iter()
+        .map(|r| (r.id, r.status))
+        .collect();
+    assert!(statuses.contains(&(a.clone(), "granted".into())));
+    assert!(statuses.contains(&(b, "denied".into())));
+    // A new version keeps unexpired exemptions.
+    let v3 = ctl.push_policy(&org, floor, true, None)?;
+    assert_eq!(
+        (v3.version, v3.exemptions.len(), v3.allow_pause),
+        (3, 1, true)
+    );
+    ctl.delete_org(&org)?;
+    Ok(())
+}
+
+/// Checkpoint anchoring and receipts (C8a): the server pins each device's
+/// key, verifies its signed checkpoints, and detects a chain cut back and
+/// rewritten below an anchored head, a forged checkpoint and a key change.
+#[test]
+fn checkpoints_are_anchored_and_truncation_is_detected() -> R {
+    use glassbox_store::crypto::MasterKey;
+    use glassbox_store::sync::{self, Batch, Cursor, ReceiptRow};
+    use glassbox_store::team::Control;
+    let Some(pg) = start_pg()? else {
+        return Ok(());
+    };
+    let tmp = tempfile::tempdir()?;
+    let sqlite = sqlite_store(tmp.path())?;
+    let ctl =
+        Control::open(&pg.url)?.with_master_key(MasterKey::from_hex(&MasterKey::generate_hex()?)?);
+    let org = format!("anchor_{}", std::process::id());
+    ctl.create_org(&org, "Anchor")?;
+    let db = PgDb::connect(&pg.url, &org)?.with_cipher(ctl.org_cipher(&org)?.ok_or("org key")?);
+
+    let mut cursor = Cursor::default();
+    let (mut ledger, mut checkpoints) = (Vec::new(), Vec::new());
+    loop {
+        let (batch, next) = sync::collect(sqlite.conn(), &cursor)?;
+        if batch.is_empty() {
+            break;
+        }
+        ledger.extend(batch.ledger.clone());
+        checkpoints.extend(batch.checkpoints.clone());
+        if !batch.checkpoints.is_empty() {
+            assert!(batch.public_key.is_some(), "checkpoints come with the key");
+        }
+        assert_eq!(sync::ingest(&db, &batch, "u_a", "d_a")?.chain_problems, 0);
+        cursor = next;
+    }
+    assert!(
+        !checkpoints.is_empty(),
+        "the fixture import signed a checkpoint"
+    );
+    let anchored = db
+        .query_one(
+            "SELECT MAX(seq) FROM device_checkpoints WHERE device_id = 'd_a'",
+            &[],
+        )?
+        .ok_or("row")?
+        .int(0)?;
+    assert_eq!(anchored as usize, ledger.len(), "the head is anchored");
+    assert!(
+        db.query_one(
+            "SELECT key_id FROM device_keys WHERE device_id = 'd_a'",
+            &[]
+        )?
+        .is_some()
+    );
+
+    // The device cuts its chain back and rewrites it below the signed head.
+    let mut rewritten = ledger[2].clone();
+    rewritten.record = rewritten.record.replace("\"source\"", "\"Source\"");
+    rewritten.hash = glassbox_core::ledger::chain_hash(&rewritten.record, &rewritten.prev_hash);
+    let batch = Batch {
+        ledger: vec![rewritten],
+        ..Default::default()
+    };
+    assert_eq!(sync::ingest(&db, &batch, "u_a", "d_a")?.chain_problems, 2);
+
+    // A checkpoint whose head was edited no longer verifies.
+    let mut forged: serde_json::Value = serde_json::from_str(&checkpoints[0])?;
+    forged["head_hash"] = json!(glassbox_core::ids::sha256_hex(b"elsewhere"));
+    let batch = Batch {
+        checkpoints: vec![forged.to_string()],
+        ..Default::default()
+    };
+    assert_eq!(sync::ingest(&db, &batch, "u_a", "d_a")?.chain_problems, 1);
+
+    // A different key for the same device is reported, not accepted.
+    let other = glassbox_core::ledger::signing_key_from_seed(&[9u8; 32]);
+    let batch = Batch {
+        public_key: Some(hex::encode(other.verifying_key().as_bytes())),
+        ..Default::default()
+    };
+    assert_eq!(sync::ingest(&db, &batch, "u_a", "d_a")?.chain_problems, 1);
+    let kinds = db.query(
+        "SELECT kind FROM device_chain_problems WHERE device_id = 'd_a' ORDER BY kind",
+        &[],
+    )?;
+    let kinds: Vec<String> = kinds.iter().map(|r| r.text(0)).collect::<Result<_, _>>()?;
+    assert_eq!(
+        kinds,
+        vec!["bad_checkpoint", "key_changed", "rewritten", "truncated"]
+    );
+
+    // Receipts are stored once, and only allowlisted columns are accepted.
+    let mut row = serde_json::Map::new();
+    row.insert("id".into(), json!("int_1"));
+    row.insert("ts".into(), json!(1));
+    row.insert("kind".into(), json!("hook_removed"));
+    row.insert("detail".into(), json!("synthetic"));
+    row.insert("receipt_hash".into(), json!("00"));
+    let receipt = ReceiptRow {
+        kind: "integrity_events".into(),
+        row,
+    };
+    let batch = Batch {
+        receipts: vec![receipt.clone()],
+        ..Default::default()
+    };
+    assert_eq!(sync::ingest(&db, &batch, "u_a", "d_a")?.receipts, 1);
+    assert_eq!(sync::ingest(&db, &batch, "u_a", "d_a")?.receipts, 0);
+    let mut bad = receipt;
+    bad.row.insert("raw".into(), json!("x"));
+    assert!(
+        sync::ingest(
+            &db,
+            &Batch {
+                receipts: vec![bad],
+                ..Default::default()
+            },
+            "u_a",
+            "d_a"
+        )
+        .is_err()
+    );
     ctl.delete_org(&org)?;
     Ok(())
 }

@@ -112,9 +112,10 @@ If `glassbox` isn't found afterwards, open a new terminal (it's installed to `~/
 | `canary add [--kind aws\|env\|ssh\|npm]` | Write a decoy credential file: reading or sending it is a critical finding. |
 | `hook-fields [--agent X]` | List the event and field names (never values) glassbox received from an agent's hooks; safe to share. |
 | `sinks list\|test ID\|flush` | SIEM export: delivery state, a test event, or deliver now ([docs/siem.md](docs/siem.md)). |
-| `server run\|add-user\|add-org\|add-member\|…` | Preview: run and administer a team server on Postgres, with encryption at rest and retention ([docs/team-server.md](docs/team-server.md)). |
-| `login <server>` / `logout` | Preview: connect this computer to a team server (browser approval), or disconnect and revoke it ([docs/team-server.md](docs/team-server.md)). |
-| `sync` | Upload new activity to the team server now (redacted; `up` does it every 30 s while logged in). |
+| `server run\|add-user\|add-org\|add-member\|…` | Preview: run and administer a team server on Postgres, with encryption at rest and retention ([docs/team-server.md](docs/team-server.md)). `server policy push` and `server exemptions` manage an organization's signed policy ([docs/team-policy.md](docs/team-policy.md)). |
+| `login <server>` / `logout` | Preview: connect this computer to a team server (browser approval), or disconnect and revoke it ([docs/team-server.md](docs/team-server.md)). Login pins the organization's policy key. |
+| `sync` | Upload new activity to the team server now (redacted; `up` does it every 30 s while logged in), and fetch the organization's signed policy. |
+| `exempt request --rule R [--for 7d] --reason …` / `exempt list` | Ask your organization for a time-limited exemption from one of its rules, or list those in force ([docs/team-policy.md](docs/team-policy.md)). |
 
 Environment: `GLASSBOX_CLAUDE_DIR` (default `~/.claude`), `GLASSBOX_DATA_DIR`, `GLASSBOX_LOG`.
 
@@ -192,7 +193,8 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 - [x] SIEM destinations: Splunk HEC, Microsoft Sentinel (ASIM, with a DCR template), Elastic (ECS), Datadog, and syslog over TLS with CEF.
 - [x] A tested Sigma detection pack (`content/`), with pipelines for Splunk, Sentinel and Elastic.
 - [x] Signed evidence bundles with a standalone verifier (`glassbox-verify`, `verify.html`), canary files, and an AARM self-assessment ([docs/aarm.md](docs/aarm.md)).
-- [ ] Signed team policy, team approvals and managed installs.
+- [x] Signed team policy: an organization's policy floor (signed, pinned at login, verified at sync), exemptions with expiry, decisions and approvals synced, and checkpoint anchoring that detects a chain cut back after a sync ([docs/team-policy.md](docs/team-policy.md)).
+- [ ] Team approvals and managed installs.
 
 **Later**
 - [ ] External witnesses for the ledger (timestamping or transparency logs).
@@ -202,7 +204,7 @@ What comes next is a plan, not a promise; priorities may change. Details: [docs/
 
 Develop in the dev container ([docs/dev-environment.md](docs/dev-environment.md)).
 - Before each commit, run `cargo fmt --all`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test --workspace`, and `pnpm -C web lint && pnpm -C web typecheck && pnpm -C web test`.
-- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [enforcement](docs/enforcement.md), [coverage](docs/enforcement-coverage.md), [self-protection](docs/self-protection.md), [provenance](docs/provenance.md), [approvals](docs/approvals.md), [SIEM](docs/siem.md), [evidence format](docs/evidence-format.md), [AARM self-assessment](docs/aarm.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
+- Docs: [architecture](docs/architecture.md), [plan](docs/plan.md), [V1 plan](docs/plan-v1.md), [status](docs/status.md), [decisions](DECISIONS.md), [API](docs/api.md), [controls](docs/controls.md), [detection](docs/detection.md), [secrets](docs/secrets.md), [agents](docs/agents.md), [OpenTelemetry](docs/otel.md), [inventory](docs/inventory.md), [threat model](docs/threat-model.md), [storage](docs/storage.md), [team server](docs/team-server.md), [V1 done check](docs/v1-dod.md), [enforcement](docs/enforcement.md), [coverage](docs/enforcement-coverage.md), [self-protection](docs/self-protection.md), [provenance](docs/provenance.md), [approvals](docs/approvals.md), [SIEM](docs/siem.md), [evidence format](docs/evidence-format.md), [AARM self-assessment](docs/aarm.md), [team policy](docs/team-policy.md), [bypass catalog](docs/bypass-catalog.md), [Phase C plan](docs/plan-phase-c.md), [Phase C research](docs/research/phase-c.md), [contributing](CONTRIBUTING.md), [maintainers](MAINTAINERS.md), [security](SECURITY.md), [public-repo safety](docs/PUBLIC_REPO_SAFETY.md), [maintainer to-do](docs/MAINTAINER_TODO.md).
 
 ## License
 

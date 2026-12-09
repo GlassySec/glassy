@@ -98,6 +98,7 @@ fn login_approve_and_logout() -> R {
     assert!(ctl.decide_device(&code, &user.id, &org, true)?);
     let out = child.wait_with_output()?;
     let printed = rest.join().unwrap_or_default();
+    let printed_login = printed.clone();
     assert!(
         out.status.success(),
         "login exits 0 after approval: {printed} {}",
@@ -183,6 +184,89 @@ fn login_approve_and_logout() -> R {
     let out = glassbox(&data).arg("sync").output()?;
     assert!(String::from_utf8_lossy(&out.stdout).contains("Synced 0 rows"));
 
+    // Signed team policy (C8a). Login pinned the org's policy key.
+    assert_eq!(v["policy_key"], ctl.policy_public_key(&org)?.as_str());
+    let fp = glassbox_core::org_policy::key_fingerprint(&ctl.policy_public_key(&org)?)
+        .ok_or("fingerprint")?;
+    assert!(printed_login.contains(&fp), "{printed_login}");
+    // The developer loosens the rule locally; the org floor wins.
+    std::fs::write(
+        data.join("rules.toml"),
+        "[decisions]\n\"secret-read.ssh\" = \"observe\"\n",
+    )?;
+    let test = || {
+        glassbox(&data)
+            .args(["policy", "test", "cat ~/.ssh/id_rsa"])
+            .output()
+    };
+    assert_eq!(test()?.status.code(), Some(0), "no org policy yet");
+    ctl.push_policy(
+        &org,
+        "[decisions]\n\"secret-read.ssh\" = \"block\"\n",
+        false,
+        None,
+    )?;
+    let out = glassbox(&data).arg("sync").output()?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert!(data.join("org-policy.json").exists());
+    let out = test()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(out.status.code(), Some(2), "the org floor blocks: {text}");
+    assert!(text.contains("(org)"), "{text}");
+    let out = glassbox(&data).args(["pause", "--for", "10m"]).output()?;
+    assert!(!out.status.success(), "the org forbids pausing");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("doesn't allow pausing"));
+
+    // An exemption: requested from the laptop, granted by an admin, in
+    // force after the next sync.
+    let out = glassbox(&data)
+        .args([
+            "exempt",
+            "request",
+            "--rule",
+            "secret-read.ssh",
+            "--scope",
+            "all",
+            "--for",
+            "1d",
+            "--reason",
+            "synthetic test",
+        ])
+        .output()?;
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let requests = ctl.exemption_requests(&org)?;
+    assert_eq!(requests.len(), 1);
+    assert_eq!(requests[0].user_id, user.id, "the server decides who asked");
+    ctl.decide_exemption(&org, &requests[0].id, true)?;
+    assert!(glassbox(&data).arg("sync").output()?.status.success());
+    let out = test()?;
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    assert_eq!(out.status.code(), Some(0), "exempted: {text}");
+    assert!(text.contains(&requests[0].id), "{text}");
+    let out = glassbox(&data).args(["exempt", "list"]).output()?;
+    assert!(String::from_utf8_lossy(&out.stdout).contains(&requests[0].id));
+
+    // A cached policy edited on disk no longer verifies: it's ignored and
+    // reported, and sync replaces it with the server's copy.
+    let cached = data.join("org-policy.json");
+    let good = std::fs::read_to_string(&cached)?;
+    std::fs::write(&cached, good.replace("block", "warn"))?;
+    assert!(
+        !glassbox(&data)
+            .args(["exempt", "list"])
+            .output()?
+            .status
+            .success()
+    );
+
     // Logout revokes the token and removes the file.
     let out = glassbox(&data).arg("logout").output()?;
     assert!(
@@ -192,6 +276,7 @@ fn login_approve_and_logout() -> R {
     );
     assert!(ctl.device_login(&token)?.is_none());
     assert!(!saved.exists());
+    assert!(!cached.exists(), "logout drops the organization's policy");
     assert!(
         !data.join("sync.json").exists(),
         "logout forgets the sync position"

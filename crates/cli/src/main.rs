@@ -252,6 +252,12 @@ enum Command {
     Logout,
     /// Upload new activity to the team server now (redacted; raw records never leave).
     Sync,
+    /// Ask your organization for a time-limited exemption from one of its
+    /// rules (an admin grants or denies it on the team server).
+    Exempt {
+        #[command(subcommand)]
+        cmd: login::ExemptCmd,
+    },
     /// Run or administer a team server (Postgres; set GLASSBOX_DATABASE_URL). See docs/team-server.md.
     Server {
         #[command(subcommand)]
@@ -387,6 +393,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Sync => login::sync_cmd(),
+        Command::Exempt { cmd } => login::exempt(cmd),
         Command::Hook { .. } => Ok(ExitCode::SUCCESS),
     }
 }

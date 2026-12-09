@@ -918,3 +918,29 @@ These record the design in `docs/plan-phase-c.md`, built on the research in `doc
        - Content is generated at run time from OS randomness, says it's a canary, and is never committed. `add` refuses to overwrite; `remove` deletes only an unchanged canary.
      - **AARM:** every requirement row from the research's statement list, with a status and the named tests. A test fails on a missing row, an unknown status, a "met" without a test, or a cited test that doesn't exist. The page never claims conformance. Mostly partial is the honest outcome for an architecture-D tool without DEFER, MODIFY or intent embeddings.
      - **Claude Code fails closed:** `install` now sets `onFailure: "block"` on Claude Code's `PreToolUse` once a rule asks or blocks (2.1.295+). That closes the R1.3 gap the coverage table had marked.
+
+## Phase C, milestone C8a: signed team policy
+
+152. **An organization's policy is a signed `rules.toml` floor, layered in the hook. Exemptions travel inside the signed document. The server anchors each device's signed checkpoints** (`docs/team-policy.md`).
+     - **One signed document per version** (`core::org_policy::OrgPolicy`): the policy text, exemptions, `allow_pause`, version and time. It is signed with Ed25519 over its JCS form.
+       - The per-org seed is stored sealed with the org's data key (`org_policy_keys`, control migration 0006), so the master key protects it like content.
+       - Versions only go up. A laptop never replaces a newer cached version with an older one, so a server (or a network attacker with a stolen copy) can't roll a computer back.
+     - **Pinning at login, trust on first use.** `glassbox login` fetches the key over the same TLS connection as the device token and prints its fingerprint to compare out of band. The cached policy must also name the organization the computer logged in to.
+     - **Layering (`RuleSet::load_layers`):**
+       - org `[decisions]` and the org preset are a floor (the stricter decision wins);
+       - org-defined rules replace local ones;
+       - rules the org decides on or defines can't be disabled;
+       - an org `[fail]` section is a per-decision floor, applied only when the org writes one (it is complete: omitted fields take the secure defaults);
+       - `allow_pause = false` makes `pause` refuse and ignores an existing pause.
+     - **Exemptions are part of the signed document**, not a separate channel. They lower one rule to `observe` (still detected and recorded) for a project subtree or everywhere, until a time on the laptop's clock. The matched rule's layer names the exemption.
+       - The server limits them to 90 days and checks the rule exists. Granting publishes a new version; expired ones are dropped at the next version.
+     - **`policy test` shares the hook's loader** (a `quiet` flag that writes and reports nothing). Before, it read only `rules.toml` and could show "observe" where the hook would block.
+     - **Logout removes the cached policy.** A computer's owner can always leave the organization. Keeping policy on computers an organization administers is managed install (C8b).
+     - **Receipts sync as the laptop's views** (allowlisted columns of `decisions`, `approvals`, `integrity_events`) into one `team_receipts` table, keyed per device. The raw signed receipts stay in the local ledger: the evidence bundle (C9) is how a third party checks them. A team UI for them is C8b's server pages.
+     - **Anchoring:**
+       - the device's checkpoint key is pinned on first sight (`device_keys`);
+       - checkpoints are sent only once the records they cover are sent, verified with the pinned key and compared with the stored record (`device_checkpoints`);
+       - a rewrite at or below a verified head adds a `truncated` problem to the existing `rewritten`;
+       - new problem kinds: `key_changed`, `bad_checkpoint`, `checkpoint_mismatch`, `truncated`.
+     - **Org schema upgrades:** new org tables are created with `IF NOT EXISTS` DDL (`migrations-pg/0003_anchoring.sql`), applied when an org is created and once per process to existing orgs on first connection. This avoids a version-numbered org migration runner for additive tables.
+     - **Not in C8a:** a team UI for policy, exemptions and receipts (CLI only for now), team approvals, and managed install (all C8b).

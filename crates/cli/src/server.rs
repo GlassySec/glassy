@@ -130,6 +130,61 @@ pub enum ServerCmd {
         #[arg(long, default_value_t = 100)]
         limit: i64,
     },
+    /// The organization's signed policy: publish a version, show the
+    /// current one, or print the key laptops pin at login.
+    Policy {
+        #[command(subcommand)]
+        cmd: PolicyCmd,
+    },
+    /// Developers' exemption requests: list, grant or deny.
+    Exemptions {
+        #[command(subcommand)]
+        cmd: ExemptionsCmd,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum PolicyCmd {
+    /// Publish a policy file (`rules.toml` format) as the organization's
+    /// floor: laptops can make its rules stricter, never weaker.
+    Push {
+        #[arg(long)]
+        org: String,
+        file: PathBuf,
+        /// Forbid `glassbox pause` on members' computers.
+        #[arg(long)]
+        no_pause: bool,
+    },
+    /// Print the current version.
+    Show {
+        #[arg(long)]
+        org: String,
+    },
+    /// Print the policy key and its fingerprint (members compare it with
+    /// the one `glassbox login` shows).
+    Key {
+        #[arg(long)]
+        org: String,
+    },
+}
+
+#[derive(Debug, Subcommand)]
+pub enum ExemptionsCmd {
+    List {
+        #[arg(long)]
+        org: String,
+    },
+    /// Grant a pending request: publishes a new signed policy version.
+    Grant {
+        #[arg(long)]
+        org: String,
+        id: String,
+    },
+    Deny {
+        #[arg(long)]
+        org: String,
+        id: String,
+    },
 }
 
 #[derive(Debug, Clone, Copy, ValueEnum)]
@@ -386,6 +441,87 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
             }
             println!("removed {id}");
         }
+        ServerCmd::Policy { cmd } => match cmd {
+            PolicyCmd::Push {
+                org,
+                file,
+                no_pause,
+            } => {
+                let text = std::fs::read_to_string(&file)
+                    .with_context(|| format!("reading {}", file.display()))?;
+                let doc = ctl.push_policy(&org, &text, !no_pause, None)?;
+                println!(
+                    "published version {} of {org}'s policy ({} exemptions carried over{})",
+                    doc.version,
+                    doc.exemptions.len(),
+                    if no_pause {
+                        "; pausing is not allowed"
+                    } else {
+                        ""
+                    }
+                );
+            }
+            PolicyCmd::Show { org } => match ctl.current_policy(&org)? {
+                None => println!("{org} has no published policy"),
+                Some(doc) => {
+                    println!(
+                        "version {} (published {}), pausing {}",
+                        doc.version,
+                        glassbox_core::time::format_rfc3339_utc(doc.created_at),
+                        if doc.allow_pause {
+                            "allowed"
+                        } else {
+                            "not allowed"
+                        }
+                    );
+                    for e in &doc.exemptions {
+                        println!(
+                            "exemption {}: {} in {} until {}",
+                            e.id,
+                            e.rule,
+                            e.project.as_deref().unwrap_or("all projects"),
+                            glassbox_core::time::format_rfc3339_utc(e.until)
+                        );
+                    }
+                    print!("{}", doc.policy);
+                }
+            },
+            PolicyCmd::Key { org } => {
+                let key = ctl.policy_public_key(&org)?;
+                println!(
+                    "{key}\nfingerprint {}",
+                    glassbox_core::org_policy::key_fingerprint(&key).unwrap_or_default()
+                );
+            }
+        },
+        ServerCmd::Exemptions { cmd } => match cmd {
+            ExemptionsCmd::List { org } => {
+                for r in ctl.exemption_requests(&org)? {
+                    println!(
+                        "{}\t{}\t{}\t{}\t{}\tuntil {}\t{}",
+                        r.id,
+                        r.status,
+                        r.user_id,
+                        r.rule,
+                        printable(r.project.as_deref().unwrap_or("all projects")),
+                        glassbox_core::time::format_rfc3339_utc(r.until),
+                        printable(&r.reason)
+                    );
+                }
+            }
+            ExemptionsCmd::Grant { org, id } => {
+                if let Some(doc) = ctl.decide_exemption(&org, &id, true)? {
+                    println!(
+                        "granted {id}: published version {} of {org}'s policy",
+                        doc.version
+                    );
+                }
+            }
+            ExemptionsCmd::Deny { org, id } => {
+                ctl.decide_exemption(&org, &id, false)?;
+                println!("denied {id}");
+            }
+        },
         ServerCmd::AccessLog { org, limit } => {
             for e in ctl.access_log(&org, limit)? {
                 println!(
@@ -399,4 +535,9 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
         }
     }
     Ok(ExitCode::SUCCESS)
+}
+
+/// Text from a developer, without control characters (terminal escapes).
+fn printable(s: &str) -> String {
+    s.chars().filter(|c| !c.is_control()).collect()
 }

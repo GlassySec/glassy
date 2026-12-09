@@ -66,7 +66,7 @@ A bundle is valid only if every step passes:
 - Signed receipts are attributable to the device key.
 
 **It doesn't show:**
-- **That the device key belongs to whom you think.** Compare its key id out of band, or rely on the team server's anchored keys (Phase C, C8).
+- **That the device key belongs to whom you think.** Compare its key id out of band, or with the key a team server pinned for the device when it first synced (`device_keys`, `docs/team-policy.md`).
 - **That the owner of the machine didn't rewrite and re-sign everything before exporting.** A key kept on the same machine can't prevent that (see the threat model). External witnesses are a later feature.
 - **The policy text behind a fingerprint.** Only fingerprints are included, since older policy texts aren't kept.
 
