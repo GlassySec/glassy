@@ -51,7 +51,7 @@ test("the token leaves the address bar and other hosts are refused", async ({ pa
 test("search highlights matches and links to the event", async ({ page }) => {
   const problems = watchForProblems(page);
   await page.getByRole("link", { name: "Search" }).click();
-  await page.getByPlaceholder(/Search everything/).fill('"cannot find"');
+  await page.getByPlaceholder(/Search for a file, command or phrase/).fill('"cannot find"');
   const results = page.getByRole("list", { name: "Search results" });
   await expect(results.locator("mark")).toHaveText(/cannot find/i);
   await results.getByRole("link").first().click();
