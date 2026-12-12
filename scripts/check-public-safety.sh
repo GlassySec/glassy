@@ -8,8 +8,8 @@
 #                                             check what a push or pull request adds:
 #                                             added lines, new file names and commit
 #                                             messages in that range (used by CI for
-#                                             everyone; skips the maintainer-only
-#                                             identity rules)
+#                                             everyone; commit identities aren't
+#                                             checked)
 #
 # Exits non-zero and lists findings if anything looks like a secret, personal
 # data, or real (non-synthetic) agent data. Personal identifiers are never
@@ -42,6 +42,11 @@ findings=0
 report() {
     findings=$((findings + 1))
     printf '  - %s\n' "$*" >&2
+}
+
+# Printed, but not a finding: nothing is blocked.
+warn() {
+    printf '  ! %s\n' "$*" >&2
 }
 
 # --- Content patterns (extended regex, case-insensitive) --------------------
@@ -129,6 +134,10 @@ check_path() { # $1 = path
     fi
 }
 
+# Only for commits made in this clone (staged mode), and only a warning: a
+# real email or a local timezone is normal on GitHub. The warning is there
+# so the maintainer's own details don't slip in through a misconfigured
+# clone. Other people's commits in history are never checked.
 check_ident() { # $1 = label, $2 = "Name <email> epoch tz"
     local label="$1" ident="$2" email tz
     email="$(printf '%s' "$ident" | sed -E 's/.*<([^>]*)>.*/\1/')"
@@ -137,9 +146,9 @@ check_ident() { # $1 = label, $2 = "Name <email> epoch tz"
         # noreply@github.com: GitHub's own committer identity on commits it
         # makes (Dependabot branches, web merges); authors are still checked.
         *@users.noreply.github.com | noreply@anthropic.com | noreply@github.com) ;;
-        *) report "$label: email '$email' is not a noreply address (use the GitHub noreply address)" ;;
+        *) warn "$label: email '$email' is public in the commit (set a noreply address in this clone's git config if you don't want that)" ;;
     esac
-    [ "$tz" = "+0000" ] || report "$label: timezone $tz reveals location (commit with TZ=UTC)"
+    [ "$tz" = "+0000" ] || warn "$label: timezone $tz is public in the commit (commit with TZ=UTC if you don't want that)"
 }
 
 if [ "$mode" = "staged" ]; then
@@ -166,8 +175,6 @@ elif [ "$mode" = "range" ]; then
 else
     echo "public-safety: checking all history (commits, messages, blobs)" >&2
     while read -r c; do
-        check_ident "commit $c author" "$(git log -1 --format='%an <%ae> %ad' --date=raw "$c")"
-        check_ident "commit $c committer" "$(git log -1 --format='%cn <%ce> %cd' --date=raw "$c")"
         scan_text "commit $c message" < <(git log -1 --format='%B' "$c")
         while IFS= read -r -d '' path; do check_path "$path"; done < <(git ls-tree -r -z --name-only "$c")
     done < <(git rev-list --all)

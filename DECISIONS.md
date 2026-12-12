@@ -1100,3 +1100,10 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
        - this clone's `origin`, which stays until the maintainer transfers the repository;
        - CODEOWNERS: there was none, and owners need real GitHub handles, which are the maintainer's to choose.
      - **The safety scanner** allows `security@helmlock.dev` and `support@helmlock.dev` exactly, not the whole domain (its own commit).
+
+## Public-safety scan: commit identities (2026-12-12)
+
+174. **Commit identities are no longer a finding.** A teammate's merge through GitHub's button (a real email, a local timezone) blocked every push, because the history scan treated other people's identities as leaks. A real email on a commit is normal on GitHub, and contributors' identities are their own business.
+     - History and range scans don't check identities any more.
+     - Commits made in this clone only get a **warning** (not a block) for a public email or a non-UTC timezone, so the maintainer's own details can't slip in unnoticed. The maintainer's clone keeps committing with the noreply address and `TZ=UTC`.
+     - File contents are scanned as before: secrets, personal paths, email addresses in files, and the maintainer's own patterns.

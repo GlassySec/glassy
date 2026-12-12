@@ -14,7 +14,7 @@ Nothing committed may contain:
 ## How it is enforced
 
 1. **Automated check:** `scripts/check-public-safety.sh`.
-   - **Staged mode** (default) scans what is staged: file names, every added line, and the author/committer identity.
+   - **Staged mode** (default) scans what is staged: file names and every added line. It also **warns** (without blocking) when this clone's author or committer identity has a public email or a non-UTC timezone.
    - **`--history`** scans every commit, message and blob reachable from any ref.
    - It looks for:
      - secret formats (cloud and API keys, private keys, tokens, credentials in URLs);
@@ -22,7 +22,7 @@ Nothing committed may contain:
      - home-directory paths (macOS, Linux other than the container user `dev`, Windows, WSL, and Claude Code's encoded project dirs);
      - UUIDs, since real session ids are UUIDs (fixtures use ids like `sess-normal`);
      - forbidden files (`.env*`, `local.env`, `*.db`, `*.key`, `*.pem`, `id_*`, credentials, `settings.local.json`) and `.jsonl` outside `crates/ingest/tests/fixtures/`;
-     - identity: commits must use a noreply email (`<handle>@users.noreply.github.com`) and a `+0000` timezone.
+     - identity is **not** a finding: a real email or a local timezone on a commit is normal on GitHub, and other people's commits are their business. Only commits made in this clone get the warning above.
 2. **Personal identifiers stay local.** **Each maintainer** lists their own names, emails, usernames and private project names in `.git/info/safety-patterns` in their own clone, one regex per line. That file lives inside `.git`, so it is never committed or pushed, and this file never needs to name them. Create it on every clone.
 3. **CI:** the `public-safety` job runs `scripts/check-public-safety.sh --range` on every push and pull request. It checks what was added (content, new file names, commit messages) against the public patterns, for everyone. Identity rules aren't checked there: they're for maintainers, and the hooks enforce them.
 4. **Hooks:** a local `pre-commit` runs the staged check and `pre-push` runs `--history`. Hooks aren't versioned, so install them on each clone:
@@ -36,7 +36,7 @@ Nothing committed may contain:
 ## Checklist for every commit
 
 - [ ] Re-read this file.
-- [ ] Identity is your GitHub **noreply** address (`<id>+<username>@users.noreply.github.com`, shown at github.com/settings/emails), set in this repo's git config, and the commit runs with `TZ=UTC`.
+- [ ] **Optional:** if you don't want your email or timezone public, commit with your GitHub **noreply** address (`<id>+<username>@users.noreply.github.com`, at github.com/settings/emails) set in this repo's git config, and with `TZ=UTC`. The maintainer's clone does this; the check only warns.
 - [ ] `git diff --cached` reviewed **by eye**. The scanner is a safety net, not a substitute.
 - [ ] No content, names, paths, ids or statistics derived from real transcripts (`/host-claude`, `~/.claude`) in code, docs, fixtures, snapshots or the **commit message**. Describe real-data checks generically ("a smoke test against a local transcript directory passed").
 - [ ] Fixtures and examples are synthetic: placeholder paths (`/tmp/demo`, `<you>`, `/path/to/...`), synthetic ids, `example.com`/`.test` domains.
