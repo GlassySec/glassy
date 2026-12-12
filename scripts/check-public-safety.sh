@@ -74,9 +74,11 @@ pii_patterns=(
 # Homebrew prefix (/home/linuxbrew), both in the generated release.yml, and
 # GitHub's bot addresses (support@ and noreply@github.com) in Dependabot's
 # sign-off and as the committer of commits GitHub makes.
+# The project's own public contacts (SECURITY.md, the issue templates):
+# security@ and support@helmlock.dev, exactly.
 # The Sigma content pack's rule ids share one fixed synthetic prefix
 # (a11a5e00-0000-4000-8000-...), which a random session id never has.
-allow='(<you>|/home/dev\b|/home/\$|/Users/<|noreply@anthropic\.com|users\.noreply\.github\.com|@example\.(com|org)|@[a-z0-9.-]+\.(test|invalid|example)\b|@types/|@tanstack/|@eslint/|@vitejs/|@testing-library/|@tailwindcss/|@anthropic-ai/|git@github\.com|admin\+bot@axo\.dev|(support|noreply)@github\.com|/home/linuxbrew\b|a11a5e00-0000-4000-8000-[0-9a-f]{12})'
+allow='(<you>|/home/dev\b|/home/\$|/Users/<|noreply@anthropic\.com|users\.noreply\.github\.com|@example\.(com|org)|@[a-z0-9.-]+\.(test|invalid|example)\b|@types/|@tanstack/|@eslint/|@vitejs/|@testing-library/|@tailwindcss/|@anthropic-ai/|git@github\.com|admin\+bot@axo\.dev|(support|noreply)@github\.com|(security|support)@helmlock\.dev|/home/linuxbrew\b|a11a5e00-0000-4000-8000-[0-9a-f]{12})'
 
 personal_patterns=()
 if [ -f "$personal_file" ]; then
