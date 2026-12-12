@@ -1,16 +1,18 @@
 [package]
-name = "glassbox-store"
-description = "Storage for glassbox: SQLite and Postgres, full-text search, S3-compatible blobs and a hash-chained ledger."
+name = "helmlock-store"
+description = "Storage for helmlock: SQLite and Postgres, full-text search, S3-compatible blobs and a hash-chained ledger."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
 publish.workspace = true
 
 [dependencies]
-glassbox-core.workspace = true
-glassbox-ingest.workspace = true
+helmlock-core.workspace = true
+helmlock-ingest.workspace = true
 serde.workspace = true
 toml.workspace = true
 serde_json.workspace = true

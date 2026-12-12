@@ -23,7 +23,7 @@
 
 use std::path::{Path, PathBuf};
 
-use glassbox_core::{Agent, DedupeKey, EventKind, Phase, Session, Source, TimestampMs};
+use helmlock_core::{Agent, DedupeKey, EventKind, Phase, Session, Source, TimestampMs};
 use serde_json::{Map, Value, json};
 
 use crate::adapters::common::{self, Rec};
@@ -705,7 +705,7 @@ fn map_span(
     let oi = s(a, "openinference.span.kind")
         .unwrap_or("")
         .to_ascii_uppercase();
-    let set_ids = |e: &mut glassbox_core::Event, span: &str| {
+    let set_ids = |e: &mut helmlock_core::Event, span: &str| {
         e.trace_id.clone_from(&trace);
         e.span_id = Some(span.to_owned());
         e.parent_span_id.clone_from(&parent_span);
@@ -767,7 +767,7 @@ fn map_span(
             r.duration_ms = end.map(|e| u64::try_from(e - ts).unwrap_or(0));
             r.output = Some(common::output(output.as_deref().unwrap_or(""), &mut blobs));
             set_ids(&mut r, &span_id);
-            r.span_id = Some(glassbox_core::trace::span_id(r.id.as_str()));
+            r.span_id = Some(helmlock_core::trace::span_id(r.id.as_str()));
             r.parent_span_id = Some(span_id.clone());
             events.push(call);
             events.push(r);
@@ -775,7 +775,7 @@ fn map_span(
             events.push(call);
         }
         if let Some(desc) = s(a, "gen_ai.tool.description").or_else(|| s(a, "tool.description")) {
-            let (server, tool) = match glassbox_core::inventory::mcp_server(&name) {
+            let (server, tool) = match helmlock_core::inventory::mcp_server(&name) {
                 Some((srv, t)) => (Some(srv.to_owned()), t.to_owned()),
                 None => (None, name.clone()),
             };
@@ -828,7 +828,7 @@ fn map_span(
             MessageUsage {
                 session_id: sid.clone(),
                 message_id: format!("span:{span_id}"),
-                usage: glassbox_core::TokenUsage {
+                usage: helmlock_core::TokenUsage {
                     input: n("gen_ai.usage.input_tokens").max(n("llm.token_count.prompt")),
                     output: n("gen_ai.usage.output_tokens").max(n("llm.token_count.completion")),
                     cache_read: 0,
@@ -871,7 +871,7 @@ fn map_log(
         .to_owned();
     let (sid, agent) = session_and_agent(resource, a, valid_hex(s(rec, "traceId"), 32).as_deref());
     let ts = s(a, "event.timestamp")
-        .and_then(glassbox_core::time::parse_rfc3339_ms)
+        .and_then(helmlock_core::time::parse_rfc3339_ms)
         .or_else(|| nanos_to_ms(rec.get("timeUnixNano")))
         .unwrap_or(received);
     let rc = Rec::new(&sid, ts, bytes, origin, Some(line_no));
@@ -891,7 +891,7 @@ fn map_log(
     };
     let mut events = Vec::new();
     let mut tools = Vec::new();
-    let mark = |e: &mut glassbox_core::Event| e.sources = vec![Source::Otlp];
+    let mark = |e: &mut helmlock_core::Event| e.sources = vec![Source::Otlp];
     match name.as_str() {
         "user_prompt" => {
             let key = match s(a, "prompt.id") {

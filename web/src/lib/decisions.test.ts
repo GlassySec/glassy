@@ -33,14 +33,14 @@ const outcome = (step: string, verdict: "approved" | "denied" | null = null) => 
 });
 
 describe("describeDecision", () => {
-  it("says what glassbox did, so a block doesn't look like a tool error", () => {
-    expect(describeDecision(decision())).toEqual({ tone: "block", label: "Blocked by glassbox" });
+  it("says what helmlock did, so a block doesn't look like a tool error", () => {
+    expect(describeDecision(decision())).toEqual({ tone: "block", label: "Blocked by helmlock" });
     expect(describeDecision(decision({ decision: "observe" }))).toBeNull();
-    expect(describeDecision(decision({ decision: "warn" }))?.label).toBe("glassbox warned");
+    expect(describeDecision(decision({ decision: "warn" }))?.label).toBe("helmlock warned");
     expect(describeDecision(decision({ decision: "warn", phase: "post", enforced: false }))?.label).toBe(
       "Detected after the action, not prevented",
     );
-    expect(describeDecision(decision({ decision: "guide" }))?.label).toBe("glassbox guided the agent");
+    expect(describeDecision(decision({ decision: "guide" }))?.label).toBe("helmlock guided the agent");
   });
 
   it("says how an ask ended", () => {
@@ -53,13 +53,13 @@ describe("describeDecision", () => {
     expect(ask(null)).toBe("Asked at the agent's own prompt");
   });
 
-  it("tells pauses and glassbox's own failures apart from enforcement", () => {
+  it("tells pauses and helmlock's own failures apart from enforcement", () => {
     expect(describeDecision(decision({ paused: true, enforced: false }))?.label).toBe(
       "Enforcement paused: would have blocked",
     );
     expect(describeDecision(decision({ fail_mode: "closed" }))?.tone).toBe("block");
     expect(describeDecision(decision({ fail_mode: "open", decision: "observe" }))?.label).toBe(
-      "glassbox failed, so it let the action run (fail open)",
+      "helmlock failed, so it let the action run (fail open)",
     );
   });
 });

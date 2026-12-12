@@ -7,9 +7,9 @@ use std::path::{Path, PathBuf};
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
-use glassbox_ingest::ClaudeCodeAdapter;
-use glassbox_server::{AppState, CSP, router};
-use glassbox_store::{DataDir, IngestWriter, Store};
+use helmlock_ingest::ClaudeCodeAdapter;
+use helmlock_server::{AppState, CSP, router};
+use helmlock_store::{DataDir, IngestWriter, Store};
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -119,7 +119,7 @@ fn unauthenticated_requests_are_refused() -> R {
         let forged = send(
             &app,
             get("/api/v1/sessions")
-                .header(header::COOKIE, format!("glassbox_{PORT}={TOKEN}"))
+                .header(header::COOKIE, format!("helmlock_{PORT}={TOKEN}"))
                 .body(Body::empty())?,
         )
         .await?;
@@ -414,7 +414,7 @@ fn raw_get(port: u16, host: &str, path: &str) -> R<String> {
 #[test]
 fn real_server_binds_loopback_and_guards() -> R {
     let env = setup()?;
-    let running = glassbox_server::start(&env.db, 0)?;
+    let running = helmlock_server::start(&env.db, 0)?;
     assert!(running.addr.ip().is_loopback());
     let port = running.addr.port();
     let url = running.login_url();
@@ -432,7 +432,7 @@ fn real_server_binds_loopback_and_guards() -> R {
     let login = raw_get(port, &format!("localhost:{port}"), path)?;
     assert!(login.starts_with("HTTP/1.1 303"), "{login}");
     assert!(
-        login.to_ascii_lowercase().contains("set-cookie: glassbox_"),
+        login.to_ascii_lowercase().contains("set-cookie: helmlock_"),
         "{login}"
     );
 
@@ -703,7 +703,7 @@ fn exports_are_redacted_self_contained_and_inert() -> R {
         assert!(
             resp.headers()[header::CONTENT_DISPOSITION]
                 .to_str()?
-                .starts_with("attachment; filename=\"glassbox-xss.json\"")
+                .starts_with("attachment; filename=\"helmlock-xss.json\"")
         );
         let v = body_json(resp).await?;
         assert_eq!(v["redacted"], true);
@@ -726,7 +726,7 @@ fn exports_are_redacted_self_contained_and_inert() -> R {
         );
 
         let resp = fetch("/api/v1/sessions/xss/export?format=html").await?;
-        if !glassbox_server::export::html_available() {
+        if !helmlock_server::export::html_available() {
             // Rust-only builds (no web/dist): a clear error, not a broken file.
             assert_eq!(resp.status(), StatusCode::SERVICE_UNAVAILABLE);
             assert!(body_text(resp).await?.contains("pnpm -C web build"));
@@ -736,7 +736,7 @@ fn exports_are_redacted_self_contained_and_inert() -> R {
         let html = body_text(resp).await?;
         // Exactly one data block, one script, one style; nothing loaded from anywhere.
         assert_eq!(
-            html.matches("<script type=\"application/json\" id=\"glassbox-data\">")
+            html.matches("<script type=\"application/json\" id=\"helmlock-data\">")
                 .count(),
             1
         );
@@ -750,7 +750,7 @@ fn exports_are_redacted_self_contained_and_inert() -> R {
         // may load anything (no src= or href= attributes at all).
         let mut skeleton = html.clone();
         for (open, close) in [
-            ("id=\"glassbox-data\">", "</script>"),
+            ("id=\"helmlock-data\">", "</script>"),
             ("\n<script>", "</script>"),
             ("<style>", "</style>"),
         ] {
@@ -768,7 +768,7 @@ fn exports_are_redacted_self_contained_and_inert() -> R {
         );
         // The data block can't be closed by content.
         let start =
-            html.find("id=\"glassbox-data\">").ok_or("data block")? + "id=\"glassbox-data\">".len();
+            html.find("id=\"helmlock-data\">").ok_or("data block")? + "id=\"helmlock-data\">".len();
         let end = start + html[start..].find("</script>").ok_or("end of data")?;
         let data = &html[start..end];
         assert!(!data.contains('<') && !data.contains('>'), "escaped data");
@@ -840,20 +840,20 @@ fn std_b64(bytes: &[u8]) -> String {
 /// A backend that only lets readers see some sessions: the shape the team
 /// server's organization scoping takes. The server code doesn't know.
 struct OnlySessions {
-    inner: glassbox_store::SqliteBackend,
+    inner: helmlock_store::SqliteBackend,
     allowed: Vec<String>,
 }
 
 struct ScopedReader {
-    inner: Box<dyn glassbox_store::ReadStore>,
+    inner: Box<dyn helmlock_store::ReadStore>,
     allowed: Vec<String>,
 }
 
-impl glassbox_store::Backend for OnlySessions {
+impl helmlock_store::Backend for OnlySessions {
     fn kind(&self) -> &'static str {
         "test-scoped"
     }
-    fn reader(&self) -> Result<Box<dyn glassbox_store::ReadStore>, glassbox_store::Error> {
+    fn reader(&self) -> Result<Box<dyn helmlock_store::ReadStore>, helmlock_store::Error> {
         Ok(Box::new(ScopedReader {
             inner: self.inner.reader()?,
             allowed: self.allowed.clone(),
@@ -861,12 +861,12 @@ impl glassbox_store::Backend for OnlySessions {
     }
 }
 
-impl glassbox_store::ReadStore for ScopedReader {
+impl helmlock_store::ReadStore for ScopedReader {
     fn list_sessions(
         &self,
         l: i64,
         o: i64,
-    ) -> Result<Vec<glassbox_store::read::SessionSummary>, glassbox_store::Error> {
+    ) -> Result<Vec<helmlock_store::read::SessionSummary>, helmlock_store::Error> {
         Ok(self
             .inner
             .list_sessions(l, o)?
@@ -877,7 +877,7 @@ impl glassbox_store::ReadStore for ScopedReader {
     fn get_session(
         &self,
         id: &str,
-    ) -> Result<Option<glassbox_store::read::SessionSummary>, glassbox_store::Error> {
+    ) -> Result<Option<helmlock_store::read::SessionSummary>, helmlock_store::Error> {
         if !self.allowed.iter().any(|a| a == id) {
             return Ok(None);
         }
@@ -888,7 +888,7 @@ impl glassbox_store::ReadStore for ScopedReader {
         id: &str,
         l: i64,
         o: i64,
-    ) -> Result<Option<glassbox_store::read::EventPage>, glassbox_store::Error> {
+    ) -> Result<Option<helmlock_store::read::EventPage>, helmlock_store::Error> {
         if !self.allowed.iter().any(|a| a == id) {
             return Ok(None);
         }
@@ -896,30 +896,30 @@ impl glassbox_store::ReadStore for ScopedReader {
     }
     fn search(
         &self,
-        q: &glassbox_store::search::Query,
+        q: &helmlock_store::search::Query,
         l: i64,
         o: i64,
-    ) -> Result<glassbox_store::search::Results, glassbox_store::Error> {
+    ) -> Result<helmlock_store::search::Results, helmlock_store::Error> {
         self.inner.search(q, l, o)
     }
     fn risk_summary(
         &self,
-    ) -> Result<Vec<glassbox_store::read::RuleSummary>, glassbox_store::Error> {
+    ) -> Result<Vec<helmlock_store::read::RuleSummary>, helmlock_store::Error> {
         self.inner.risk_summary()
     }
     fn control_summary(
         &self,
-    ) -> Result<Vec<glassbox_store::read::ControlSummary>, glassbox_store::Error> {
+    ) -> Result<Vec<helmlock_store::read::ControlSummary>, helmlock_store::Error> {
         self.inner.control_summary()
     }
     fn risk_feed(
         &self,
         r: Option<&str>,
-        m: Option<glassbox_core::Severity>,
+        m: Option<helmlock_core::Severity>,
         c: Option<&str>,
         l: i64,
         o: i64,
-    ) -> Result<Vec<glassbox_store::read::RiskItem>, glassbox_store::Error> {
+    ) -> Result<Vec<helmlock_store::read::RiskItem>, helmlock_store::Error> {
         self.inner.risk_feed(r, m, c, l, o)
     }
     fn files(
@@ -928,41 +928,41 @@ impl glassbox_store::ReadStore for ScopedReader {
         r: bool,
         l: i64,
         o: i64,
-    ) -> Result<Vec<glassbox_store::read::FileSummary>, glassbox_store::Error> {
+    ) -> Result<Vec<helmlock_store::read::FileSummary>, helmlock_store::Error> {
         self.inner.files(f, r, l, o)
     }
     fn file_touches(
         &self,
         p: &str,
         l: i64,
-    ) -> Result<Vec<glassbox_store::read::FileTouch>, glassbox_store::Error> {
+    ) -> Result<Vec<helmlock_store::read::FileTouch>, helmlock_store::Error> {
         self.inner.file_touches(p, l)
     }
     fn overview(
         &self,
         since: i64,
-    ) -> Result<glassbox_store::read::Overview, glassbox_store::Error> {
+    ) -> Result<helmlock_store::read::Overview, helmlock_store::Error> {
         self.inner.overview(since)
     }
     fn event_chain(
         &self,
         id: &str,
-    ) -> Result<Option<glassbox_store::read::Chain>, glassbox_store::Error> {
+    ) -> Result<Option<helmlock_store::read::Chain>, helmlock_store::Error> {
         self.inner.event_chain(id)
     }
-    fn inventory(&self) -> Result<glassbox_store::read::Inventory, glassbox_store::Error> {
+    fn inventory(&self) -> Result<helmlock_store::read::Inventory, helmlock_store::Error> {
         self.inner.inventory()
     }
-    fn change_token(&self) -> Result<String, glassbox_store::Error> {
+    fn change_token(&self) -> Result<String, helmlock_store::Error> {
         self.inner.change_token()
     }
-    fn verify(&self) -> Result<glassbox_store::ledger::VerifyReport, glassbox_store::Error> {
+    fn verify(&self) -> Result<helmlock_store::ledger::VerifyReport, helmlock_store::Error> {
         self.inner.verify()
     }
-    fn read_blob(&self, h: &str) -> Result<Option<Vec<u8>>, glassbox_store::Error> {
+    fn read_blob(&self, h: &str) -> Result<Option<Vec<u8>>, helmlock_store::Error> {
         self.inner.read_blob(h)
     }
-    fn raw_record_blobs(&self, s: &str) -> Result<Vec<(String, String)>, glassbox_store::Error> {
+    fn raw_record_blobs(&self, s: &str) -> Result<Vec<(String, String)>, helmlock_store::Error> {
         self.inner.raw_record_blobs(s)
     }
 }
@@ -971,7 +971,7 @@ impl glassbox_store::ReadStore for ScopedReader {
 fn the_api_serves_any_backend_and_its_scoping() -> R {
     let env = setup()?;
     let backend = std::sync::Arc::new(OnlySessions {
-        inner: glassbox_store::SqliteBackend::new(&env.db),
+        inner: helmlock_store::SqliteBackend::new(&env.db),
         allowed: vec!["sess-normal".into()],
     });
     let app = router(AppState::with_backend(backend, TOKEN.to_owned(), PORT)?);

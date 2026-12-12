@@ -11,15 +11,15 @@
 //! deny (the one form all three honor; an empty reason fails open in Codex
 //! and Gemini), plus the documented JSON fields where they add something.
 
-use glassbox_core::ids::DedupeKey;
-use glassbox_core::model::{FileChange, FileOp};
-use glassbox_core::policy::{Decision, Phase};
-use glassbox_core::{Event, EventKind, Source};
+use helmlock_core::ids::DedupeKey;
+use helmlock_core::model::{FileChange, FileOp};
+use helmlock_core::policy::{Decision, Phase};
+use helmlock_core::{Event, EventKind, Source};
 use serde_json::{Value, json};
 
 use crate::{Action, Outcome, Reply};
 
-/// An agent glassbox has a hook protocol for, or one it can recognize.
+/// An agent helmlock has a hook protocol for, or one it can recognize.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum AgentKind {
     ClaudeCode,
@@ -31,7 +31,7 @@ pub enum AgentKind {
     Copilot,
     /// Recognized when it runs Claude Code's hooks, but no protocol yet.
     Devin,
-    /// An `--agent` value glassbox doesn't know: recorded, never enforced.
+    /// An `--agent` value helmlock doesn't know: recorded, never enforced.
     Unknown,
 }
 
@@ -67,7 +67,7 @@ impl AgentKind {
         }
     }
 
-    /// Whether glassbox can enforce through this agent's hooks.
+    /// Whether helmlock can enforce through this agent's hooks.
     pub fn enforces(self) -> bool {
         !matches!(self, AgentKind::Devin | AgentKind::Unknown)
     }
@@ -141,7 +141,7 @@ fn file_of(kind: EventKind, tool: &str, input: &Value) -> Option<FileChange> {
             })
             .flatten()
             .and_then(Value::as_str)
-            .and_then(|p| glassbox_ingest::patch_paths(p).into_iter().next())
+            .and_then(|p| helmlock_ingest::patch_paths(p).into_iter().next())
     })?;
     let op = match kind {
         EventKind::FileRead => FileOp::Read,
@@ -168,7 +168,7 @@ fn tool_event(
         Some(id) => DedupeKey::Tool {
             session_id: session.to_owned(),
             tool_use_id: id.clone(),
-            phase: glassbox_core::ids::Phase::Call,
+            phase: helmlock_core::ids::Phase::Call,
         },
         None => DedupeKey::fallback(session, kind, Some(tool), &input.to_string(), ts),
     };
@@ -225,7 +225,7 @@ fn codex_action(p: &Value, ts: i64) -> Option<Action> {
     }
     let tool = s(p, "tool_name")?;
     let mut input = p.get("tool_input").cloned().unwrap_or(Value::Null);
-    let kind = glassbox_ingest::tool_kind(tool);
+    let kind = helmlock_ingest::tool_kind(tool);
     // Normalize argv commands to a string, so shell rules see the script.
     if kind == EventKind::ShellCommand
         && let Some(c) = command_of(&input)
@@ -311,7 +311,7 @@ fn cursor_action(p: &Value, ts: i64) -> Option<Action> {
         "preToolUse" | "postToolUse" | "postToolUseFailure" => {
             let tool = s(p, "tool_name")?;
             let input = p.get("tool_input").cloned().unwrap_or(Value::Null);
-            let kind = glassbox_ingest::tool_kind(tool);
+            let kind = helmlock_ingest::tool_kind(tool);
             let phase = if s(p, "hook_event_name") == Some("preToolUse") {
                 Phase::Pre
             } else {
@@ -363,7 +363,7 @@ fn gemini_action(p: &Value, ts: i64) -> Option<Action> {
     }
     let tool = s(p, "tool_name")?;
     let input = p.get("tool_input").cloned().unwrap_or(Value::Null);
-    let kind = glassbox_ingest::tool_kind(tool);
+    let kind = helmlock_ingest::tool_kind(tool);
     let mut e = tool_event(AgentKind::Gemini, &session, ts, tool, kind, input, None);
     if phase == Phase::Post {
         e = with_output(e, p.get("tool_response"));
@@ -393,9 +393,9 @@ fn with_output(call: Event, out: Option<&Value>) -> Event {
     };
     let mut r = call;
     r.kind = EventKind::ToolResult;
-    let red = glassbox_core::redact::redact(&text).into_owned();
-    let (preview, truncated) = glassbox_core::preview::make_preview(&red);
-    r.output = Some(glassbox_core::model::Output {
+    let red = helmlock_core::redact::redact(&text).into_owned();
+    let (preview, truncated) = helmlock_core::preview::make_preview(&red);
+    r.output = Some(helmlock_core::model::Output {
         preview,
         blob: None,
         total_bytes: text.len() as u64,
@@ -413,7 +413,7 @@ fn deny_reason(o: &Outcome) -> String {
         .collect::<Vec<_>>()
         .join(" ");
     if r.is_empty() {
-        "Stopped by your glassbox policy.".to_owned()
+        "Stopped by your helmlock policy.".to_owned()
     } else {
         r
     }
@@ -454,7 +454,7 @@ pub fn render(agent: AgentKind, action: &Action, o: &Outcome, payload: &Value) -
     let paused = o.paused && !o.enforced && v.decision > Decision::Observe;
     let warn_text = if paused {
         format!(
-            "glassbox enforcement is paused; this would have been `{}`: {}",
+            "helmlock enforcement is paused; this would have been `{}`: {}",
             v.decision.as_str(),
             v.message
         )
@@ -586,7 +586,7 @@ fn blank_event(key: DedupeKey, session: &str, ts: i64, kind: EventKind) -> Event
     }
 }
 
-/// The reply when glassbox has nothing to decide for this payload. Cursor's
+/// The reply when helmlock has nothing to decide for this payload. Cursor's
 /// permission hooks still need a valid answer: missing or invalid JSON can
 /// block (always, with `failClosed`).
 pub fn nothing_to_decide(agent: AgentKind, payload: &Value) -> Reply {
@@ -603,7 +603,7 @@ pub fn nothing_to_decide(agent: AgentKind, payload: &Value) -> Reply {
 
 /// Whether the agent will show its own approval prompt for this call
 /// (Phase C, C3): Claude Code unless the session never prompts, Cursor for
-/// shell and MCP. Elsewhere glassbox asks.
+/// shell and MCP. Elsewhere helmlock asks.
 pub fn native_ask(agent: AgentKind, value: &Value, payload: &[u8]) -> bool {
     match agent {
         AgentKind::ClaudeCode | AgentKind::Copilot => !crate::claude::never_prompts(payload),

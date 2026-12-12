@@ -1,8 +1,8 @@
 # Enforcement coverage per agent
 
-What glassbox can see and do in each agent it hooks into. This table is generated from the code (`crates/hooks/src/coverage.rs`, `glassbox coverage --markdown`), and a test fails if they disagree.
+What helmlock can see and do in each agent it hooks into. This table is generated from the code (`crates/hooks/src/coverage.rs`, `helmlock coverage --markdown`), and a test fails if they disagree.
 
-Codex CLI, Cursor, Gemini CLI and Copilot CLI follow their documented hook formats. Confirming those formats against the real agents is a maintainer step (`glassbox hook-fields`).
+Codex CLI, Cursor, Gemini CLI and Copilot CLI follow their documented hook formats. Confirming those formats against the real agents is a maintainer step (`helmlock hook-fields`).
 
 <!-- coverage:begin -->
 | | Claude Code | Codex CLI | Cursor | Gemini CLI | Copilot CLI |
@@ -10,7 +10,7 @@ Codex CLI, Cursor, Gemini CLI and Copilot CLI follow their documented hook forma
 | **Hooks installed** | `SessionStart`, `UserPromptSubmit`, `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `Stop`, `SessionEnd` | `PreToolUse`, `PostToolUse`, `UserPromptSubmit` | `preToolUse`, `beforeShellExecution`, `beforeMCPExecution`, `beforeReadFile`, `postToolUse`, `beforeSubmitPrompt` | `BeforeTool`, `AfterTool`, `BeforeAgent` | `PreToolUse`, `PostToolUse`, `PostToolUseFailure`, `UserPromptSubmit`, `SessionStart`, `SessionEnd` |
 | **Pre-tool hook sees** | every tool call, including MCP and subagents | shell, apply_patch, MCP and local tools | shell, MCP and file reads (their own hooks); other tools (preToolUse) | every scheduled tool | shell, file reads and writes, web fetch and search, subagents; MCP unverified |
 | **`block`** | JSON deny with a reason | exit 2 with a reason | exit 2 and JSON deny | exit 2 with a reason | JSON deny with a reason (Claude-style payloads) |
-| **Native `ask`** | yes (glassbox asks in sessions that never prompt) | no: glassbox asks | shell and MCP; glassbox asks otherwise | no: glassbox asks | yes (not in autopilot) |
+| **Native `ask`** | yes (helmlock asks in sessions that never prompt) | no: helmlock asks | shell and MCP; helmlock asks otherwise | no: helmlock asks | yes (not in autopilot) |
 | **Guidance to the model** | additionalContext before the tool | additionalContext before the tool | with the tool's result (post hooks) | with the tool's result (AfterTool) | additionalContext |
 | **Post hooks carry output** | yes | yes (documented; to confirm with hook-fields) | yes (documented; to confirm with hook-fields) | yes | yes |
 | **On hook failure** | open; closed once a rule asks or blocks (onFailure) | open; closed once a rule asks or blocks (onFailure) | open; closed once a rule asks or blocks (failClosed) | open; no switch exists | closed on a crash, open on a timeout |

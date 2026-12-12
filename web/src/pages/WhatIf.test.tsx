@@ -36,14 +36,14 @@ describe("what if on a rule's page", () => {
             projects: 1,
             examples: [{ session_id: "s", event_id: "e", ts: 1, kind: "file_read", summary: "cat ~/.ssh/id_rsa" }],
             snippet: '[decisions]\n"secret-read.ssh" = "block"\n',
-            command: "glassbox policy set secret-read.ssh block",
+            command: "helmlock policy set secret-read.ssh block",
           });
         return json(404, {});
       }),
     );
     navigate("/risks?rule=secret-read.ssh");
     render(<App client={makeQueryClient()} />);
-    expect(await screen.findByText("glassbox policy set secret-read.ssh block")).toBeTruthy();
+    expect(await screen.findByText("helmlock policy set secret-read.ssh block")).toBeTruthy();
     expect(screen.getByText("3")).toBeTruthy();
     expect(calls.every((c) => c.method === "GET")).toBe(true);
   });

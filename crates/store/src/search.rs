@@ -7,8 +7,8 @@
 //! `session:`, `after:` and `before:` (RFC 3339 or `YYYY-MM-DD`, UTC).
 
 use crate::db::{Db, Dialect, Value as DbValue};
-use glassbox_core::Severity;
-use glassbox_core::time::parse_rfc3339_ms;
+use helmlock_core::Severity;
+use helmlock_core::time::parse_rfc3339_ms;
 use rusqlite::Connection;
 use serde::Serialize;
 
@@ -193,7 +193,7 @@ pub fn parse(q: &str) -> Result<Query, QueryError> {
                     .to_owned(),
             ),
             "surface" => query.surfaces.push(
-                glassbox_core::trace::Surface::parse(&value.to_ascii_lowercase())
+                helmlock_core::trace::Surface::parse(&value.to_ascii_lowercase())
                     .ok_or_else(|| QueryError(format!("surface: unknown surface {value:?} (try operational, cognitive or contextual)")))?
                     .as_str()
                     .to_owned(),

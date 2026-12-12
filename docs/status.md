@@ -1,8 +1,8 @@
 # Status and handoff
 
-_Last updated: 2026-12-09: **Phase C is feature-complete. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `glassbox install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `glassbox hook-fields`. C1c (latency, DECISIONS #140) is done on Linux, with macOS and Windows measured in CI. C4 (self-protection, DECISIONS #141 and #142) is done: the guard (C4a), and hook integrity in `doctor`, the settings watcher and enforcement gaps (C4b). C2 (provenance, DECISIONS #143) is done: the hero rule blocks a secret sent after a prompt injection, and tampering with a session's history is detected. C3 (informed approvals, DECISIONS #144 and #145) is done: glassbox asks through the Approvals page, notifications and `glassbox approve` when the agent can't. C6 (simulator and presets, DECISIONS #146) is done. C7 (SIEM framework, destinations and the Sigma content pack, DECISIONS #147 to #149) is done. C5 (install and coverage, Copilot CLI, DECISIONS #150) is done. C9 (evidence bundles, canaries, AARM self-assessment, DECISIONS #151) is done. C8a (signed team policy, exemptions, receipt sync and checkpoint anchoring, DECISIONS #152) is done. C8b (team approvals, DECISIONS #153; managed install for MDM, DECISIONS #154) is done. C10 (DECISIONS #155) is done: Phase C is feature-complete, checked in `docs/phase-c-dod.md`. What remains is the maintainer's (real-agent captures, real SIEM runs, managed paths on real machines, release).**_
+_Last updated: 2026-12-09: **Phase C is feature-complete. C1a (decisions before the action in Claude Code, DECISIONS #138) is done; C1b (Codex CLI, Cursor, Gemini CLI, `helmlock install`, DECISIONS #139) is done in code, with the formats to be confirmed by the maintainer via `helmlock hook-fields`. C1c (latency, DECISIONS #140) is done on Linux, with macOS and Windows measured in CI. C4 (self-protection, DECISIONS #141 and #142) is done: the guard (C4a), and hook integrity in `doctor`, the settings watcher and enforcement gaps (C4b). C2 (provenance, DECISIONS #143) is done: the hero rule blocks a secret sent after a prompt injection, and tampering with a session's history is detected. C3 (informed approvals, DECISIONS #144 and #145) is done: helmlock asks through the Approvals page, notifications and `helmlock approve` when the agent can't. C6 (simulator and presets, DECISIONS #146) is done. C7 (SIEM framework, destinations and the Sigma content pack, DECISIONS #147 to #149) is done. C5 (install and coverage, Copilot CLI, DECISIONS #150) is done. C9 (evidence bundles, canaries, AARM self-assessment, DECISIONS #151) is done. C8a (signed team policy, exemptions, receipt sync and checkpoint anchoring, DECISIONS #152) is done. C8b (team approvals, DECISIONS #153; managed install for MDM, DECISIONS #154) is done. C10 (DECISIONS #155) is done: Phase C is feature-complete, checked in `docs/phase-c-dod.md`. What remains is the maintainer's (real-agent captures, real SIEM runs, managed paths on real machines, release).**_
 
-**Hands-on test (2026-12-09):** the maintainer tried enforcement in their own Claude Code. Eight findings; #1 (an `ask` could run unasked) is fixed on the branch `fix/phase-c-test-findings` (DECISIONS #162). The list and their state are in `docs/handoff.md`.
+**Hands-on test (2026-12-09):** the maintainer tried enforcement in their own Claude Code. Eight findings; #1 (an `ask` could run unasked) is fixed on the branch `fix/phase-c-test-findings` (DECISIONS #173). The list and their state are in `docs/handoff.md`.
 
 Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For Phase C, start with the next section.
 
@@ -21,10 +21,10 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
 - **Phase C is in progress: C1a is done** (DECISIONS #138, `docs/enforcement.md`).
   - Policy decisions before the action work in Claude Code: rules can `observe` (default), `warn`, `guide`, `ask` or `block`. Receipts are chained in the ledger, with fail modes, last-known-good policy, `pause`/`resume` and `policy test`.
   - The plan (research, design, every recommended decision adopted, DECISIONS #137) is merged into `main`; the branch `docs/phase-c-plan` is no longer needed.
-  - **C1b's code is done** (DECISIONS #139): the same decisions in Codex CLI, Cursor and Gemini CLI, `glassbox install` for all four, and caller identification.
-    - **Still open:** confirming those three formats against the real agents. The maintainer runs `glassbox install`, uses each agent briefly, and shares the output of `glassbox hook-fields` (field names only, never values).
+  - **C1b's code is done** (DECISIONS #139): the same decisions in Codex CLI, Cursor and Gemini CLI, `helmlock install` for all four, and caller identification.
+    - **Still open:** confirming those three formats against the real agents. The maintainer runs `helmlock install`, uses each agent briefly, and shares the output of `helmlock hook-fields` (field names only, never values).
   - **C1c is done on Linux** (DECISIONS #140): hook p99 is 4.8 ms on the fast path and at most about 11 ms with every rule blocking. CI measures macOS and Windows.
-  - **C4a is done** (DECISIONS #141): agents can't read glassbox's data, change policy or hooks, or run its state-changing commands, even while paused (`docs/self-protection.md`).
+  - **C4a is done** (DECISIONS #141): agents can't read helmlock's data, change policy or hooks, or run its state-changing commands, even while paused (`docs/self-protection.md`).
   - **C4b is done** (DECISIONS #142): `doctor` checks every agent's hooks (`--fix` reinstalls), `up` watches them and records `integrity.hook_removed`, and Claude Code tool calls that ran without reaching the hook are `integrity.enforcement_gap` findings. Every known technique is in `docs/bypass-catalog.md` with its outcome and test.
   - **Found on the way:** the spool append spun until its deadline on Windows (about 2 s per hook call); fixed in its own commit.
   - **C2 is done** (DECISIONS #143): session context (`core::context`, folded by the hook in `crates/hooks/src/context.rs` and by the importer in `crates/store/src/context.rs`), `[rule.context]` conditions, pre-execution secret references, `secret-destinations.toml`, the hero rule `exfil.secret-after-injection` and a sixth demo session (`docs/provenance.md`).
@@ -32,7 +32,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
   - **C3b is done** (DECISIONS #145): the Approvals page (`web/src/pages/ApprovalsPage.tsx`, `crates/server/src/approvals.rs`), notifications (`crates/cli/src/notify.rs`), inferred native answers, `ask_via`.
   - **C6 is done** (DECISIONS #146): presets (`crates/core/rules/presets.toml`), `policy simulate|preset|set` (`crates/cli/src/simulate.rs`, `crates/store/src/simulate.rs`), the "what if" panel (`web/src/pages/WhatIf.tsx`).
   - **C7a is done** (DECISIONS #147): `crates/core/src/siem.rs` (event, encoders), `crates/store/src/siem.rs` (rows to events), `crates/cli/src/sinks.rs` (config, dispatcher, transports, mock-receiver tests); `docs/siem.md`.
-  - **C7b is done** (DECISIONS #148): Splunk HEC, Elastic, Datadog, Sentinel (with `content/sentinel/glassbox-dcr.json`) and syslog/CEF (`crates/cli/src/syslog.rs`).
+  - **C7b is done** (DECISIONS #148): Splunk HEC, Elastic, Datadog, Sentinel (with `content/sentinel/helmlock-dcr.json`) and syslog/CEF (`crates/cli/src/syslog.rs`).
   - **C7c is done** (DECISIONS #149): `content/` (Sigma rules, fixtures, pipelines, dashboard, hunting queries), checked by `crates/core/tests/sigma.rs`.
   - **C5 is done** (DECISIONS #150): Copilot CLI, `uninstall --restore-backup`, `coverage` (`crates/hooks/src/coverage.rs`, `docs/enforcement-coverage.md`), `discover` (`crates/cli/src/discover.rs`).
   - **C9 is done** (DECISIONS #151): `crates/store/src/evidence.rs`, `crates/verify/` (lib, CLI, `verify.html`), `crates/core/src/canary.rs`, `docs/evidence-format.md`, `docs/aarm.md`.
@@ -49,20 +49,20 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
 
 ### The plan in brief
 
-- **Goal:** take glassbox from recording what an agent did to deciding what it may do.
+- **Goal:** take helmlock from recording what an agent did to deciding what it may do.
   - Every rule gets a decision, `observe | warn | guide | ask | block`. The strictest wins, and every built-in rule starts at `observe`.
   - Rules can depend on what happened earlier in the session (provenance), for example "after a prompt injection, don't send a secret anywhere".
   - Approvals show the approver why the agent wants to act.
-  - Self-protection means the agent can't switch glassbox off.
+  - Self-protection means the agent can't switch helmlock off.
   - SIEM export comes with a tested Sigma detection content pack.
   - Everything stays local-first, with no telemetry, free and open source.
 - **How:**
-  - Policy runs inside the existing `glassbox hook` process, with no daemon. The target is p99 under 30 ms.
+  - Policy runs inside the existing `helmlock hook` process, with no daemon. The target is p99 under 30 ms.
   - Every decision becomes a signed receipt in the ledger.
   - SIEM delivery runs later from a durable outbox, never inside the hook.
 - **New code:**
   - modules `core::policy` and `core::guard`;
-  - crates `glassbox-hooks` (`crates/hooks`), `glassbox-sinks` (`crates/sinks`) and `crates/verify`;
+  - crates `helmlock-hooks` (`crates/hooks`), `helmlock-sinks` (`crates/sinks`) and `crates/verify`;
   - `content/` for the Sigma rules;
   - store migration `0010`.
 - **Milestones, in the adopted order (D14).** The maintainer's first proposal and the reasons for the change are in the plan. S is about one session, M about two, L about three, roughly 35–40 sessions in all.
@@ -70,7 +70,7 @@ Read `CLAUDE.md`, then `docs/plan.md`, then `DECISIONS.md`, then this file. For 
 | Order | Milestone | Size | Status |
 |---|---|---|---|
 | 1 | C1a decision engine and Claude Code protocol, receipts, fail modes, `pause`, `policy test` | L | **done** (DECISIONS #138, `docs/enforcement.md`) |
-| 2 | C1b Codex, Cursor and Gemini CLI protocols, caller identification, `install` for all four | L | **code done** (#139); confirming the formats against the real agents waits on the maintainer (`glassbox hook-fields`) |
+| 2 | C1b Codex, Cursor and Gemini CLI protocols, caller identification, `install` for all four | L | **code done** (#139); confirming the formats against the real agents waits on the maintainer (`helmlock hook-fields`) |
 | 3 | C1c hook latency benchmark and fast path | M | **done on Linux** (#140: p99 4.8 ms fast path, ≤11 ms all rules blocking); macOS and Windows numbers from the CI `bench` job |
 | 4 | C4 self-protection | L | **Done** (#141 guard, edit simulation, unwrapping, path forms, `--data-dir`; #142 `doctor` integrity and `--fix`, settings watcher, enforcement gaps, bypass catalog) |
 | 5 | C2 provenance (session context, named conditions) | M | **Done** (#143) |
@@ -98,7 +98,7 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
 - **Step 3, summary:** the summary went to the maintainer with a recommended milestone order and a recommendation for every decision.
 - **Plan finished:** the maintainer asked to finish the plan, commit it and push it. Every recommendation is adopted (DECISIONS #137), and the plan, this file, `docs/MAINTAINER_TODO.md` and the README say so.
 - **Findings that matter outside Phase C:**
-  - **Today's hook can mislabel other agents.** Devin CLI and Cursor, by default, run hooks from Claude Code's settings files, and Copilot CLI runs them from a repository's `.claude/` settings. So the `glassbox hook` that `setup claude-code` installs can receive those agents' payloads and record them as Claude Code. The fix (caller identification) is planned for C1b, DECISIONS #133.
+  - **Today's hook can mislabel other agents.** Devin CLI and Cursor, by default, run hooks from Claude Code's settings files, and Copilot CLI runs them from a repository's `.claude/` settings. So the `helmlock hook` that `setup claude-code` installs can receive those agents' payloads and record them as Claude Code. The fix (caller identification) is planned for C1b, DECISIONS #133.
   - **Agents are changing fast:**
     - Cursor's docs now redirect to "Grok Build" (xAI), and its terminal agent moved to a new `grok` CLI.
     - Windsurf's Cascade agent was removed; it is now Devin Desktop.
@@ -110,14 +110,14 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
    - **Its done-when:** `crates/cli/tests/enforce.rs`, the real binary blocking `cat ~/.ssh/id_rsa` at `block`, allowing and flagging it at `observe`, with the decision in the ledger.
    - **Golden protocol tests:** `crates/hooks/tests/claude.rs`.
 2. **Changing a decision is still possible.** Append a new DECISIONS entry before the milestone that depends on it starts. Don't edit #124–#138, because DECISIONS is append-only. Then update the plan to match.
-3. **Every Phase C milestone is done (C10 checked it, `docs/phase-c-dod.md`); next is the maintainer's open checks.** It needs the dev container; check `GLASSBOX_IN_CONTAINER` first.
+3. **Every Phase C milestone is done (C10 checked it, `docs/phase-c-dod.md`); next is the maintainer's open checks.** It needs the dev container; check `HELMLOCK_IN_CONTAINER` first.
    - **Where C1b lives:** protocols in `crates/hooks/src/agents.rs`, the runtime in `run_for`, `install` in `crates/cli/src/install.rs`, and `hook-fields` in `crates/cli/src/policy.rs`.
    - **Its tests:** `crates/hooks/tests/agents.rs` (golden), and `crates/cli/tests/enforce.rs` (install, then the real binary as each agent's hook).
    - **When the maintainer shares `hook-fields` output:** adjust the parsers (`codex_action`, `cursor_action`, `gemini_action`) and add golden cases built from the reported field names, never from raw payloads.
    - **C1c (DECISIONS #140):** `crates/cli/examples/bench_hook.rs` and the CI `bench` job. All three OSes are in `docs/enforcement.md` (Windows p99 about 20 to 27 ms once the spool-lock fix landed).
    - **C4 (DECISIONS #141, #142):** the guard is `crates/core/src/guard.rs` and `crates/hooks/src/protect.rs`; integrity is `crates/cli/src/integrity.rs` (used by `doctor`, `install` and `up`); gaps are `crates/store/src/gaps.rs`. Deferred: Claude Code's `ConfigChange` hook (confirm its payload first), Gemini folder trust in `doctor`, and gaps for the other agents once `hook-fields` confirms their call ids.
 4. **Then the remaining milestones**, in the order above. Each one ends with the usual `CLAUDE.md` workflow: checks, docs, README, this file, and a commit.
-5. **Some steps need the maintainer** (accounts and services glassbox doesn't have):
+5. **Some steps need the maintainer** (accounts and services helmlock doesn't have):
    - in C1b, one session per agent (Codex, Cursor, Gemini CLI) to capture synthetic hook payloads, and later one for Copilot CLI in C5;
    - in C7b, one manual run against each real SIEM;
    - optionally, an IANA private enterprise number and the ASIM vendor registration (D15).
@@ -132,7 +132,7 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
 
 ### Taking over on another machine
 
-- Toolchain commands (cargo, pnpm, tests) run only in the dev container; check `GLASSBOX_IN_CONTAINER` first (`CLAUDE.md` rule 1). Docs-only work doesn't need the container, but every Phase C milestone does.
+- Toolchain commands (cargo, pnpm, tests) run only in the dev container; check `HELMLOCK_IN_CONTAINER` first (`CLAUDE.md` rule 1). Docs-only work doesn't need the container, but every Phase C milestone does.
 - Before the first commit in a new clone, follow `docs/PUBLIC_REPO_SAFETY.md`:
   - set the repo's noreply identity (see "Gotchas");
   - create `.git/info/safety-patterns`;
@@ -157,7 +157,7 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
 - **STOP HERE.** The maintainer asked to stop after A10. **Phase B (team server) must not start** until the maintainer:
   1. ~~decides the server license~~ done: Apache-2.0 (DECISIONS #104);
   2. ~~answers the open decisions~~ done (DECISIONS #104);
-  3. ~~approves the threat model~~ done 2026-12-04. **Phase B complete:** B1a storage interfaces done (#105), B1b Postgres backend done (#107); B1c S3-compatible blobs done (#108); B2a team server accounts, roles, visibility and access log done (#109, `docs/team-server.md`); B2b encryption at rest done (#112); B2c retention done (#113); B3 `glassbox login` done (#114, #115); B4 sync done (#116, #117: redacted upload, per-device chain verification); B7 Docker image and compose done (#118); B5 part 1 team UI done (#119); B6 alerts and exports done (#120); B5 part 2 filters done (#121); B8 definition of done verified (#123, `docs/v1-dod.md`). **V1 Phase B is feature-complete;** what remains is listed under "Still open" in docs/v1-dod.md.
+  3. ~~approves the threat model~~ done 2026-12-04. **Phase B complete:** B1a storage interfaces done (#105), B1b Postgres backend done (#107); B1c S3-compatible blobs done (#108); B2a team server accounts, roles, visibility and access log done (#109, `docs/team-server.md`); B2b encryption at rest done (#112); B2c retention done (#113); B3 `helmlock login` done (#114, #115); B4 sync done (#116, #117: redacted upload, per-device chain verification); B7 Docker image and compose done (#118); B5 part 1 team UI done (#119); B6 alerts and exports done (#120); B5 part 2 filters done (#121); B8 definition of done verified (#123, `docs/v1-dod.md`). **V1 Phase B is feature-complete;** what remains is listed under "Still open" in docs/v1-dod.md.
 - **Deferred from Phase A** (small, can happen before or after the release):
   - `setup` for the Codex, Gemini CLI and Cursor hooks;
   - Codex token usage;
@@ -167,7 +167,7 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
 - The working tree is clean. Every commit and push goes through `docs/PUBLIC_REPO_SAFETY.md` and the local hooks.
 
 **Waiting on the user (agents: remind them; don't do these yourself):** the full, detailed list is in **`docs/MAINTAINER_TODO.md`** (keep it current). Short version:
-1. **Before the next container rebuild:** copy `.devcontainer/local.env.example` to `.devcontainer/local.env` and set `GLASSBOX_HOST_CLAUDE_PROJECTS` to the Windows `.claude/projects` path (as WSL sees it). Otherwise `/host-claude` is empty after the rebuild.
+1. **Before the next container rebuild:** copy `.devcontainer/local.env.example` to `.devcontainer/local.env` and set `HELMLOCK_HOST_CLAUDE_PROJECTS` to the Windows `.claude/projects` path (as WSL sees it). Otherwise `/host-claude` is empty after the rebuild.
 2. **Rebuild the container** (it adds the GitHub CLI). Then run `gh auth login` in a container terminal with a fine-grained token limited to this repo (Actions: read, Pull requests: read and write). After that, agents can check CI and handle PRs.
 3. **Close Dependabot PR #1** (`@types/node` 24 → 26): don't merge it (DECISIONS #59). The config now ignores those majors.
 4. **Check that CI is green** after the latest pushes, especially the Windows ACL test fix (`cd0db04`) and M6.
@@ -175,7 +175,7 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
 
 **Decisions still open (defaults in brackets):**
 - **Playwright:** decided, CI only (DECISIONS #74). Allowlisting the Playwright download hosts would let agents run it locally too.
-- **Name:** done 2026-12-03. Command `glassbox`, package `glassbox-agent` (DECISIONS #82, `docs/RENAMING.md`). The GitHub repo rename is up to the user.
+- **Name:** `helmlock` since 2026-12-12: command, package and domain `helmlock.dev` (DECISIONS #173, `docs/RENAMING.md`). Moving the GitHub repository is up to the user.
 - **VS Code marketplace/server hosts on the firewall allowlist:** [keep].
 - **OWASP ids:** verified 2026-12-03 together with the SOC 2 mappings (V1 A2, DECISIONS #94).
 - Remove the `lucide-react@1.84.0` release-age exemption once that version is more than 3 days old (DECISIONS #31).
@@ -188,7 +188,7 @@ The "done when" for each milestone is in the plan's milestone table, and the Pha
 - **Merging:** done in M8 (fill blanks, union sources).
 - **Coverage gaps:** records newer than the latest checkpoint aren't covered by a signature, and the signing key is local. Both are documented.
 - **Not done yet:** the performance benchmark (1 GB) and the fuzz targets (M9).
-- **Data in the container** (`~/.local/share/glassbox`) is lost on rebuild.
+- **Data in the container** (`~/.local/share/helmlock`) is lost on rebuild.
 
 **Remaining milestones:**
 
@@ -212,7 +212,7 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `87dcfe2` | **M3**: local read API, auth and guards, embedded UI, `up` serves (DECISIONS #44–48, `docs/api.md`) |
 | `9c55f33` | **M4**: sessions list and session replay UI (DECISIONS #49–52) |
 | `32c9b67` | Public-repo safety: checklist, scanner, hooks (CLAUDE.md rule 6) |
-| `340ccf4` | **M5**: tamper-evident ledger, signed checkpoints, `glassbox verify` (DECISIONS #53–57) |
+| `340ccf4` | **M5**: tamper-evident ledger, signed checkpoints, `helmlock verify` (DECISIONS #53–57) |
 | `49078d0`, `cd0db04`, `9a26661` | README; Windows ACL policy and test fixes for CI (DECISIONS #58); Dependabot `@types/node` rule (#59) |
 | `ee3e791` | **M6**: risk engine, rules file, redaction (DECISIONS #60–64) |
 | `04a3530` | GitHub CLI in the dev container, logged out by default (DECISIONS #65) |
@@ -221,9 +221,9 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `2544140` | **M7b**: export (HTML/MD/JSON), Playwright e2e in CI (DECISIONS #71–74) |
 | `369dfcc` | **M8**: hook, spool adapter, cross-source merge, `setup claude-code`, `doctor`, MSRV 1.89 (DECISIONS #75–80) |
 | `46a23c4` | Renaming checklist (DECISIONS #81) |
-| `b60a8e6` | Rename to **glassbox** (package `glassbox-agent`), compatibility for the old name, `docs/MAINTAINER_TODO.md` (DECISIONS #82) |
+| `b60a8e6` | The first rename from the working name, compatibility for the old name, `docs/MAINTAINER_TODO.md` (DECISIONS #82) |
 | `e450406` | LICENSE, NOTICE, SECURITY, CONTRIBUTING, MAINTAINERS, CHANGELOG, issue and PR templates, `public-safety` CI job (DECISIONS #83) |
-| `857c0bb` | `glassbox demo`, `glassbox purge`, `docs/architecture.md` (DECISIONS #84–86) |
+| `857c0bb` | `helmlock demo`, `helmlock purge`, `docs/architecture.md` (DECISIONS #84–86) |
 
 ### M2 results (in the dev container, 2026-12-02)
 
@@ -233,7 +233,7 @@ The repository uses **SHA-256 object ids** (to match the GitHub repo), and its u
 | `cargo test --workspace` | all pass (unit, adapter snapshots, store end-to-end, CLI binary) |
 | web lint, typecheck, tests | clean, 2 tests pass |
 | Smoke test against a local transcript directory (throwaway DB, aggregate checks only) | clean: no malformed or unknown records; re-import is a no-op; no orphan results; every subagent event linked |
-| `glassbox up` live mode | new files and appended lines appear within about 1 s |
+| `helmlock up` live mode | new files and appended lines appear within about 1 s |
 
 What M2 delivers:
 - **`crates/ingest`:**
@@ -241,7 +241,7 @@ What M2 delivers:
   - `adapters/claude_code.rs` normalizes the transcripts, and `watch` is notify plus a 5 s polling fallback.
 - **`crates/store`:** `IngestWriter` (an `ObservationSink`) writes blobs (zstd), session upserts, events, `file_touches` and `message_usage`. Events and the cursor commit atomically, and session aggregates are recomputed on commit.
 - **`crates/core`:** `time::parse_rfc3339_ms` and `preview::{make_preview, redact}`. `redact` is still pass-through, to be replaced in M6.
-- **`glassbox import [--path]`** (projects dir, project dir, or one file) and **`glassbox up`** (import, then watch; the server comes in M3).
+- **`helmlock import [--path]`** (projects dir, project dir, or one file) and **`helmlock up`** (import, then watch; the server comes in M3).
 - **Tests:**
   - fixtures in `crates/ingest/tests/fixtures/projects/-tmp-demo/` (byte-exact via `.gitattributes`): normal, edits+spill, subagent, messy;
   - insta snapshots in `crates/ingest/tests/snapshots/`;
@@ -262,7 +262,7 @@ Known gaps carried forward:
   - the embedded UI (`build.rs`) with client-side-route fallback;
   - `start()` on 127.0.0.1 in its own thread. The API is documented in `docs/api.md`.
 - **`crates/store/src/read.rs`:** serializable `SessionSummary`/`EventView`/`EventPage`, plus `Store::open_read_only`, which refuses a different schema version.
-- **`glassbox up`:** imports, serves, prints the sign-in link, opens the browser (`--no-open` to skip) and keeps watching.
+- **`helmlock up`:** imports, serves, prints the sign-in link, opens the browser (`--no-open` to skip) and keeps watching.
 - **Tests (`crates/server/tests/api.rs`):**
   - unauthenticated and forged-cookie refusal;
   - Host rebinding variants, Origin and `Sec-Fetch-Site`, `405` for POST;
@@ -288,8 +288,8 @@ Known gaps carried forward:
   - XSS payloads (script, `onerror` img, `javascript:` links, hostile file names and outputs) stay inert in Markdown and in every expanded card;
   - list filter and keyboard open; replay keys; event paging; 401 and empty states.
 - **Contract check (ad hoc):** the real server's JSON for the fixtures, rendered through the timeline, joined every call with its result and nested the subagent's 3 steps.
-- **Dev loop:** `glassbox up --no-open --port 7777` plus `pnpm -C web dev`. Vite proxies `/api` and `/auth` (open the sign-in link on port 5173).
-- **Not verified here:** visual polish in a real browser. The container has no browser, so screenshots and Playwright come in M7. Please give it a look with `glassbox up`.
+- **Dev loop:** `helmlock up --no-open --port 7777` plus `pnpm -C web dev`. Vite proxies `/api` and `/auth` (open the sign-in link on port 5173).
+- **Not verified here:** visual polish in a real browser. The container has no browser, so screenshots and Playwright come in M7. Please give it a look with `helmlock up`.
 
 ### M5 results (2026-12-02)
 
@@ -300,7 +300,7 @@ Known gaps carried forward:
   - migration 0003;
   - `ledger` (identity: chain id, private key file, recorded public key; append; checkpoint policy; `verify` over records, blobs and checkpoints);
   - `IngestWriter` chains each new raw record in the same transaction and checkpoints on commit and at import end.
-- **`cli`:** `glassbox verify` prints what it checked and either `OK` or `FAILED at record N: <reason>` (exit 1). A swapped key is reported.
+- **`cli`:** `helmlock verify` prints what it checked and either `OK` or `FAILED at record N: <reason>` (exit 1). A swapped key is reported.
 - **Tests:**
   - exhaustive tamper tests in core;
   - store end-to-end tamper tests: an edited record, deleted middle and tail records (caught by a checkpoint), swapped and missing blobs, a forged checkpoint, a replaced key;
@@ -311,7 +311,7 @@ Known gaps carried forward:
 
 `docs/PUBLIC_REPO_SAFETY.md`, `scripts/check-public-safety.sh`, and local `pre-commit`/`pre-push` hooks; see CLAUDE.md rule 6. History was rewritten (unpushed) to remove facts derived from real transcripts. **Every clone needs the hooks and `.git/info/safety-patterns` set up** (instructions in that doc).
 
-First push to `github.com/momo774/glassbox-agent` on 2026-12-02, after a clean `--history` scan. **CI after the first push:** the Windows job failed `windows_acl_is_protected_and_single_user`. On the runner, a new directory gets *explicit* SYSTEM and Administrators entries from the default DACL, and `/inheritance:r` doesn't remove explicit entries. The fix is DECISIONS #58, with a language-independent SDDL test. It has only been verified by Windows CI, since the container can't build for Windows. The GitHub API returns 404 for this repo from the container, so CI results have to be relayed by the user.
+First push to `github.com/helmlock/helmlock` on 2026-12-02, after a clean `--history` scan. **CI after the first push:** the Windows job failed `windows_acl_is_protected_and_single_user`. On the runner, a new directory gets *explicit* SYSTEM and Administrators entries from the default DACL, and `/inheritance:r` doesn't remove explicit entries. The fix is DECISIONS #58, with a language-independent SDDL test. It has only been verified by Windows CI, since the container can't build for Windows. The GitHub API returns 404 for this repo from the container, so CI results have to be relayed by the user.
 
 `README.md` now exists. It must be updated with every milestone (CLAUDE.md workflow step 5).
 
@@ -339,7 +339,7 @@ First push to `github.com/momo774/glassbox-agent` on 2026-12-02, after a clean `
 
 - **Search:**
   - `store::search`: the query parser (terms, phrases, `tool:` `kind:` `path:` `risk:` `project:` `session:` `after:` `before:`), FTS rows from redacted previews (indexed at ingest; rebuilt or backfilled on start via `FTS_VERSION`), and highlight segments.
-  - `glassbox search` CLI: terminal-safe output, grep-like exit codes.
+  - `helmlock search` CLI: terminal-safe output, grep-like exit codes.
 - **API:** `/search`, `/risks`, `/risks/summary`, `/files`, `/files/touches`, and `/stream` (SSE `ready`/`change` from a polled change token). Documented in `docs/api.md`.
 - **UI:**
   - nav (Sessions, Search, Risks, Files);
@@ -356,8 +356,8 @@ First push to `github.com/momo774/glassbox-agent` on 2026-12-02, after a clean `
 
 ### M7b results (2026-12-03)
 
-- **Export (`glassbox_server::export`):** JSON (the API shapes), Markdown (all transcript text in unbreakable code), and HTML. The HTML is a second Vite build (`vite.export.config.ts` → `dist/export/export.{js,css}`), inlined under a CSP of `default-src 'none'` plus a SHA-256 hash for the script and style, with an escaped inert JSON data block.
-  - **CLI:** `glassbox export <session> [--format] [-o] [--no-redact]` (JSON-only raw records, owner-only file).
+- **Export (`helmlock_server::export`):** JSON (the API shapes), Markdown (all transcript text in unbreakable code), and HTML. The HTML is a second Vite build (`vite.export.config.ts` → `dist/export/export.{js,css}`), inlined under a CSP of `default-src 'none'` plus a SHA-256 hash for the script and style, with an escaped inert JSON data block.
+  - **CLI:** `helmlock export <session> [--format] [-o] [--no-redact]` (JSON-only raw records, owner-only file).
   - **API:** `/sessions/{id}/export?format=` (always redacted, attachment).
   - **UI:** HTML/Markdown/JSON download links in the session header.
 - **Tests:**
@@ -370,7 +370,7 @@ First push to `github.com/momo774/glassbox-agent` on 2026-12-02, after a clean `
 
 ### M8 results (2026-12-03)
 
-- **`ingest::hook` + `glassbox hook`:** a stdin deadline (1.5 s, measured), a 16 MiB cap, one locked append per payload to `spool/<sanitized session>.jsonl` (0600), silent, and always exit 0 (even on a never-closing stdin, garbage, or a path-traversal session id).
+- **`ingest::hook` + `helmlock hook`:** a stdin deadline (1.5 s, measured), a 16 MiB cap, one locked append per payload to `spool/<sanitized session>.jsonl` (0600), silent, and always exit 0 (even on a never-closing stdin, garbage, or a path-traversal session id).
 - **`adapters::claude_hook` (`HookSpoolAdapter`):** spool lines become events with the transcript's dedupe keys. UserPromptSubmit, Pre/PostToolUse and PostToolUseFailure produce events; the other hooks only update session bounds.
 - **Merge (`store::ingest`):** `Upsert::{Inserted, Merged, Unchanged}`. Merges fill blanks and union `sources`, then re-tag the merged row (tags accumulate) and re-index it. Tested in both arrival orders, plus rescans.
 - **`setup claude-code`** (install, `--dry-run`, `--remove`, `--settings`) and **`doctor`**. `serde_json/preserve_order` keeps the user's settings key order.
@@ -382,8 +382,8 @@ First push to `github.com/momo774/glassbox-agent` on 2026-12-02, after a clean `
 ## Next: M9, demo, packaging, docs, performance, fuzzing
 
 From the plan:
-- **`glassbox demo`:** done (DECISIONS #84). Still to do: a README GIF from it (needs a screen recorder on the maintainer's machine).
-- **Packaging:** a cargo-dist config (release binaries for macOS/Linux/Windows, a Homebrew formula, an npm installer) **without publishing**; the user releases. This needs the **published name** decided (`glassbox` is probably taken).
+- **`helmlock demo`:** done (DECISIONS #84). Still to do: a README GIF from it (needs a screen recorder on the maintainer's machine).
+- **Packaging:** a cargo-dist config (release binaries for macOS/Linux/Windows, a Homebrew formula, an npm installer) **without publishing**; the user releases. This needs the **published name** decided (`helmlock` is probably taken).
 - **Docs:** done: `LICENSE`, `NOTICE`, `SECURITY.md`, `CONTRIBUTING.md`, `MAINTAINERS.md`, `CHANGELOG.md`, `docs/architecture.md`.
 - **Performance:** generate 1 GB of transcripts, measure import time, DB size and FTS index size, and keep typical queries under 100 ms. Consider parallel parsing only if needed.
 - **Fuzz targets** for the transcript and spool parsers (nightly; CI only).
@@ -408,7 +408,7 @@ Source: structural analysis of real Claude Code transcripts. Only key names and 
   memory/*.md                            NOT transcripts, ignore
 ```
 
-`<encoded-cwd>` looks like `C--Users-<you>-projects-glassbox` (the cwd with path separators and `:` replaced by `-`). Don't decode it; use the `cwd` field.
+`<encoded-cwd>` looks like `C--Users-<you>-projects-helmlock` (the cwd with path separators and `:` replaced by `-`). Don't decode it; use the `cwd` field.
 
 ### Record `type`s seen
 
@@ -492,8 +492,8 @@ There are 21 types. Most are undocumented internals.
 
 ## Open questions (ask the user when relevant; don't block on them)
 
-- ~~Repository URL~~: resolved; `https://github.com/momo774/glassbox-agent` (in `Cargo.toml`).
-- ~~Product name~~: `glassbox` / package `glassbox-agent` (DECISIONS #82).
+- ~~Repository URL~~: resolved; `https://github.com/helmlock/helmlock` (in `Cargo.toml`).
+- ~~Product name~~: `helmlock` / package `helmlock` (DECISIONS #82).
 - **OWASP ASI IDs:** shipped marked "unverified" (user chose this, DECISIONS #64). Verify against the official list before release (or allowlist genai.owasp.org).
 - **pnpm build-script approvals:** settle them once the first `pnpm install` has run in the container.
 - **Dev container firewall:** whether to keep the VS Code marketplace and server domains. They were added beyond the requested list; the user hasn't objected yet.

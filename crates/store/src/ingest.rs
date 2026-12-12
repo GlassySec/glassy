@@ -10,14 +10,14 @@
 
 use std::collections::BTreeSet;
 
-use glassbox_core::preview::make_preview;
-use glassbox_core::{Event, EventKind, Session};
-use glassbox_ingest::{Blob, FileCursor, IngestError, Observation, ObservationSink};
+use helmlock_core::preview::make_preview;
+use helmlock_core::{Event, EventKind, Session};
+use helmlock_ingest::{Blob, FileCursor, IngestError, Observation, ObservationSink};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::{Error, Store, ledger, now_ms};
-use glassbox_core::ledger::LedgerRecord;
-use glassbox_core::risk::RiskInput;
+use helmlock_core::ledger::LedgerRecord;
+use helmlock_core::risk::RiskInput;
 
 /// Tool-call kinds counted as "actions" in the sessions list.
 pub(crate) const ACTION_KINDS: [EventKind; 7] = [
@@ -36,7 +36,7 @@ const ZSTD_LEVEL: i32 = 3;
 pub struct IngestWriter<'a> {
     conn: &'a Connection,
     identity: Option<&'a ledger::Identity>,
-    rules: Option<&'a glassbox_core::risk::RuleSet>,
+    rules: Option<&'a helmlock_core::risk::RuleSet>,
     secret_key: Option<&'a [u8]>,
     /// Project path per session, cached within a batch (for risk rules).
     projects: std::collections::HashMap<String, Option<String>>,
@@ -80,8 +80,8 @@ impl<'a> IngestWriter<'a> {
     fn tag(
         &mut self,
         e: &Event,
-        flow: Option<&glassbox_core::secrets::SecretFlow>,
-        changes: &[glassbox_core::inventory::InventoryChange],
+        flow: Option<&helmlock_core::secrets::SecretFlow>,
+        changes: &[helmlock_core::inventory::InventoryChange],
     ) -> Result<(), Error> {
         let Some(rules) = self.rules else {
             return Ok(());
@@ -159,15 +159,15 @@ impl<'a> IngestWriter<'a> {
             return Err(Error::Ledger("this store is read-only".into()));
         }
         self.begin()?;
-        let raw_hash = glassbox_core::ids::sha256_hex(&obs.raw.bytes);
+        let raw_hash = helmlock_core::ids::sha256_hex(&obs.raw.bytes);
         put_blob(self.conn, &raw_hash, &obs.raw.bytes)?;
         // Event model v2: derive trace/span/surface/context, then validate
         // against the published schema. Invalid events are quarantined (the
         // raw record is still stored and chained), never stored as events.
         let mut rejected: Vec<(String, String, String)> = Vec::new();
         obs.events.retain_mut(|e| {
-            glassbox_core::trace::enrich(e);
-            match glassbox_core::schema::validate(e) {
+            helmlock_core::trace::enrich(e);
+            match helmlock_core::schema::validate(e) {
                 Ok(()) => true,
                 Err(reason) => {
                     rejected.push((e.session_id.clone(), e.id.as_str().to_owned(), reason));
@@ -200,7 +200,7 @@ impl<'a> IngestWriter<'a> {
         // Out-of-range timestamps (corrupt or hostile records) never move a
         // session's bounds.
         if let Some(s) = obs.session.as_mut() {
-            let ok = |t: &i64| (0..=glassbox_core::schema::MAX_TIMESTAMP_MS).contains(t);
+            let ok = |t: &i64| (0..=helmlock_core::schema::MAX_TIMESTAMP_MS).contains(t);
             s.started_at = s.started_at.filter(ok);
             s.ended_at = s.ended_at.filter(ok);
         }
@@ -212,7 +212,7 @@ impl<'a> IngestWriter<'a> {
         // findings (a changed tool description, a new server version).
         let mut tool_changes: std::collections::HashMap<
             String,
-            Vec<glassbox_core::inventory::InventoryChange>,
+            Vec<helmlock_core::inventory::InventoryChange>,
         > = std::collections::HashMap::new();
         for info in &obs.tools {
             let changes = crate::inventory::record_info(self.conn, info)?;
@@ -484,7 +484,7 @@ fn insert_event(conn: &Connection, e: &Event) -> Result<Upsert, Error> {
         .query_row([e.id.as_str()], |r| r.get(0))
         .optional()?;
     if let Some(sources) = existing {
-        let mut set: Vec<glassbox_core::Source> =
+        let mut set: Vec<helmlock_core::Source> =
             serde_json::from_str(&sources).unwrap_or_default();
         let before = set.len();
         for s in &e.sources {
@@ -699,7 +699,7 @@ fn context_json(e: &Event) -> Option<String> {
 /// as every other preview. They are not truncated, because a cut JSON
 /// document would be unreadable; their size is bounded by the diff.
 pub(crate) fn make_preview_json(json: &str) -> String {
-    glassbox_core::preview::redact(json).into_owned()
+    helmlock_core::preview::redact(json).into_owned()
 }
 
 /// The readable key, falling back to the id (which hashes the same key) for
@@ -742,22 +742,22 @@ fn refresh_session_aggregates(conn: &Connection, sid: &str, now: i64) -> Result<
 /// immediate checkpoint (an enforced block).
 fn record_receipt(
     conn: &Connection,
-    r: &glassbox_core::policy::Receipt,
+    r: &helmlock_core::policy::Receipt,
     receipt_hash: &str,
 ) -> Result<bool, Error> {
-    use glassbox_core::policy::{Decision, Receipt};
+    use helmlock_core::policy::{Decision, Receipt};
     match r {
         Receipt::Decision(d) => {
             // The call's event id is the transcript's and the hook's (same
             // dedupe key), so the link holds whichever is imported first.
-            let event_id = (d.agent == glassbox_core::Agent::ClaudeCode.as_str())
+            let event_id = (d.agent == helmlock_core::Agent::ClaudeCode.as_str())
                 .then_some(d.call.tool_use_id.as_ref())
                 .flatten()
                 .map(|id| {
-                    glassbox_core::ids::DedupeKey::Tool {
+                    helmlock_core::ids::DedupeKey::Tool {
                         session_id: d.session.clone(),
                         tool_use_id: id.clone(),
-                        phase: glassbox_core::ids::Phase::Call,
+                        phase: helmlock_core::ids::Phase::Call,
                     }
                     .event_id()
                     .as_str()
@@ -783,7 +783,7 @@ fn record_receipt(
                 d.enforced,
                 d.call.kind,
                 d.call.tool,
-                glassbox_core::redact::redact(&d.call.summary),
+                helmlock_core::redact::redact(&d.call.summary),
                 serde_json::to_string(&d.rules)?,
                 (!d.message.is_empty()).then_some(&d.message),
                 (!d.guidance.is_empty()).then_some(&d.guidance),
@@ -791,8 +791,8 @@ fn record_receipt(
                 d.policy.source,
                 d.policy.paused,
                 d.fail.as_ref().map(|f| match f.mode {
-                    glassbox_core::policy::FailMode::Open => "open",
-                    glassbox_core::policy::FailMode::Closed => "closed",
+                    helmlock_core::policy::FailMode::Open => "open",
+                    helmlock_core::policy::FailMode::Closed => "closed",
                 }),
                 d.fail.as_ref().map(|f| f.reason.as_str()),
                 i64::try_from(d.latency_us).unwrap_or(i64::MAX),
@@ -812,7 +812,7 @@ fn record_receipt(
                 i.kind,
                 i.agent,
                 i.session,
-                glassbox_core::redact::redact(&i.detail),
+                helmlock_core::redact::redact(&i.detail),
                 receipt_hash
             ])?;
             Ok(false)
@@ -832,8 +832,8 @@ fn record_receipt(
                 a.agent,
                 a.session,
                 (!a.decision.is_empty()).then_some(&a.decision),
-                glassbox_core::redact::redact(&a.summary),
-                (!a.why.is_empty()).then(|| glassbox_core::redact::redact(&a.why)),
+                helmlock_core::redact::redact(&a.summary),
+                (!a.why.is_empty()).then(|| helmlock_core::redact::redact(&a.why)),
                 a.verdict.map(|v| v.as_str()),
                 a.scope.map(|s| s.as_str()),
                 (!a.channel.is_empty()).then_some(&a.channel),

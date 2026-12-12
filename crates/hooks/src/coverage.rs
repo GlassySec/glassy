@@ -1,4 +1,4 @@
-//! What glassbox covers in each agent (Phase C, C5), as data. `glassbox
+//! What helmlock covers in each agent (Phase C, C5), as data. `helmlock
 //! coverage` prints it, and `docs/enforcement-coverage.md` is generated
 //! from it (a test fails when they disagree), so the docs can't drift
 //! from the code.
@@ -10,7 +10,7 @@ use serde::Serialize;
 pub struct Coverage {
     pub agent: &'static str,
     pub label: &'static str,
-    /// Hook events `glassbox install` sets up.
+    /// Hook events `helmlock install` sets up.
     pub events: &'static [&'static str],
     /// What the pre-execution hook sees.
     pub pre_tool_sees: &'static str,
@@ -46,7 +46,7 @@ pub const COVERAGE: [Coverage; 5] = [
         ],
         pre_tool_sees: "every tool call, including MCP and subagents",
         block: "JSON deny with a reason",
-        native_ask: "yes (glassbox asks in sessions that never prompt)",
+        native_ask: "yes (helmlock asks in sessions that never prompt)",
         guidance: "additionalContext before the tool",
         post_output: "yes",
         on_failure: "open; closed once a rule asks or blocks (onFailure)",
@@ -62,7 +62,7 @@ pub const COVERAGE: [Coverage; 5] = [
         events: &["PreToolUse", "PostToolUse", "UserPromptSubmit"],
         pre_tool_sees: "shell, apply_patch, MCP and local tools",
         block: "exit 2 with a reason",
-        native_ask: "no: glassbox asks",
+        native_ask: "no: helmlock asks",
         guidance: "additionalContext before the tool",
         post_output: "yes (documented; to confirm with hook-fields)",
         on_failure: "open; closed once a rule asks or blocks (onFailure)",
@@ -88,7 +88,7 @@ pub const COVERAGE: [Coverage; 5] = [
         ],
         pre_tool_sees: "shell, MCP and file reads (their own hooks); other tools (preToolUse)",
         block: "exit 2 and JSON deny",
-        native_ask: "shell and MCP; glassbox asks otherwise",
+        native_ask: "shell and MCP; helmlock asks otherwise",
         guidance: "with the tool's result (post hooks)",
         post_output: "yes (documented; to confirm with hook-fields)",
         on_failure: "open; closed once a rule asks or blocks (failClosed)",
@@ -104,7 +104,7 @@ pub const COVERAGE: [Coverage; 5] = [
         events: &["BeforeTool", "AfterTool", "BeforeAgent"],
         pre_tool_sees: "every scheduled tool",
         block: "exit 2 with a reason",
-        native_ask: "no: glassbox asks",
+        native_ask: "no: helmlock asks",
         guidance: "with the tool's result (AfterTool)",
         post_output: "yes",
         on_failure: "open; no switch exists",
@@ -211,7 +211,7 @@ mod tests {
     }
 
     /// The doc is generated from the table above; regenerate it with
-    /// `glassbox coverage --markdown` if this fails.
+    /// `helmlock coverage --markdown` if this fails.
     #[test]
     fn the_doc_matches_the_code() {
         let doc = include_str!("../../../docs/enforcement-coverage.md");

@@ -1,4 +1,4 @@
-// End-to-end tests against a real `glassbox up` serving synthetic fixtures.
+// End-to-end tests against a real `helmlock up` serving synthetic fixtures.
 // Browsers aren't downloadable in the dev container (firewall), so these run
 // in CI (`e2e` job). Locally: `pnpm exec playwright install chromium`, build
 // the binary with the UI embedded, then `pnpm e2e`.

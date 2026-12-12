@@ -1,10 +1,10 @@
-//! `glassbox approve` (Phase C, C3): answer an approval request at a
+//! `helmlock approve` (Phase C, C3): answer an approval request at a
 //! terminal.
 //!
 //! An agent must never answer its own approval, so this command:
 //! - is blocked for agents by self-protection (it changes state);
 //! - needs an interactive terminal (no `--yes`);
-//! - asks for the short code that only `glassbox up`'s terminal (and,
+//! - asks for the short code that only `helmlock up`'s terminal (and,
 //!   later, the UI and notifications) shows, never anything the agent sees;
 //! - refuses to run under a known agent process (best effort).
 
@@ -12,9 +12,9 @@ use std::io::{BufRead, IsTerminal, Write};
 use std::path::Path;
 use std::process::ExitCode;
 
-use glassbox_core::approval::{Request, Scope, Verdict, code_matches};
-use glassbox_hooks::approval;
-use glassbox_store::DataDir;
+use helmlock_core::approval::{Request, Scope, Verdict, code_matches};
+use helmlock_hooks::approval;
+use helmlock_store::DataDir;
 
 /// Programs that run agents; an ancestor with one of these names means an
 /// agent may be driving this terminal.
@@ -129,7 +129,7 @@ fn prompt(question: &str) -> std::io::Result<String> {
     Ok(line.trim().to_owned())
 }
 
-/// `glassbox approve [ID] [--deny] [--scope once|session|window] [--for 1h]`.
+/// `helmlock approve [ID] [--deny] [--scope once|session|window] [--for 1h]`.
 pub fn run(
     id: Option<String>,
     deny: bool,
@@ -138,13 +138,13 @@ pub fn run(
 ) -> anyhow::Result<ExitCode> {
     if !(std::io::stdin().is_terminal() && std::io::stdout().is_terminal()) {
         eprintln!(
-            "glassbox approve needs an interactive terminal (an agent must never answer its own approval)."
+            "helmlock approve needs an interactive terminal (an agent must never answer its own approval)."
         );
         return Ok(ExitCode::FAILURE);
     }
     if let Some(agent) = ancestors().into_iter().find(|n| is_agent_program(n)) {
         eprintln!(
-            "glassbox approve won't run inside an agent ({agent}). Run it in your own terminal."
+            "helmlock approve won't run inside an agent ({agent}). Run it in your own terminal."
         );
         return Ok(ExitCode::FAILURE);
     }
@@ -175,7 +175,7 @@ pub fn run(
                 for r in many {
                     println!("  {}  {}  {}", r.id, ago(now, r.created), r.why);
                 }
-                println!("Answer one with `glassbox approve <id>`.");
+                println!("Answer one with `helmlock approve <id>`.");
                 return Ok(ExitCode::SUCCESS);
             }
         },
@@ -186,7 +186,7 @@ pub fn run(
         Some(s) => Scope::parse(s)
             .ok_or_else(|| anyhow::anyhow!("--scope must be once, session or window"))?,
     };
-    let policy = glassbox_hooks::load_policy(root, now).rules.approvals();
+    let policy = helmlock_hooks::load_policy(root, now).rules.approvals();
     let until = if scope == Scope::Window {
         let d = crate::policy::parse_duration(for_.as_deref().unwrap_or("1h"))
             .map_err(|e| anyhow::anyhow!(e))?;
@@ -198,7 +198,7 @@ pub fn run(
     } else {
         None
     };
-    let code = prompt("Code shown by `glassbox up` for this request: ")?;
+    let code = prompt("Code shown by `helmlock up` for this request: ")?;
     if !code_matches(&request.code, &code) {
         eprintln!("That code doesn't match; nothing was answered.");
         return Ok(ExitCode::FAILURE);

@@ -1,42 +1,42 @@
-# glassbox team server with Postgres (V1 B7). Try it locally:
+# helmlock team server with Postgres (V1 B7). Try it locally:
 #
 #   cp .env.example .env     # then fill in the two secrets (see the file)
 #   docker compose up -d --build
 #
 # Then create an organization and an admin (docs/team-server.md):
-#   docker compose exec glassbox glassbox server add-org acme --name Acme
+#   docker compose exec helmlock helmlock server add-org acme --name Acme
 #
 # For real use, put a TLS-terminating proxy in front and set
-# GLASSBOX_PUBLIC_URL to its https:// URL.
+# HELMLOCK_PUBLIC_URL to its https:// URL.
 
 services:
   postgres:
     image: postgres:17
     environment:
-      POSTGRES_USER: glassbox
-      POSTGRES_DB: glassbox
+      POSTGRES_USER: helmlock
+      POSTGRES_DB: helmlock
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
       POSTGRES_INITDB_ARGS: --locale=C --encoding=UTF8
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U glassbox -d glassbox"]
+      test: ["CMD-SHELL", "pg_isready -U helmlock -d helmlock"]
       interval: 3s
       timeout: 3s
       retries: 30
     restart: unless-stopped
 
-  glassbox:
+  helmlock:
     build: .
-    image: glassbox-agent:local
+    image: helmlock:local
     depends_on:
       postgres:
         condition: service_healthy
     environment:
-      GLASSBOX_DATABASE_URL: host=postgres user=glassbox dbname=glassbox password=${POSTGRES_PASSWORD}
-      GLASSBOX_MASTER_KEY: ${GLASSBOX_MASTER_KEY:?set GLASSBOX_MASTER_KEY in .env}
-      GLASSBOX_PUBLIC_URL: ${GLASSBOX_PUBLIC_URL:-http://localhost:8080}
-      GLASSBOX_LISTEN: 0.0.0.0:8080
+      HELMLOCK_DATABASE_URL: host=postgres user=helmlock dbname=helmlock password=${POSTGRES_PASSWORD}
+      HELMLOCK_MASTER_KEY: ${HELMLOCK_MASTER_KEY:?set HELMLOCK_MASTER_KEY in .env}
+      HELMLOCK_PUBLIC_URL: ${HELMLOCK_PUBLIC_URL:-http://localhost:8080}
+      HELMLOCK_LISTEN: 0.0.0.0:8080
     # Only this machine can reach it; a TLS proxy should face the network.
     ports:
       - "127.0.0.1:8080:8080"

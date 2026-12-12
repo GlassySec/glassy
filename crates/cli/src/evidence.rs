@@ -1,12 +1,12 @@
-//! `glassbox evidence export|verify` (Phase C, C9): signed evidence
+//! `helmlock evidence export|verify` (Phase C, C9): signed evidence
 //! bundles (`docs/evidence-format.md`), verifiable offline with
-//! `glassbox-verify` or `verify.html`.
+//! `helmlock-verify` or `verify.html`.
 
 use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Subcommand;
-use glassbox_store::evidence::Scope;
+use helmlock_store::evidence::Scope;
 
 #[derive(Debug, Subcommand)]
 pub enum EvidenceCmd {
@@ -20,7 +20,7 @@ pub enum EvidenceCmd {
         #[arg(short, long)]
         output: Option<PathBuf>,
     },
-    /// Check a bundle (the same check as `glassbox-verify`).
+    /// Check a bundle (the same check as `helmlock-verify`).
     Verify { path: PathBuf },
 }
 
@@ -69,7 +69,7 @@ pub fn run(cmd: EvidenceCmd) -> anyhow::Result<ExitCode> {
         }
         EvidenceCmd::Verify { path } => {
             let bundle: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&path)?)?;
-            match glassbox_verify::verify(&bundle) {
+            match helmlock_verify::verify(&bundle) {
                 Ok(r) => {
                     println!(
                         "VERIFIED: ledger records {}..{} ({} records), {} checkpoints, {} receipts ({} signed), {} events. Device key {}.",

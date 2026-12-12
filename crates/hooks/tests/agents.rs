@@ -7,11 +7,11 @@
 use std::path::Path;
 use std::time::Instant;
 
-use glassbox_core::policy::{Decision, Receipt};
-use glassbox_hooks::Reply;
-use glassbox_hooks::agents::AgentKind;
-use glassbox_ingest::HookSpoolAdapter;
-use glassbox_store::{DataDir, IngestWriter, Store};
+use helmlock_core::policy::{Decision, Receipt};
+use helmlock_hooks::Reply;
+use helmlock_hooks::agents::AgentKind;
+use helmlock_ingest::HookSpoolAdapter;
+use helmlock_store::{DataDir, IngestWriter, Store};
 use serde_json::{Value, json};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -23,7 +23,7 @@ fn no_env(_: &str) -> Option<String> {
 }
 
 fn run(agent: AgentKind, root: &Path, payload: &Value) -> Reply {
-    glassbox_hooks::run_for(
+    helmlock_hooks::run_for(
         agent,
         &no_env,
         Some(root),
@@ -399,7 +399,7 @@ fn other_agents_calling_claude_hooks_are_recorded_as_themselves_and_never_enforc
         "beforeShellExecution",
         json!({"command": "cat ~/.ssh/id_rsa"}),
     );
-    let r = glassbox_hooks::run_for(
+    let r = helmlock_hooks::run_for(
         AgentKind::ClaudeCode,
         &no_env,
         Some(root),
@@ -412,7 +412,7 @@ fn other_agents_calling_claude_hooks_are_recorded_as_themselves_and_never_enforc
     // Devin CLI running Claude Code's hooks: recorded under Devin, not enforced.
     let devin_env = |k: &str| (k == "DEVIN_PROJECT_DIR").then(|| "/tmp/demo".to_owned());
     let p = json!({"session_id": "dv-1", "hook_event_name": "PreToolUse", "tool_name": "exec", "tool_input": {"command": "cat ~/.ssh/id_rsa"}});
-    let r = glassbox_hooks::run_for(
+    let r = helmlock_hooks::run_for(
         AgentKind::ClaudeCode,
         &devin_env,
         Some(root),
@@ -427,7 +427,7 @@ fn other_agents_calling_claude_hooks_are_recorded_as_themselves_and_never_enforc
     );
     // An unknown --agent: recorded, never enforced.
     let p = codex_pre("Bash", json!({"command": "cat ~/.ssh/id_rsa"}));
-    let r = glassbox_hooks::run_for(
+    let r = helmlock_hooks::run_for(
         AgentKind::Unknown,
         &no_env,
         Some(root),
@@ -473,7 +473,7 @@ fn the_importer_takes_receipts_but_never_reads_other_agents_payloads_as_claude_c
     Ok(())
 }
 
-/// C5: Copilot CLI's PascalCase hooks send Claude-style payloads; glassbox
+/// C5: Copilot CLI's PascalCase hooks send Claude-style payloads; helmlock
 /// answers with the Claude Code protocol and replays the session from them.
 #[test]
 fn copilot_cli_blocks_with_the_claude_protocol_and_is_replayed()
@@ -486,7 +486,7 @@ fn copilot_cli_blocks_with_the_claude_protocol_and_is_replayed()
     )?;
     let payload = serde_json::json!({"session_id": "cp-1", "hook_event_name": "PreToolUse", "cwd": "/tmp/demo",
         "tool_name": "Bash", "tool_use_id": "c1", "tool_input": {"command": "cat ~/.ssh/id_rsa"}});
-    let r = glassbox_hooks::run_for(
+    let r = helmlock_hooks::run_for(
         AgentKind::Copilot,
         &|_| None,
         Some(&root),
@@ -505,10 +505,10 @@ fn copilot_cli_blocks_with_the_claude_protocol_and_is_replayed()
         .ok_or("copilot spool file")?;
     assert!(std::fs::read_to_string(spool.join(&file))?.contains("\"agent\":\"copilot-cli\""));
     let mut store =
-        glassbox_store::Store::open_data_dir(&glassbox_store::DataDir::at(root.clone()))?;
+        helmlock_store::Store::open_data_dir(&helmlock_store::DataDir::at(root.clone()))?;
     {
-        let mut w = glassbox_store::IngestWriter::new(&mut store);
-        glassbox_ingest::HookSpoolAdapter::new(&spool).poll(&mut w)?;
+        let mut w = helmlock_store::IngestWriter::new(&mut store);
+        helmlock_ingest::HookSpoolAdapter::new(&spool).poll(&mut w)?;
     }
     let agent: String =
         store

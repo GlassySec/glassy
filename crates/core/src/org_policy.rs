@@ -1,6 +1,6 @@
 //! Signed team policy (Phase C, C8a): an organization's policy, signed by
 //! the team server with the org's policy key, pinned on each laptop at
-//! `glassbox login`. The hook loads it as the **org floor**: no local
+//! `helmlock login`. The hook loads it as the **org floor**: no local
 //! setting can make a rule it decides on weaker. Exemptions loosen a rule
 //! for a project until a time, and only the org can grant them.
 
@@ -46,7 +46,7 @@ pub struct OrgPolicy {
     pub policy: String,
     #[serde(default)]
     pub exemptions: Vec<Exemption>,
-    /// Whether developers may `glassbox pause` enforcement.
+    /// Whether developers may `helmlock pause` enforcement.
     #[serde(default = "yes")]
     pub allow_pause: bool,
     pub created_at: i64,

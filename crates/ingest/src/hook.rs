@@ -1,4 +1,4 @@
-//! The Claude Code hook's write side (`glassbox hook`).
+//! The Claude Code hook's write side (`helmlock hook`).
 //!
 //! Claude Code runs the hook for every configured event and passes a JSON
 //! payload on stdin. The hook must never slow down or break the agent, so it:

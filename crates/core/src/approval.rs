@@ -1,11 +1,11 @@
 //! Informed approvals (Phase C, C3): the request a hook makes when a rule
 //! asks and the agent can't (or won't) prompt, the answer a person gives
-//! through glassbox, and the grants an approval leaves behind.
+//! through helmlock, and the grants an approval leaves behind.
 //!
 //! Requests and answers are files in the protected data directory
 //! (`approvals/`), each under a MAC with the approval key
 //! (`keys/approval.key`). The hook accepts only answers whose MAC verifies,
-//! so only a process that can read the key (`glassbox up`, `glassbox
+//! so only a process that can read the key (`helmlock up`, `helmlock
 //! approve`; self-protection keeps agents away from both) can answer.
 
 use serde::{Deserialize, Serialize};
@@ -81,14 +81,14 @@ pub struct Request {
     pub tool: Option<String>,
     /// The action, redacted and truncated, shown as inert text.
     pub summary: String,
-    /// One sentence of why, built only from glassbox's own facts.
+    /// One sentence of why, built only from helmlock's own facts.
     pub why: String,
     /// Matched rule ids.
     pub rules: Vec<String>,
     /// The decision receipt this request belongs to.
     pub decision_id: String,
-    /// Short code the person types into `glassbox approve`, shown only
-    /// where a person sees it (`glassbox up`'s terminal, the UI, the
+    /// Short code the person types into `helmlock approve`, shown only
+    /// where a person sees it (`helmlock up`'s terminal, the UI, the
     /// notification); never in anything the agent receives.
     pub code: String,
     /// `team`: only an answer signed by the team server counts (C8b).
@@ -124,6 +124,7 @@ pub struct Answer {
 
 fn mac_of<T: Serialize>(key: &[u8], label: &str, value: &T) -> String {
     let body = serde_json::to_vec(value).unwrap_or_default();
+    // Storage identifier from before the rename to helmlock: existing data depends on it. Never rename (docs/RENAMING.md).
     let mut msg = format!("glassbox-approval-{label}\0").into_bytes();
     msg.extend_from_slice(&body);
     hex::encode(crate::ids::hmac_sha256(key, &msg))
@@ -360,6 +361,7 @@ impl TeamAnswer {
     /// documents signed with the same key.
     pub fn signed_bytes(&self) -> String {
         crate::jcs::canonicalize(&serde_json::json!({
+            // Storage identifier from before the rename to helmlock: existing data depends on it. Never rename (docs/RENAMING.md).
             "context": "glassbox-team-approval-v1",
             "org": self.org,
             "device_id": self.device_id,

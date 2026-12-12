@@ -19,7 +19,7 @@
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
-use glassbox_core::{Agent, EventKind, ExitCodeOrigin, Phase, Session, TimestampMs};
+use helmlock_core::{Agent, EventKind, ExitCodeOrigin, Phase, Session, TimestampMs};
 use serde_json::{Value, json};
 
 use super::common::{self, Rec, str_field};
@@ -300,7 +300,7 @@ fn call_event(
     item: &str,
     p: &Value,
     model: Option<String>,
-) -> Option<glassbox_core::Event> {
+) -> Option<helmlock_core::Event> {
     let call_id = str_field(p, "call_id").or_else(|| str_field(p, "id"))?;
     let mut name = str_field(p, "name").unwrap_or(item).to_owned();
     let mut input: Value = match item {
@@ -359,9 +359,9 @@ fn call_event(
             .get("patch")
             .and_then(Value::as_str)
             .and_then(|patch| patch_paths(patch).into_iter().next())
-            .map(|path| glassbox_core::FileChange {
+            .map(|path| helmlock_core::FileChange {
                 path,
-                op: glassbox_core::FileOp::Edit,
+                op: helmlock_core::FileOp::Edit,
                 hunks: Vec::new(),
             })
     } else {
@@ -371,7 +371,7 @@ fn call_event(
     Some(e)
 }
 
-fn output_event(rec: &Rec, p: &Value, blobs: &mut Vec<Blob>) -> Option<glassbox_core::Event> {
+fn output_event(rec: &Rec, p: &Value, blobs: &mut Vec<Blob>) -> Option<helmlock_core::Event> {
     let call_id = str_field(p, "call_id")?;
     let mut e = rec.event(rec.tool_key(call_id, Phase::Result), EventKind::ToolResult);
     e.tool_use_id = Some(call_id.to_owned());
@@ -414,7 +414,7 @@ fn output_event(rec: &Rec, p: &Value, blobs: &mut Vec<Blob>) -> Option<glassbox_
 /// Parse one rollout line in isolation (fuzzing entry point).
 #[doc(hidden)]
 pub fn fuzz_line(bytes: &[u8]) -> Option<Observation> {
-    CodexAdapter::new("/nonexistent-glassbox-fuzz").parse_line(
+    CodexAdapter::new("/nonexistent-helmlock-fuzz").parse_line(
         "fuzz",
         "codex/fuzz.jsonl",
         1,

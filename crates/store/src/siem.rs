@@ -3,7 +3,7 @@
 //! table's rowid) per event type and advances it only after the
 //! destination accepted the batch. Nothing here is on the hook path.
 
-use glassbox_core::siem::{ActionRef, ApprovalRef, EventType, RuleRef, SecurityEvent};
+use helmlock_core::siem::{ActionRef, ApprovalRef, EventType, RuleRef, SecurityEvent};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
@@ -52,7 +52,7 @@ fn base(id: String, kind: EventType, time: i64) -> SecurityEvent {
         id,
         kind: kind.as_str().to_owned(),
         time,
-        product_version: glassbox_core::product::VERSION.to_owned(),
+        product_version: helmlock_core::product::VERSION.to_owned(),
         ..SecurityEvent::default()
     }
 }
@@ -86,7 +86,7 @@ pub fn fetch(
                 let mut e = base(
                     format!(
                         "gbf_{}",
-                        &glassbox_core::ids::sha256_hex(
+                        &helmlock_core::ids::sha256_hex(
                             format!("{event_id}\0{rule_id}").as_bytes()
                         )[..32]
                     ),

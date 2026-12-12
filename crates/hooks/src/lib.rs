@@ -1,4 +1,4 @@
-//! The hook runtime (Phase C, C1a): `glassbox hook` reads an agent's hook
+//! The hook runtime (Phase C, C1a): `helmlock hook` reads an agent's hook
 //! payload, spools it (as before), evaluates policy *before* the action,
 //! replies in the agent's protocol, and writes a receipt.
 //!
@@ -28,15 +28,15 @@ pub mod protect;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use glassbox_core::policy::{
+use helmlock_core::policy::{
     CallSummary, Decision, DecisionReceipt, FailInfo, FailMode, IntegrityReceipt, Phase, PolicyRef,
     Receipt, ReceiptSig, Verdict,
 };
-use glassbox_core::risk::{RiskInput, RuleSet, Seen};
-use glassbox_core::{Event, EventKind};
+use helmlock_core::risk::{RiskInput, RuleSet, Seen};
+use helmlock_core::{Event, EventKind};
 
 /// Spool file for integrity receipts that belong to no session.
-pub const INTEGRITY_SPOOL: &str = "glassbox-integrity.jsonl";
+pub const INTEGRITY_SPOOL: &str = "helmlock-integrity.jsonl";
 /// Internal budget for a decision, far below every agent's hook timeout, so
 /// a slow decision never turns into the agent's own fail-open timeout.
 pub const BUDGET: Duration = Duration::from_secs(2);
@@ -93,9 +93,9 @@ pub(crate) fn append_receipt(root: &Path, file: &str, r: &Receipt) -> Result<(),
     let spool = root.join("spool");
     if !spool.is_dir() {
         std::fs::create_dir_all(&spool)?;
-        glassbox_store::paths::restrict_dir(&spool)?;
+        helmlock_store::paths::restrict_dir(&spool)?;
     }
-    glassbox_ingest::hook::append_line(&spool, file, &r.to_line(), Instant::now() + BUDGET)?;
+    helmlock_ingest::hook::append_line(&spool, file, &r.to_line(), Instant::now() + BUDGET)?;
     Ok(())
 }
 
@@ -133,15 +133,15 @@ pub struct LoadedPolicy {
     pub error: Option<String>,
     /// The organization's policy version in force (team mode, C8a).
     pub org_version: Option<u64>,
-    /// Whether `glassbox pause` may suspend enforcement (the org can forbid it).
+    /// Whether `helmlock pause` may suspend enforcement (the org can forbid it).
     pub allow_pause: bool,
 }
 
 /// The organization's signed policy (`org-policy.json`), cached by sync,
 /// if its signature verifies with the key pinned at login (`team.json`).
 /// A copy that doesn't verify is ignored and reported.
-pub fn org_policy(root: &Path, now: i64) -> Option<glassbox_core::org_policy::OrgPolicy> {
-    match glassbox_store::org::load(root) {
+pub fn org_policy(root: &Path, now: i64) -> Option<helmlock_core::org_policy::OrgPolicy> {
+    match helmlock_store::org::load(root) {
         Ok(doc) => doc,
         Err(why) => {
             let _ = record_integrity(
@@ -169,11 +169,11 @@ pub fn load_policy(root: &Path, now: i64) -> LoadedPolicy {
 /// reports nothing, but layers the policy exactly as the hook does.
 fn load_policy_with(root: &Path, now: i64, quiet: bool) -> LoadedPolicy {
     let org = if quiet {
-        glassbox_store::org::load(root).ok().flatten()
+        helmlock_store::org::load(root).ok().flatten()
     } else {
         org_policy(root, now)
     };
-    let canaries = glassbox_store::canary::with_canaries(root, None).unwrap_or_default();
+    let canaries = helmlock_store::canary::with_canaries(root, None).unwrap_or_default();
     let build = |user: Option<&str>| {
         let user = match user {
             Some(u) => Some(format!("{u}{canaries}")),
@@ -194,7 +194,7 @@ fn load_policy_with(root: &Path, now: i64, quiet: bool) -> LoadedPolicy {
         error,
         org_version: org.as_ref().map(|o| o.version),
         allow_pause: org.as_ref().is_none_or(|o| o.allow_pause)
-            && glassbox_store::managed::current().allow_pause,
+            && helmlock_store::managed::current().allow_pause,
     };
     let user_path = root.join("rules.toml");
     let lkg_path = root.join("policy.lkg.toml");
@@ -243,7 +243,7 @@ fn builtin() -> RuleSet {
 /// Report each distinct policy error once, not on every hook call.
 fn report_fallback(root: &Path, error: &str, now: i64) {
     let marker = root.join("policy.error");
-    let digest = glassbox_core::ids::sha256_hex(error.as_bytes());
+    let digest = helmlock_core::ids::sha256_hex(error.as_bytes());
     if std::fs::read_to_string(&marker).ok().as_deref() != Some(digest.as_str()) {
         let _ = std::fs::write(&marker, &digest);
         if let Ok(id) = random_hex(12) {
@@ -308,7 +308,7 @@ pub fn evaluate_in(
 }
 
 /// [`evaluate_in`], plus one sentence of why (Phase C, C3): the strictest
-/// matched rule's title and explanation, built only from glassbox's own
+/// matched rule's title and explanation, built only from helmlock's own
 /// facts (rule text and the session context), never from agent text.
 pub fn evaluate_explained(
     rules: &RuleSet,
@@ -352,7 +352,7 @@ pub fn evaluate_explained(
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0);
-    let matches: Vec<(String, glassbox_core::policy::RulePolicy, String)> = tags
+    let matches: Vec<(String, helmlock_core::policy::RulePolicy, String)> = tags
         .into_iter()
         .map(|(tag, mut p, layer)| {
             match rules.exemption(&tag.rule_id, action.project.as_deref(), now) {
@@ -364,7 +364,7 @@ pub fn evaluate_explained(
             }
         })
         .collect();
-    (glassbox_core::policy::combine(&matches, action.phase), why)
+    (helmlock_core::policy::combine(&matches, action.phase), why)
 }
 
 /// What the hook decided, before it is rendered for an agent.
@@ -406,7 +406,7 @@ pub fn decide_with(
 ) -> Outcome {
     let (tx, rx) = std::sync::mpsc::channel();
     let spawned = std::thread::Builder::new()
-        .name("glassbox-decide".into())
+        .name("helmlock-decide".into())
         .spawn(move || {
             let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(eval));
             let _ = tx.send(r);
@@ -439,7 +439,7 @@ fn fail_outcome(rules: &RuleSet, action: &Action, paused: bool, reason: String) 
     let closed = mode == FailMode::Closed && strictest.prevents() && !paused;
     let message = if closed {
         format!(
-            "glassbox couldn't check this action ({reason}), and your policy fails closed for {} rules. Run `glassbox doctor`, or ask the user to run `glassbox pause` to suspend enforcement.",
+            "helmlock couldn't check this action ({reason}), and your policy fails closed for {} rules. Run `helmlock doctor`, or ask the user to run `helmlock pause` to suspend enforcement.",
             strictest.as_str()
         )
     } else {
@@ -480,7 +480,7 @@ pub fn summarize(e: &Event) -> String {
     .or_else(|| e.text.clone())
     .or_else(|| e.tool_name.clone())
     .unwrap_or_default();
-    let red = glassbox_core::redact::redact(&raw).into_owned();
+    let red = helmlock_core::redact::redact(&raw).into_owned();
     let mut out: String = red
         .chars()
         .filter(|c| !c.is_control())
@@ -530,22 +530,22 @@ pub fn receipt(
     };
     if r.decision.prevents()
         && let Some(key) = root.and_then(|d| {
-            glassbox_store::ledger::read_signing_key(
-                &glassbox_store::DataDir::at(d).signing_key_path(),
+            helmlock_store::ledger::read_signing_key(
+                &helmlock_store::DataDir::at(d).signing_key_path(),
             )
         })
         && let Some(bytes) = r.signed_bytes()
     {
         use ed25519_dalek::Signer;
         r.sig = Some(ReceiptSig {
-            key_id: glassbox_core::ledger::key_id(&key.verifying_key()),
+            key_id: helmlock_core::ledger::key_id(&key.verifying_key()),
             ed25519: hex::encode(key.sign(bytes.as_bytes()).to_bytes()),
         });
     }
     Ok(r)
 }
 
-/// What the `glassbox hook` process should print and exit with.
+/// What the `helmlock hook` process should print and exit with.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Reply {
     pub stdout: Vec<u8>,
@@ -575,7 +575,7 @@ pub fn run(root: Option<&Path>, payload: &[u8], now: i64, started: Instant) -> R
 /// written outside the hook, such as an approval's answer).
 pub fn agent_spool_name(agent: &str, session: &str) -> String {
     match agents::AgentKind::parse(agent) {
-        Some(agents::AgentKind::ClaudeCode) | None => glassbox_ingest::hook::spool_file_name(
+        Some(agents::AgentKind::ClaudeCode) | None => helmlock_ingest::hook::spool_file_name(
             serde_json::json!({ "session_id": session })
                 .to_string()
                 .as_bytes(),
@@ -623,7 +623,7 @@ pub fn run_for(
 pub const TIME_LIMIT_MARGIN: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// [`run_for`] for a hook the agent gives `time_limit` to finish (the
-/// pre-tool timeout `glassbox install` wrote). An approval never waits past
+/// pre-tool timeout `helmlock install` wrote). An approval never waits past
 /// it: most agents kill a hook at its timeout and then let the action run.
 #[allow(clippy::too_many_arguments)]
 pub fn run_limited(
@@ -637,13 +637,13 @@ pub fn run_limited(
 ) -> Reply {
     use agents::AgentKind;
     let wait_until = time_limit.map(|t| started + t.saturating_sub(TIME_LIMIT_MARGIN));
-    let deadline = started + glassbox_ingest::hook::DEADLINE;
+    let deadline = started + helmlock_ingest::hook::DEADLINE;
     let value: serde_json::Value =
         serde_json::from_slice(payload).unwrap_or(serde_json::Value::Null);
     let agent = agents::identify(installed, &value, env);
-    let mut spool_line = glassbox_ingest::hook::spool_line(payload, now);
+    let mut spool_line = helmlock_ingest::hook::spool_line(payload, now);
     let spool_file = if agent == AgentKind::ClaudeCode {
-        glassbox_ingest::hook::spool_file_name(payload)
+        helmlock_ingest::hook::spool_file_name(payload)
     } else {
         // Tag the line, so the importer never reads it as Claude Code's.
         if let Ok(serde_json::Value::Object(mut m)) =
@@ -671,9 +671,9 @@ pub fn run_limited(
             || (std::fs::create_dir_all(&spool).is_ok()
                 // Only when created: on Windows this spawns `icacls`, far too
                 // slow to run on every tool call.
-                && glassbox_store::paths::restrict_dir(&spool).is_ok());
+                && helmlock_store::paths::restrict_dir(&spool).is_ok());
         if ready {
-            let _ = glassbox_ingest::hook::append_line(&spool, &spool_file, &spool_line, deadline);
+            let _ = helmlock_ingest::hook::append_line(&spool, &spool_file, &spool_line, deadline);
         }
     }
     if !agent.enforces() {
@@ -787,7 +787,7 @@ pub fn run_limited(
         decision = Some((r.id.clone(), r.call.summary.clone()));
         let _ = append_receipt(root, &spool_file, &Receipt::Decision(Box::new(r)));
     }
-    // An enforced ask (Phase C, C3): ask a person through glassbox unless
+    // An enforced ask (Phase C, C3): ask a person through helmlock unless
     // the agent prompts itself.
     if outcome.enforced
         && outcome.verdict.decision == Decision::Ask
@@ -810,7 +810,7 @@ pub fn run_limited(
                     .iter()
                     .map(|r| r.id.clone())
                     .collect::<Vec<_>>(),
-            ) == glassbox_core::policy::AskVia::Native
+            ) == helmlock_core::policy::AskVia::Native
                 && agents::native_ask(agent, &value, payload),
             team: rules.ask_via(
                 &outcome
@@ -819,8 +819,8 @@ pub fn run_limited(
                     .iter()
                     .map(|r| r.id.clone())
                     .collect::<Vec<_>>(),
-            ) == glassbox_core::policy::AskVia::Team
-                && glassbox_store::org::pinned_key(root).is_some(),
+            ) == helmlock_core::policy::AskVia::Team
+                && helmlock_store::org::pinned_key(root).is_some(),
             settings: rules.approvals(),
             wait_until,
         };
@@ -872,14 +872,14 @@ fn render(
     }
 }
 
-/// For `glassbox policy test`: decide `payload` without spooling or
+/// For `helmlock policy test`: decide `payload` without spooling or
 /// recording anything. Returns the action, the outcome and the reply.
 pub fn simulate(
     root: Option<&Path>,
     payload: &[u8],
     now: i64,
 ) -> Option<(Action, Outcome, Reply, &'static str)> {
-    let line = glassbox_ingest::hook::spool_line(payload, now);
+    let line = helmlock_ingest::hook::spool_line(payload, now);
     let action = claude::action(&line)?;
     let policy = match root {
         Some(r) => load_policy_with(r, now, true),

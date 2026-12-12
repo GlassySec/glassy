@@ -1,5 +1,11 @@
 blank_issues_enabled: false
 contact_links:
   - name: Report a security vulnerability (privately)
-    url: https://github.com/momo774/glassbox-agent/security/advisories/new
-    about: Please don't open a public issue for security problems. See SECURITY.md.
+    url: https://github.com/helmlock/helmlock/security/advisories/new
+    about: Please don't open a public issue for security problems. See SECURITY.md (or email security@helmlock.dev).
+  - name: Documentation
+    url: https://helmlock.dev/docs
+    about: How to install, configure and use helmlock.
+  - name: Support
+    url: mailto:support@helmlock.dev
+    about: Questions that aren't bug reports or feature requests.

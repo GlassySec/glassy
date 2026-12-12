@@ -33,7 +33,7 @@ export function TeamApprovalsPage() {
         </header>
         {pending.length === 0 ? (
           <EmptyState icon={<ShieldCheck />} title="Nothing waiting">
-            Requests appear here while a teammate&apos;s `glassbox up` runs.
+            Requests appear here while a teammate&apos;s `helmlock up` runs.
           </EmptyState>
         ) : (
           <ul className="space-y-4">

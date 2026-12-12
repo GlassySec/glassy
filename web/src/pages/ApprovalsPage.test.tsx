@@ -69,7 +69,7 @@ describe("approvals page", () => {
     await waitFor(() => expect(screen.getByText("Nothing waiting")).toBeTruthy());
 
     const post = calls.find((c) => c.method === "POST");
-    expect(post?.headers.get("X-Glassbox-Csrf")).toBe("tok");
+    expect(post?.headers.get("X-Helmlock-Csrf")).toBe("tok");
     expect(post?.body).toEqual({ verdict: "approved", scope: "session", automated: false });
   });
 });

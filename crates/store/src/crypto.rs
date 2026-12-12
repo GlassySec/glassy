@@ -113,6 +113,7 @@ impl MasterKey {
     /// Make a new organization key; returns it and its wrapped form.
     pub fn new_org_key(&self, org: &str) -> Result<(OrgCipher, Vec<u8>), Error> {
         let key: [u8; KEY_LEN] = random()?;
+        // Storage identifier from before the rename to helmlock: existing data depends on it. Never rename (docs/RENAMING.md).
         let wrapped = seal(&self.0, &format!("glassbox:org-key:{org}"), &key)?;
         Ok((
             OrgCipher {
@@ -125,6 +126,7 @@ impl MasterKey {
 
     /// Unwrap an organization key stored by [`MasterKey::new_org_key`].
     pub fn unwrap_org_key(&self, org: &str, wrapped: &[u8]) -> Result<OrgCipher, Error> {
+        // Storage identifier from before the rename to helmlock: existing data depends on it. Never rename (docs/RENAMING.md).
         let key = open(&self.0, &format!("glassbox:org-key:{org}"), wrapped)?;
         let key: [u8; KEY_LEN] = key
             .try_into()
@@ -152,6 +154,7 @@ impl std::fmt::Debug for OrgCipher {
 
 impl OrgCipher {
     fn aad(&self, purpose: &str, id: &str) -> String {
+        // Storage identifier from before the rename to helmlock: existing data depends on it. Never rename (docs/RENAMING.md).
         format!("glassbox:{purpose}:{}:{id}", self.org)
     }
     /// Encrypt `plain`, bound to this org, `purpose` and `id`.

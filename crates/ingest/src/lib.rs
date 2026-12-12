@@ -14,7 +14,7 @@ pub mod watch;
 
 use std::path::PathBuf;
 
-use glassbox_core::{Agent, Event, Session, Source, TokenUsage};
+use helmlock_core::{Agent, Event, Session, Source, TokenUsage};
 
 pub use adapters::claude_code::ClaudeCodeAdapter;
 pub use adapters::claude_hook::HookSpoolAdapter;
@@ -63,7 +63,7 @@ pub struct Blob {
 impl Blob {
     pub fn new(bytes: Vec<u8>) -> Self {
         Self {
-            hash: glassbox_core::ids::sha256_hex(&bytes),
+            hash: helmlock_core::ids::sha256_hex(&bytes),
             bytes,
         }
     }
@@ -97,7 +97,7 @@ pub struct Observation {
     pub tools: Vec<ToolInfo>,
     /// Enforcement receipts (decisions, integrity events) from the hook
     /// spool (Phase C). The store records them and the ledger chains them.
-    pub receipts: Vec<glassbox_core::policy::Receipt>,
+    pub receipts: Vec<helmlock_core::policy::Receipt>,
     /// Tool calls a pre-execution hook saw, as `(session id, tool_use_id)`
     /// (Phase C, C4b): a transcript call without one is an enforcement gap.
     pub hooked_calls: Vec<(String, String)>,
@@ -107,16 +107,16 @@ pub struct Observation {
 /// `tool.description` or an MCP connection event).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ToolInfo {
-    pub agent: glassbox_core::Agent,
+    pub agent: helmlock_core::Agent,
     /// MCP server name; `None` for built-in tools.
     pub server: Option<String>,
     /// Tool name; `None` for server-level information (a version).
     pub tool: Option<String>,
     pub server_version: Option<String>,
     pub description: Option<String>,
-    pub timestamp: glassbox_core::TimestampMs,
+    pub timestamp: helmlock_core::TimestampMs,
     /// The event this was reported with, if any (findings attach to it).
-    pub event_id: Option<glassbox_core::EventId>,
+    pub event_id: Option<helmlock_core::EventId>,
 }
 
 /// Receives observations from an adapter. The store implements this.
@@ -165,7 +165,7 @@ impl PollStats {
 ///   [`PollStats`] and logged with `tracing::warn!`, then skipped.
 /// - Be incremental: only read data not yet consumed, using the cursors the
 ///   [`ObservationSink`] persists.
-/// - Derive [`glassbox_core::DedupeKey`]s from cross-source ids where they
+/// - Derive [`helmlock_core::DedupeKey`]s from cross-source ids where they
 ///   exist so the same action from two sources merges into one event.
 pub trait SourceAdapter {
     /// Stable adapter name, e.g. `"claude_code_transcripts"`.

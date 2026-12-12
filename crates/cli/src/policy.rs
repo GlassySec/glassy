@@ -1,11 +1,11 @@
-//! `glassbox pause` / `resume` and `glassbox policy test` (Phase C, C1a).
+//! `helmlock pause` / `resume` and `helmlock policy test` (Phase C, C1a).
 
 use std::process::ExitCode;
 use std::time::Duration;
 
 use anyhow::{Context, bail};
 use clap::Subcommand;
-use glassbox_store::DataDir;
+use helmlock_store::DataDir;
 use serde_json::json;
 
 fn now_ms() -> i64 {
@@ -37,17 +37,17 @@ pub fn parse_duration(s: &str) -> Result<Duration, String> {
 pub fn pause(for_: Option<String>, reason: Option<String>) -> anyhow::Result<ExitCode> {
     let dir = DataDir::resolve()?;
     dir.ensure()?;
-    if !glassbox_hooks::load_policy(dir.root(), now_ms()).allow_pause {
+    if !helmlock_hooks::load_policy(dir.root(), now_ms()).allow_pause {
         bail!("your organization's policy doesn't allow pausing enforcement");
     }
     let duration = match for_ {
         Some(s) => parse_duration(&s).map_err(anyhow::Error::msg)?,
-        None => glassbox_hooks::pause::DEFAULT_PAUSE,
+        None => helmlock_hooks::pause::DEFAULT_PAUSE,
     };
-    if duration > glassbox_hooks::pause::MAX_PAUSE {
+    if duration > helmlock_hooks::pause::MAX_PAUSE {
         eprintln!("note: pauses last at most 24 hours; pausing for 24 hours.");
     }
-    let p = glassbox_hooks::pause::start(
+    let p = helmlock_hooks::pause::start(
         dir.root(),
         now_ms(),
         duration,
@@ -55,15 +55,15 @@ pub fn pause(for_: Option<String>, reason: Option<String>) -> anyhow::Result<Exi
     )
     .context("pausing enforcement")?;
     println!(
-        "Enforcement paused until {} (UTC). Recording continues; receipts say what would have happened. `glassbox resume` ends it early.",
-        glassbox_core::time::format_rfc3339_utc(p.until)
+        "Enforcement paused until {} (UTC). Recording continues; receipts say what would have happened. `helmlock resume` ends it early.",
+        helmlock_core::time::format_rfc3339_utc(p.until)
     );
     Ok(ExitCode::SUCCESS)
 }
 
 pub fn resume() -> anyhow::Result<ExitCode> {
     let dir = DataDir::resolve()?;
-    if glassbox_hooks::pause::resume(dir.root(), now_ms())? {
+    if helmlock_hooks::pause::resume(dir.root(), now_ms())? {
         println!("Enforcement resumed.");
     } else {
         println!("Enforcement wasn't paused.");
@@ -184,10 +184,10 @@ fn test(
     };
     let dir = DataDir::resolve().ok();
     let Some((_, outcome, reply, source)) =
-        glassbox_hooks::simulate(dir.as_ref().map(|d| d.root()), &bytes, now_ms())
+        helmlock_hooks::simulate(dir.as_ref().map(|d| d.root()), &bytes, now_ms())
     else {
         bail!(
-            "that payload isn't an action glassbox decides on (PreToolUse, PostToolUse or UserPromptSubmit)"
+            "that payload isn't an action helmlock decides on (PreToolUse, PostToolUse or UserPromptSubmit)"
         );
     };
     let v = &outcome.verdict;
@@ -201,7 +201,7 @@ fn test(
         }
     );
     println!("Policy:   {source}");
-    if let Some(Ok(Some(org))) = dir.as_ref().map(|d| glassbox_store::org::load(d.root())) {
+    if let Some(Ok(Some(org))) = dir.as_ref().map(|d| helmlock_store::org::load(d.root())) {
         println!(
             "Org:      {} policy version {} (a floor: local settings can't weaken it)",
             org.org, org.version
@@ -229,7 +229,7 @@ fn test(
             String::from_utf8_lossy(&reply.stdout).trim_end()
         );
     }
-    use glassbox_core::policy::Decision;
+    use helmlock_core::policy::Decision;
     Ok(ExitCode::from(match (outcome.enforced, v.decision) {
         (true, Decision::Block) => 2,
         (true, Decision::Ask) => 1,
@@ -237,8 +237,8 @@ fn test(
     }))
 }
 
-/// `glassbox hook-fields`: the event names and field names (never values)
-/// glassbox has received from an agent's hooks, so a maintainer can confirm
+/// `helmlock hook-fields`: the event names and field names (never values)
+/// helmlock has received from an agent's hooks, so a maintainer can confirm
 /// the payload format against real agents without sharing any data.
 pub fn hook_fields(agent: Option<String>) -> anyhow::Result<ExitCode> {
     use std::collections::{BTreeMap, BTreeSet};
@@ -296,11 +296,11 @@ pub fn hook_fields(agent: Option<String>) -> anyhow::Result<ExitCode> {
     }
     if by_event.is_empty() {
         println!(
-            "No hook payloads recorded yet. Install the hooks (`glassbox install`), use the agent, then run this again."
+            "No hook payloads recorded yet. Install the hooks (`helmlock install`), use the agent, then run this again."
         );
         return Ok(ExitCode::SUCCESS);
     }
-    println!("Field names only (no values) of the hook payloads glassbox received:");
+    println!("Field names only (no values) of the hook payloads helmlock received:");
     for ((who, event), fields) in by_event {
         println!("\n{who} {event}:");
         for f in fields {

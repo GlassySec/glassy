@@ -3,10 +3,10 @@
 //! Each organization has a policy key: an Ed25519 seed sealed with the
 //! organization's data key (itself wrapped by the master key). Every
 //! published version is a signed [`OrgPolicy`] document; laptops pin the
-//! public key at `glassbox login` and accept only documents it signed.
+//! public key at `helmlock login` and accept only documents it signed.
 
 use ed25519_dalek::SigningKey;
-use glassbox_core::org_policy::{Exemption, OrgPolicy};
+use helmlock_core::org_policy::{Exemption, OrgPolicy};
 
 use super::{Control, now_ms, random_hex};
 use crate::Error;
@@ -128,7 +128,7 @@ impl Control {
         allow_pause: bool,
         by: Option<&str>,
     ) -> Result<OrgPolicy, Error> {
-        glassbox_core::risk::RuleSet::load_layers(Some(policy), None)
+        helmlock_core::risk::RuleSet::load_layers(Some(policy), None)
             .map_err(|e| Error::Db(format!("the policy doesn't load: {e}")))?;
         let now = now_ms();
         let prev = self.current_policy(org)?;
@@ -162,7 +162,7 @@ impl Control {
                 "an exemption lasts between now and 90 days".into(),
             ));
         }
-        let rules = glassbox_core::risk::RuleSet::load_layers(
+        let rules = helmlock_core::risk::RuleSet::load_layers(
             self.current_policy(org)?
                 .as_ref()
                 .map(|p| p.policy.as_str()),

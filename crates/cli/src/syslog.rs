@@ -9,7 +9,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
-use glassbox_core::siem::{self, SecurityEvent};
+use helmlock_core::siem::{self, SecurityEvent};
 
 use crate::sinks::{Outcome, SinkConfig};
 

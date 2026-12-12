@@ -10,12 +10,12 @@ use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use glassbox_ingest::ClaudeCodeAdapter;
-use glassbox_server::team::{self, TeamConfig, TeamState};
-use glassbox_store::crypto::MasterKey;
-use glassbox_store::sync::{self, Cursor};
-use glassbox_store::team::{Control, DestinationKind, DevicePoll, Role};
-use glassbox_store::{DataDir, IngestWriter, Store};
+use helmlock_ingest::ClaudeCodeAdapter;
+use helmlock_server::team::{self, TeamConfig, TeamState};
+use helmlock_store::crypto::MasterKey;
+use helmlock_store::sync::{self, Cursor};
+use helmlock_store::team::{Control, DestinationKind, DevicePoll, Role};
+use helmlock_store::{DataDir, IngestWriter, Store};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -172,8 +172,8 @@ fn new_findings_reach_slack_webhooks_and_otlp_once() -> R {
     let secret = secret.ok_or("webhook secret")?;
     ctl.add_destination(&org, DestinationKind::Otlp, &format!("{base}/v1/logs"), 0)?;
     // Stored encrypted.
-    let raw = glassbox_store::db::Db::query(
-        &glassbox_store::pg::PgDb::connect(&pg.url, &org)?,
+    let raw = helmlock_store::db::Db::query(
+        &helmlock_store::pg::PgDb::connect(&pg.url, &org)?,
         "SELECT count(*) FROM glassbox_control.org_destinations WHERE position('127.0.0.1' in encode(sealed_url, 'escape')) > 0",
         &[],
     )?;
@@ -240,10 +240,10 @@ fn new_findings_reach_slack_webhooks_and_otlp_once() -> R {
             .map(|(_, v)| v.clone())
             .unwrap_or_default()
     };
-    let ts: i64 = header(hook[0], "x-glassbox-timestamp").parse()?;
+    let ts: i64 = header(hook[0], "x-helmlock-timestamp").parse()?;
     assert_eq!(
-        header(hook[0], "x-glassbox-signature"),
-        glassbox_server::alerts::signature(&secret, ts, &hook[0].body)
+        header(hook[0], "x-helmlock-signature"),
+        helmlock_server::alerts::signature(&secret, ts, &hook[0].body)
     );
     let finding = &serde_json::from_str::<Value>(&hook[0].body)?["finding"];
     assert!(

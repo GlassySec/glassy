@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use glassbox_core::{Severity, TokenUsage};
+use helmlock_core::{Severity, TokenUsage};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -81,7 +81,7 @@ pub struct EventView {
     pub raw: Option<RawView>,
     /// Why the event is risky, highest severity first. The OWASP ids are
     /// not yet verified against the official list.
-    pub risks: Vec<glassbox_core::RiskTag>,
+    pub risks: Vec<helmlock_core::RiskTag>,
     /// Event model v2 (see `docs/event-schema.md`).
     pub trace_id: Option<String>,
     pub span_id: Option<String>,
@@ -136,7 +136,7 @@ pub struct RiskItem {
     pub tool_name: Option<String>,
     /// What the event was, in one line (redacted preview).
     pub summary: String,
-    pub risk: glassbox_core::RiskTag,
+    pub risk: helmlock_core::RiskTag,
 }
 
 /// A file and how agents touched it.
@@ -172,7 +172,7 @@ pub struct FirstSeen {
     pub session_title: Option<String>,
 }
 
-/// Cheap ledger statistics (no hashing; `glassbox verify` does that).
+/// Cheap ledger statistics (no hashing; `helmlock verify` does that).
 #[derive(Debug, Clone, Serialize)]
 pub struct LedgerStats {
     pub records: i64,
@@ -214,7 +214,7 @@ pub struct Overview {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct ChainStep {
-    pub relation: glassbox_core::chain::Relation,
+    pub relation: helmlock_core::chain::Relation,
     pub why: String,
     pub event: EventView,
 }
@@ -289,10 +289,10 @@ fn u(n: i64) -> u64 {
     u64::try_from(n).unwrap_or(0)
 }
 
-fn confidence(r: &Row, i: usize) -> Result<Option<glassbox_core::injection::Confidence>, Error> {
+fn confidence(r: &Row, i: usize) -> Result<Option<helmlock_core::injection::Confidence>, Error> {
     Ok(r.opt_text(i)?
         .as_deref()
-        .and_then(glassbox_core::injection::Confidence::parse))
+        .and_then(helmlock_core::injection::Confidence::parse))
 }
 
 fn session_row(r: &Row) -> Result<SessionSummary, Error> {
@@ -461,8 +461,8 @@ pub fn session_events(
     }))
 }
 
-fn tag_row(r: &Row, at: usize) -> Result<glassbox_core::RiskTag, Error> {
-    Ok(glassbox_core::RiskTag {
+fn tag_row(r: &Row, at: usize) -> Result<helmlock_core::RiskTag, Error> {
+    Ok(helmlock_core::RiskTag {
         rule_id: r.text(at)?,
         severity: Severity::from_rank(r.int(at + 1)?),
         title: r.text(at + 2)?,
@@ -481,7 +481,7 @@ fn attach_risks(db: &dyn Db, session_id: &str, events: &mut [EventView]) -> Resu
     if !events.iter().any(|e| e.risk_max != Severity::None) {
         return Ok(());
     }
-    let mut by_event: HashMap<String, Vec<glassbox_core::RiskTag>> = HashMap::new();
+    let mut by_event: HashMap<String, Vec<helmlock_core::RiskTag>> = HashMap::new();
     for r in db.query(
         &format!(
             "SELECT t.event_id, {TAG_COLS}
@@ -823,7 +823,7 @@ pub fn overview(db: &dyn Db, since: i64) -> Result<Overview, Error> {
 
 /// The causal chain of one event, or `None` if the event doesn't exist.
 pub fn event_chain(db: &dyn Db, event_id: &str) -> Result<Option<Chain>, Error> {
-    use glassbox_core::chain::{Node, Relation, Step, build};
+    use helmlock_core::chain::{Node, Relation, Step, build};
     let Some(session_id) = db
         .query_one(
             "SELECT session_id FROM events WHERE id = ?1",
@@ -851,7 +851,7 @@ pub fn event_chain(db: &dyn Db, event_id: &str) -> Result<Option<Chain>, Error> 
         .map(|r| {
             let id = r.text(0)?;
             Ok(Node {
-                kind: glassbox_core::EventKind::parse(&r.text(1)?).unwrap_or(glassbox_core::EventKind::System),
+                kind: helmlock_core::EventKind::parse(&r.text(1)?).unwrap_or(helmlock_core::EventKind::System),
                 parent_id: r.opt_text(2)?,
                 agent_id: r.opt_text(3)?,
                 rules: rules.remove(&id).unwrap_or_default(),

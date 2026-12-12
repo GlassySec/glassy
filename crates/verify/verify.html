@@ -2,9 +2,9 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-ot2K7Lm3w+H5OxxBdVFQlH1oxhRtb59MeuCSKVhm7+M='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-eSDDPlLtKwXPj8P7GOWlmp+4E+7ot+ga+Raf9JtjsL4='; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>glassbox evidence verifier</title>
+<title>helmlock evidence verifier</title>
 <style>
 body { font: 15px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto; padding: 0 1rem; color: #1b1b1f; }
 #result { margin-top: 1.5rem; padding: 1rem; border-radius: 8px; background: #f3f3f6; white-space: pre-wrap; }
@@ -12,13 +12,13 @@ body { font: 15px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto
 </style>
 </head>
 <body>
-<h1>Verify a glassbox evidence bundle</h1>
-<p>Choose an <code>evidence.json</code> file exported with <code>glassbox evidence export</code>. It's checked here, in your browser, with WebCrypto: nothing is uploaded, and this page makes no network requests. The format is described in glassbox's <code>docs/evidence-format.md</code>.</p>
+<h1>Verify a helmlock evidence bundle</h1>
+<p>Choose an <code>evidence.json</code> file exported with <code>helmlock evidence export</code>. It's checked here, in your browser, with WebCrypto: nothing is uploaded, and this page makes no network requests. The format is described in helmlock's <code>docs/evidence-format.md</code>.</p>
 <input type="file" id="file" accept=".json,application/json">
 <div id="result">No bundle checked yet.</div>
 <script>
 "use strict";
-// glassbox evidence verifier (docs/evidence-format.md). Runs entirely in
+// helmlock evidence verifier (docs/evidence-format.md). Runs entirely in
 // this page: the bundle is read locally and nothing is uploaded.
 (function () {
   const enc = new TextEncoder();
@@ -49,7 +49,8 @@ body { font: 15px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto
   }
   async function verifyBundle(b) {
     const m = b && b.manifest;
-    if (!m || m.format !== "glassbox-evidence") throw new Error("not a glassbox evidence bundle");
+    // "glassbox-evidence": bundles exported before the rename keep verifying.
+    if (!m || (m.format !== "helmlock-evidence" && m.format !== "glassbox-evidence")) throw new Error("not a helmlock evidence bundle");
     if (m.version !== 1) throw new Error("unsupported bundle version");
     const keyBytes = unhex(m.device_key);
     const keyId = (await sha256Bytes(keyBytes)).slice(0, 16);
@@ -110,7 +111,7 @@ body { font: 15px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 3rem auto
   async function sha256Bytes(bytes) {
     return hex(await crypto.subtle.digest("SHA-256", bytes));
   }
-  globalThis.glassboxVerify = verifyBundle;
+  globalThis.helmlockVerify = verifyBundle;
   if (typeof document !== "undefined" && document.getElementById("file")) {
     const out = document.getElementById("result");
     document.getElementById("file").addEventListener("change", async (ev) => {

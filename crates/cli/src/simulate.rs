@@ -1,4 +1,4 @@
-//! `glassbox policy simulate`, `policy preset` and `policy set` (Phase C,
+//! `helmlock policy simulate`, `policy preset` and `policy set` (Phase C,
 //! C6). The simulator replays the recorded history through a candidate
 //! policy; `preset` and `set` change `rules.toml` (keeping its comments and
 //! a backup), only after the candidate loads cleanly.
@@ -10,11 +10,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, bail};
-use glassbox_core::policy::Decision;
-use glassbox_core::policy_text::{with_decision, with_preset};
-use glassbox_core::risk::{RuleSet, presets};
-use glassbox_store::simulate::{Simulation, simulate};
-use glassbox_store::{DataDir, Store};
+use helmlock_core::policy::Decision;
+use helmlock_core::policy_text::{with_decision, with_preset};
+use helmlock_core::risk::{RuleSet, presets};
+use helmlock_store::simulate::{Simulation, simulate};
+use helmlock_store::{DataDir, Store};
 
 fn now_ms() -> i64 {
     std::time::SystemTime::now()
@@ -39,10 +39,10 @@ fn write_rules(dir: &DataDir, src: &str) -> anyhow::Result<()> {
         .with_context(|| format!("creating {}", dir.root().display()))?;
     let path = rules_path(dir);
     if path.exists() {
-        let stamp = glassbox_core::time::format_rfc3339_utc(now_ms()).replace(['-', ':'], "");
+        let stamp = helmlock_core::time::format_rfc3339_utc(now_ms()).replace(['-', ':'], "");
         let backup = dir
             .root()
-            .join(format!("rules.toml.glassbox-backup-{stamp}"));
+            .join(format!("rules.toml.helmlock-backup-{stamp}"));
         std::fs::copy(&path, &backup).with_context(|| format!("backing up {}", path.display()))?;
     }
     let tmp = dir.root().join("rules.toml.tmp");
@@ -54,7 +54,7 @@ fn write_rules(dir: &DataDir, src: &str) -> anyhow::Result<()> {
 fn run_simulation(src: &str, days: Option<u64>) -> anyhow::Result<Simulation> {
     let dir = DataDir::resolve()?;
     let full =
-        glassbox_store::canary::with_canaries(dir.root(), Some(src.to_owned())).unwrap_or_default();
+        helmlock_store::canary::with_canaries(dir.root(), Some(src.to_owned())).unwrap_or_default();
     let rules = RuleSet::load(Some(&full)).map_err(|e| anyhow::anyhow!("{e}"))?;
     let db = dir.db_path();
     if !db.exists() {
@@ -67,7 +67,7 @@ fn run_simulation(src: &str, days: Option<u64>) -> anyhow::Result<Simulation> {
 
 fn print_simulation(sim: &Simulation) {
     if sim.events == 0 {
-        println!("Nothing recorded to replay yet (run `glassbox import` or `glassbox up`).");
+        println!("Nothing recorded to replay yet (run `helmlock import` or `helmlock up`).");
         return;
     }
     println!(
@@ -93,7 +93,7 @@ fn print_simulation(sim: &Simulation) {
         for e in r.examples.iter().take(3) {
             println!(
                 "         {}  {}  {}",
-                glassbox_core::time::format_rfc3339_utc(e.ts),
+                helmlock_core::time::format_rfc3339_utc(e.ts),
                 e.session_id,
                 e.summary
             );
@@ -104,7 +104,7 @@ fn print_simulation(sim: &Simulation) {
     );
 }
 
-/// `glassbox policy simulate`.
+/// `helmlock policy simulate`.
 pub fn simulate_cmd(
     policy: Option<PathBuf>,
     preset: Option<String>,
@@ -137,7 +137,7 @@ pub fn simulate_cmd(
     Ok(ExitCode::SUCCESS)
 }
 
-/// `glassbox policy preset [NAME] [--dry-run]`.
+/// `helmlock policy preset [NAME] [--dry-run]`.
 pub fn preset_cmd(name: Option<String>, dry_run: bool) -> anyhow::Result<ExitCode> {
     let Some(name) = name else {
         for p in presets() {
@@ -146,11 +146,11 @@ pub fn preset_cmd(name: Option<String>, dry_run: bool) -> anyhow::Result<ExitCod
                 p.name, p.summary, p.does_not_stop
             );
         }
-        println!("Switch with `glassbox policy preset <name>` (it shows the simulation first).");
+        println!("Switch with `helmlock policy preset <name>` (it shows the simulation first).");
         return Ok(ExitCode::SUCCESS);
     };
     let Some(p) = presets().into_iter().find(|p| p.name == name) else {
-        bail!("unknown preset {name:?}; `glassbox policy preset` lists them");
+        bail!("unknown preset {name:?}; `helmlock policy preset` lists them");
     };
     let dir = DataDir::resolve()?;
     let src = with_preset(&current_rules(&dir), &name);
@@ -179,12 +179,12 @@ fn print_refresh() {
     }
     if !any {
         println!(
-            "No agent has glassbox's hooks yet: run `glassbox install` so this policy decides before tool calls."
+            "No agent has helmlock's hooks yet: run `helmlock install` so this policy decides before tool calls."
         );
     }
 }
 
-/// `glassbox policy set RULE DECISION`.
+/// `helmlock policy set RULE DECISION`.
 pub fn set_cmd(rule: &str, decision: &str) -> anyhow::Result<ExitCode> {
     if Decision::parse(decision).is_none() {
         bail!("the decision must be observe, warn, guide, ask or block");
@@ -192,7 +192,7 @@ pub fn set_cmd(rule: &str, decision: &str) -> anyhow::Result<ExitCode> {
     let dir = DataDir::resolve()?;
     let src = with_decision(&current_rules(&dir), rule, decision);
     let checked =
-        glassbox_store::canary::with_canaries(dir.root(), Some(src.clone())).unwrap_or_default();
+        helmlock_store::canary::with_canaries(dir.root(), Some(src.clone())).unwrap_or_default();
     RuleSet::load(Some(&checked)).map_err(|e| anyhow::anyhow!("not changed: {e}"))?;
     write_rules(&dir, &src)?;
     println!(

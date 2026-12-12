@@ -3,8 +3,8 @@
 
 use std::path::PathBuf;
 
-use glassbox_ingest::otlp::OtlpSpoolAdapter;
-use glassbox_ingest::{
+use helmlock_ingest::otlp::OtlpSpoolAdapter;
+use helmlock_ingest::{
     CodexAdapter, CursorAdapter, GeminiAdapter, IngestError, ObservationSink, PollStats,
 };
 
@@ -12,7 +12,7 @@ pub struct OtherAgents {
     codex: Option<CodexAdapter>,
     gemini: Option<GeminiAdapter>,
     cursor: Option<CursorAdapter>,
-    /// OpenTelemetry data received by `glassbox up`.
+    /// OpenTelemetry data received by `helmlock up`.
     otlp: Option<OtlpSpoolAdapter>,
 }
 
@@ -39,7 +39,7 @@ impl OtherAgents {
 
     /// Also read the OTLP spool under the data dir's `spool` directory.
     pub fn with_otlp(mut self, spool: &std::path::Path) -> Self {
-        self.otlp = Some(OtlpSpoolAdapter::new(glassbox_ingest::otlp::spool_dir(
+        self.otlp = Some(OtlpSpoolAdapter::new(helmlock_ingest::otlp::spool_dir(
             spool,
         )));
         self

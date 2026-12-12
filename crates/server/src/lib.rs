@@ -30,7 +30,7 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
-use glassbox_store::{Backend, ReadStore, SqliteBackend};
+use helmlock_store::{Backend, ReadStore, SqliteBackend};
 use serde::Deserialize;
 use serde_json::json;
 
@@ -86,7 +86,7 @@ impl AppState {
         Ok(Self(Arc::new(Inner {
             backend,
             token,
-            cookie_name: format!("glassbox_{port}"),
+            cookie_name: format!("helmlock_{port}"),
             cookie_value: random_hex(32)?,
             port,
             data_root: None,
@@ -132,8 +132,8 @@ impl Backend for NoAccess {
     fn kind(&self) -> &'static str {
         "none"
     }
-    fn reader(&self) -> Result<Box<dyn ReadStore>, glassbox_store::Error> {
-        Err(glassbox_store::Error::Db("no organization selected".into()))
+    fn reader(&self) -> Result<Box<dyn ReadStore>, helmlock_store::Error> {
+        Err(helmlock_store::Error::Db("no organization selected".into()))
     }
 }
 
@@ -257,7 +257,7 @@ fn answer_ok(req: &Request, s: &Inner) -> bool {
         && req.uri().path().starts_with("/api/v1/approvals/")
         && h.contains_key(header::ORIGIN)
         && origin_ok(h, s.port)
-        && h.get("x-glassbox-csrf")
+        && h.get("x-helmlock-csrf")
             .and_then(|v| v.to_str().ok())
             .is_some_and(|v| ct_eq(v, &s.csrf))
 }
@@ -319,8 +319,8 @@ async fn auth(State(state): State<AppState>, Query(q): Query<AuthQuery>) -> Resp
 
 async fn meta() -> Response {
     axum::Json(json!({
-        "name": glassbox_core::product::NAME,
-        "version": glassbox_core::product::VERSION,
+        "name": helmlock_core::product::NAME,
+        "version": helmlock_core::product::VERSION,
         "api": API_VERSION,
     }))
     .into_response()
@@ -353,7 +353,7 @@ impl Page {
 async fn with_db<T, F>(backend: Arc<dyn Backend>, f: F) -> Response
 where
     T: serde::Serialize + Send + 'static,
-    F: FnOnce(&dyn ReadStore) -> Result<Option<T>, glassbox_store::Error> + Send + 'static,
+    F: FnOnce(&dyn ReadStore) -> Result<Option<T>, helmlock_store::Error> + Send + 'static,
 {
     let result = tokio::task::spawn_blocking(move || {
         let reader = backend.reader()?;
@@ -399,7 +399,7 @@ async fn events(
     with_db(backend, move |s| s.session_events(&id, limit, offset)).await
 }
 
-/// glassbox's decisions about a session's actions (blocked, asked and how it
+/// helmlock's decisions about a session's actions (blocked, asked and how it
 /// ended, warned, guided, paused) and the session's integrity events.
 async fn session_decisions(Src(backend): Src, UrlPath(id): UrlPath<String>) -> Response {
     with_db(backend, move |s| {
@@ -472,7 +472,7 @@ pub fn start(db_path: &Path, port: u16) -> std::io::Result<Running> {
         .enable_time() // SSE polling and keep-alives
         .build()?;
     let thread = std::thread::Builder::new()
-        .name("glassbox-server".into())
+        .name("helmlock-server".into())
         .spawn(move || {
             rt.block_on(async move {
                 let listener = match tokio::net::TcpListener::from_std(listener) {
@@ -514,11 +514,11 @@ mod tests {
         let mut h = HeaderMap::new();
         h.insert(
             header::COOKIE,
-            HeaderValue::from_static("a=1; glassbox_1=secret; b=2"),
+            HeaderValue::from_static("a=1; helmlock_1=secret; b=2"),
         );
-        assert!(has_session_cookie(&h, "glassbox_1", "secret"));
-        assert!(!has_session_cookie(&h, "glassbox_1", "secreT"));
-        assert!(!has_session_cookie(&h, "glassbox_2", "secret"));
+        assert!(has_session_cookie(&h, "helmlock_1", "secret"));
+        assert!(!has_session_cookie(&h, "helmlock_1", "secreT"));
+        assert!(!has_session_cookie(&h, "helmlock_2", "secret"));
     }
 
     #[test]
@@ -538,7 +538,7 @@ struct SearchParams {
 }
 
 async fn search(Src(backend): Src, Query(p): Query<SearchParams>) -> Response {
-    let parsed = match glassbox_store::search::parse(p.q.as_deref().unwrap_or("")) {
+    let parsed = match helmlock_store::search::parse(p.q.as_deref().unwrap_or("")) {
         Ok(q) => q,
         Err(e) => {
             return (StatusCode::BAD_REQUEST, axum::Json(json!({ "error": e.0 }))).into_response();
@@ -561,8 +561,8 @@ struct RiskParams {
     offset: Option<i64>,
 }
 
-fn severity_param(v: Option<&str>) -> Option<glassbox_core::Severity> {
-    use glassbox_core::Severity as S;
+fn severity_param(v: Option<&str>) -> Option<helmlock_core::Severity> {
+    use helmlock_core::Severity as S;
     Some(match v? {
         "info" => S::Info,
         "low" => S::Low,
@@ -615,7 +615,7 @@ async fn overview(Src(backend): Src, Query(p): Query<OverviewParams>) -> Respons
 }
 
 /// Verify the tamper-evident ledger now (read-only; may take a while on
-/// large histories). Same checks as `glassbox verify`.
+/// large histories). Same checks as `helmlock verify`.
 async fn verify(Src(backend): Src) -> Response {
     with_db(backend, |s| {
         let r = s.verify()?;
@@ -651,7 +651,7 @@ async fn risk_summary(Src(backend): Src) -> Response {
 async fn controls(Src(backend): Src) -> Response {
     with_db(backend, |s| {
         let counts = s.control_summary()?;
-        let frameworks: Vec<serde_json::Value> = glassbox_core::controls::catalog()
+        let frameworks: Vec<serde_json::Value> = helmlock_core::controls::catalog()
             .iter()
             .map(|f| {
                 let controls: Vec<serde_json::Value> = f
@@ -676,13 +676,13 @@ async fn controls(Src(backend): Src) -> Response {
                 json!({ "id": f.id, "name": f.name, "url": f.url, "verified": f.verified, "controls": controls })
             })
             .collect();
-        let known: std::collections::HashSet<String> = glassbox_core::controls::catalog()
+        let known: std::collections::HashSet<String> = helmlock_core::controls::catalog()
             .iter()
             .flat_map(|f| f.controls.iter().map(move |c| format!("{}:{}", f.id, c.id)))
             .collect();
         let custom: Vec<_> = counts.into_iter().filter(|c| !known.contains(&c.control)).collect();
         Ok(Some(json!({
-            "disclaimer": glassbox_core::controls::DISCLAIMER,
+            "disclaimer": helmlock_core::controls::DISCLAIMER,
             "frameworks": frameworks,
             "custom": custom,
         })))
@@ -734,7 +734,7 @@ const STREAM_POLL: std::time::Duration = std::time::Duration::from_secs(1);
 
 /// Server-Sent Events: a `change` event whenever stored data changes (new
 /// events, tags or sessions), so the UI can refetch. The importer may run in
-/// this process (`glassbox up`) or another one; polling a cheap change token
+/// this process (`helmlock up`) or another one; polling a cheap change token
 /// covers both.
 async fn stream(Src(backend): Src) -> Response {
     use axum::response::sse::{Event, KeepAlive, Sse};
@@ -811,7 +811,7 @@ async fn export_session(
                 })
                 .collect();
             let disposition = format!(
-                "attachment; filename=\"glassbox-{safe_id}.{}\"",
+                "attachment; filename=\"helmlock-{safe_id}.{}\"",
                 format.extension()
             );
             let mut resp = (

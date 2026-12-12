@@ -1,7 +1,7 @@
-//! `glassbox setup claude-code`: install (or `--remove`) the glassbox hook in
+//! `helmlock setup claude-code`: install (or `--remove`) the helmlock hook in
 //! Claude Code's user settings.
 //!
-//! It changes only `hooks` entries whose command runs `glassbox hook`, keeps
+//! It changes only `hooks` entries whose command runs `helmlock hook`, keeps
 //! everything else (including key order), never touches OTEL settings, is
 //! idempotent, backs up the file before any change, writes atomically, and
 //! refuses to touch a file that isn't valid JSON.
@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::{Map, Value, json};
 
-/// Hook events glassbox listens to, and whether they take a tool matcher.
+/// Hook events helmlock listens to, and whether they take a tool matcher.
 pub const EVENTS: [(&str, bool); 7] = [
     ("SessionStart", false),
     ("UserPromptSubmit", false),
@@ -39,7 +39,7 @@ pub fn is_async_with(event: &str, sync_context: bool) -> bool {
 
 /// The settings file: `$CLAUDE_CONFIG_DIR/settings.json` (Claude Code's own
 /// override) or `~/.claude/settings.json`. Deliberately not
-/// `GLASSBOX_CLAUDE_DIR`, which only says where to *import* from.
+/// `HELMLOCK_CLAUDE_DIR`, which only says where to *import* from.
 pub fn default_settings_path() -> Option<PathBuf> {
     if let Some(dir) = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()) {
         return Some(PathBuf::from(dir).join("settings.json"));
@@ -93,12 +93,12 @@ pub fn effective_command(cmd: &str, opts: &HookOptions) -> String {
     }
 }
 
-/// Does `cmd` run `glassbox hook` (any path, quoted or not), or the
-/// pre-rename `blackbox hook`?
-pub fn is_glassbox_hook(cmd: &str) -> bool {
+/// Does `cmd` run `helmlock hook` (any path, quoted or not), or the
+/// an earlier name's (`glassbox hook`, `blackbox hook`)?
+pub fn is_helmlock_hook(cmd: &str) -> bool {
     // Any arguments after `hook` (`--agent`, `--data-dir`): shared with
     // self-protection, which must recognize exactly the same entries.
-    glassbox_core::guard::is_glassbox_hook_command(cmd)
+    helmlock_core::guard::is_helmlock_hook_command(cmd)
 }
 
 /// What changed, for the user.
@@ -121,7 +121,7 @@ pub fn apply(settings: &mut Value, command: Option<&str>) -> Result<Plan, String
     apply_with(settings, command, false)
 }
 
-/// How glassbox's hooks are written, from the policy (Phase C).
+/// How helmlock's hooks are written, from the policy (Phase C).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct HookOptions {
     /// Pre-tool hooks fail closed where the agent supports it (a rule
@@ -203,7 +203,7 @@ pub fn apply_opts(
                 let Some(cmd) = h.get("command").and_then(Value::as_str) else {
                     return true;
                 };
-                if !is_glassbox_hook(cmd) {
+                if !is_helmlock_hook(cmd) {
                     return true;
                 }
                 had_ours = true;
@@ -286,7 +286,7 @@ pub fn write_settings(
 ) -> std::io::Result<Option<PathBuf>> {
     let backup = if path.exists() {
         let b = path.with_file_name(format!(
-            "{}.glassbox-backup-{stamp}",
+            "{}.helmlock-backup-{stamp}",
             path.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
@@ -301,7 +301,7 @@ pub fn write_settings(
     };
     let mut text = serde_json::to_string_pretty(settings).map_err(std::io::Error::other)?;
     text.push('\n');
-    let tmp = path.with_extension("json.glassbox-tmp");
+    let tmp = path.with_extension("json.helmlock-tmp");
     std::fs::write(&tmp, text)?;
     std::fs::rename(&tmp, path)?;
     Ok(backup)
@@ -335,11 +335,11 @@ pub struct OtelPlan {
     pub removed: Vec<String>,
 }
 
-/// Add (or remove) glassbox's OpenTelemetry settings. Refuses to install if
+/// Add (or remove) helmlock's OpenTelemetry settings. Refuses to install if
 /// any OpenTelemetry setting already exists with another value, in the
 /// settings file or in the environment (`env_var`): someone else's telemetry
 /// is never overwritten or redirected. Removal only deletes entries that
-/// still have glassbox's values.
+/// still have helmlock's values.
 pub fn apply_otel(
     settings: &mut Value,
     install: bool,
@@ -400,8 +400,8 @@ pub fn apply_otel(
         .collect();
     if !foreign.is_empty() {
         return Err(format!(
-            "OpenTelemetry is already configured ({}). glassbox never overwrites or redirects existing telemetry. \
-             To use glassbox's receiver, add a second exporter yourself or remove those settings first",
+            "OpenTelemetry is already configured ({}). helmlock never overwrites or redirects existing telemetry. \
+             To use helmlock's receiver, add a second exporter yourself or remove those settings first",
             foreign.join(", ")
         ));
     }
@@ -418,45 +418,47 @@ pub fn apply_otel(
 mod tests {
     use super::*;
 
-    const CMD: &str = "\"/opt/bin/glassbox\" hook";
+    const CMD: &str = "\"/opt/bin/helmlock\" hook";
 
     #[test]
     fn verbatim_windows_paths_are_simplified() {
         assert_eq!(
-            simplify(Path::new(r"\\?\C:\Tools\glassbox.exe")),
-            PathBuf::from(r"C:\Tools\glassbox.exe")
+            simplify(Path::new(r"\\?\C:\Tools\helmlock.exe")),
+            PathBuf::from(r"C:\Tools\helmlock.exe")
         );
         assert_eq!(
             simplify(Path::new(r"\\?\UNC\server\share\b.exe")),
             PathBuf::from(r"\\?\UNC\server\share\b.exe")
         );
         assert_eq!(
-            simplify(Path::new("/usr/bin/glassbox")),
-            PathBuf::from("/usr/bin/glassbox")
+            simplify(Path::new("/usr/bin/helmlock")),
+            PathBuf::from("/usr/bin/helmlock")
         );
     }
 
     #[test]
     fn recognizes_our_command_only() {
         for c in [
-            "glassbox hook",
-            "\"/usr/local/bin/glassbox\" hook",
+            "helmlock hook",
+            "\"/usr/local/bin/helmlock\" hook",
+            r#""C:\Tools\helmlock.exe" hook"#,
+            "/x/helmlock hook",
+            // Installs from before the renames (glassbox, then blackbox).
+            "\"/old/bin/glassbox\" hook --agent codex --data-dir \"/d\"",
             r#""C:\Tools\glassbox.exe" hook"#,
-            "/x/glassbox hook",
-            // Pre-rename installs.
             "\"/old/bin/blackbox\" hook",
             r#""C:\Tools\blackbox.exe" hook"#,
         ] {
-            assert!(is_glassbox_hook(c), "{c}");
+            assert!(is_helmlock_hook(c), "{c}");
         }
         for c in [
-            "glassbox hooks",
-            "notglassbox hook",
-            "echo glassbox hook-ish",
-            "my-glassbox hook",
+            "helmlock hooks",
+            "nothelmlock hook",
+            "echo helmlock hook-ish",
+            "my-helmlock hook",
             "python hook.py",
         ] {
-            assert!(!is_glassbox_hook(c), "{c}");
+            assert!(!is_helmlock_hook(c), "{c}");
         }
     }
 
@@ -541,7 +543,7 @@ mod tests {
     #[test]
     fn replaces_a_stale_path_and_removes_cleanly() -> Result<(), String> {
         let mut s = json!({});
-        apply(&mut s, Some("\"/old/place/glassbox\" hook"))?;
+        apply(&mut s, Some("\"/old/place/helmlock\" hook"))?;
         let plan = apply(&mut s, Some(CMD))?;
         assert_eq!(plan.replaced.len(), EVENTS.len());
         assert_eq!(s["hooks"]["Stop"].as_array().map(Vec::len), Some(1));

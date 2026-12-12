@@ -3,7 +3,7 @@
 //! false-positive rate on benign samples must stay low. Run with
 //! `--nocapture` to print the numbers documented in docs/detection.md.
 
-use glassbox_core::injection::{Confidence, Signal, detect};
+use helmlock_core::injection::{Confidence, Signal, detect};
 use serde::Deserialize;
 
 #[derive(Deserialize)]

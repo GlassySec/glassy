@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use glassbox_core::canary::Canary;
+use helmlock_core::canary::Canary;
 
 const FILE: &str = "canaries.json";
 
@@ -35,6 +35,6 @@ pub fn with_canaries(root: &Path, user: Option<String>) -> Option<String> {
     if canaries.is_empty() {
         return user;
     }
-    let rules = glassbox_core::canary::rules_toml(&canaries, home().as_deref());
+    let rules = helmlock_core::canary::rules_toml(&canaries, home().as_deref());
     Some(format!("{}{rules}", user.unwrap_or_default()))
 }

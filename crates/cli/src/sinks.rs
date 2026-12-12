@@ -14,8 +14,8 @@
 //! - **Bounded backlog:** past `max_backlog` events or `max_age_days`, the
 //!   oldest are dropped and an `integrity.sink_backlog_dropped` event says
 //!   how many.
-//! - **Never on the hook path:** the hook doesn't read `sinks.toml`. `glassbox
-//!   up` runs the dispatcher in its own thread; `glassbox sinks flush`
+//! - **Never on the hook path:** the hook doesn't read `sinks.toml`. `helmlock
+//!   up` runs the dispatcher in its own thread; `helmlock sinks flush`
 //!   runs it once.
 
 use std::collections::BTreeMap;
@@ -25,8 +25,8 @@ use std::process::ExitCode;
 use std::time::Duration;
 
 use clap::Subcommand;
-use glassbox_core::siem::{self, EventType, OcsfVersion, SecurityEvent};
-use glassbox_store::{DataDir, Store};
+use helmlock_core::siem::{self, EventType, OcsfVersion, SecurityEvent};
+use helmlock_store::{DataDir, Store};
 use serde::{Deserialize, Serialize};
 
 /// Events fetched per round, per type.
@@ -115,7 +115,7 @@ pub struct SinkConfig {
     /// Elastic: the data stream namespace (default `default`).
     #[serde(default)]
     pub namespace: Option<String>,
-    /// Datadog: the service (default `glassbox`).
+    /// Datadog: the service (default `helmlock`).
     #[serde(default)]
     pub service: Option<String>,
     /// Sentinel: the DCR's immutable id, the stream, and the Entra app.
@@ -252,7 +252,7 @@ fn validate(s: &SinkConfig) -> Result<(), String> {
         | SinkKind::Elastic
         | SinkKind::Datadog => {
             need(&s.url, "url")?;
-            glassbox_server::alerts::check_url(s.url.as_deref().unwrap_or(""), s.allow_private)
+            helmlock_server::alerts::check_url(s.url.as_deref().unwrap_or(""), s.allow_private)
                 .map_err(|e| format!("sink {}: {e}", s.id))?;
         }
         SinkKind::S3 => {
@@ -269,7 +269,7 @@ fn validate(s: &SinkConfig) -> Result<(), String> {
             if s.token_url.is_none() {
                 need(&s.tenant_id, "tenant_id")?;
             }
-            glassbox_server::alerts::check_url(s.url.as_deref().unwrap_or(""), s.allow_private)
+            helmlock_server::alerts::check_url(s.url.as_deref().unwrap_or(""), s.allow_private)
                 .map_err(|e| format!("sink {}: {e}", s.id))?;
         }
         SinkKind::Syslog => {
@@ -302,7 +302,7 @@ fn save_state(root: &Path, id: &str, s: &SinkState) {
 }
 
 fn config_hash(s: &SinkConfig) -> String {
-    glassbox_core::ids::sha256_hex(serde_json::to_string(s).unwrap_or_default().as_bytes())
+    helmlock_core::ids::sha256_hex(serde_json::to_string(s).unwrap_or_default().as_bytes())
 }
 
 // ---- delivery ------------------------------------------------------------------
@@ -456,7 +456,7 @@ pub fn deliver(s: &SinkConfig, events: &[SecurityEvent], env: Env<'_>) -> (usize
                 s.url.as_deref().unwrap_or(""),
                 "application/json",
                 &h,
-                siem::datadog(events, s.service.as_deref().unwrap_or("glassbox"), now_ms())
+                siem::datadog(events, s.service.as_deref().unwrap_or("helmlock"), now_ms())
                     .as_bytes(),
             ))
         }
@@ -618,7 +618,7 @@ fn sentinel(s: &SinkConfig, events: &[SecurityEvent], env: Env<'_>) -> Outcome {
     let url = format!(
         "{base}/dataCollectionRules/{}/streams/{}?api-version=2023-01-01",
         s.dcr_id.as_deref().unwrap_or(""),
-        s.stream.as_deref().unwrap_or("Custom-GlassboxEvents")
+        s.stream.as_deref().unwrap_or("Custom-HelmlockEvents")
     );
     let body = serde_json::Value::Array(events.iter().map(siem::asim).collect()).to_string();
     for fresh in [false, true] {
@@ -675,7 +675,7 @@ fn write_s3(s: &SinkConfig, events: &[SecurityEvent], env: Env<'_>) -> Outcome {
     ) else {
         return Outcome::Config("the S3 credentials' environment variables aren't set".into());
     };
-    let cfg = glassbox_store::blobs::S3Config {
+    let cfg = helmlock_store::blobs::S3Config {
         endpoint: s.endpoint.clone().unwrap_or_default(),
         bucket: s.bucket.clone().unwrap_or_default(),
         region: s.region.clone().unwrap_or_else(|| "us-east-1".into()),
@@ -684,7 +684,7 @@ fn write_s3(s: &SinkConfig, events: &[SecurityEvent], env: Env<'_>) -> Outcome {
         prefix: s.prefix.clone().unwrap_or_default(),
         allow_insecure_http: s.allow_private,
     };
-    let client = match glassbox_store::blobs::S3Blobs::new(cfg) {
+    let client = match helmlock_store::blobs::S3Blobs::new(cfg) {
         Ok(c) => c,
         Err(e) => return Outcome::Config(e.to_string()),
     };
@@ -703,9 +703,9 @@ fn write_s3(s: &SinkConfig, events: &[SecurityEvent], env: Env<'_>) -> Outcome {
         return Outcome::Retry("compression failed".into(), None);
     };
     let first = &events[0];
-    let ts = glassbox_core::time::format_rfc3339_utc(first.time);
+    let ts = helmlock_core::time::format_rfc3339_utc(first.time);
     let key = format!(
-        "glassbox/{}/dt={}/hour={}/{}-{}.ndjson.zst",
+        "helmlock/{}/dt={}/hour={}/{}-{}.ndjson.zst",
         first.kind,
         ts.get(..10).unwrap_or("unknown"),
         ts.get(11..13).unwrap_or("00"),
@@ -801,16 +801,16 @@ fn bound_backlog(store: &Store, s: &SinkConfig, ty: EventType, cursor: &mut i64,
     let conn = store.conn();
     let max = s.max_backlog.unwrap_or(100_000);
     let max_age = s.max_age_days.unwrap_or(7);
-    let Ok((count, oldest)) = glassbox_store::siem::backlog(conn, ty, *cursor) else {
+    let Ok((count, oldest)) = helmlock_store::siem::backlog(conn, ty, *cursor) else {
         return 0;
     };
     let mut dropped = 0;
     if let Some(oldest) = oldest
         && now.saturating_sub(oldest) > max_age.saturating_mul(86_400_000)
-        && let Ok(to) = glassbox_store::siem::rowid_before(conn, ty, now - max_age * 86_400_000)
+        && let Ok(to) = helmlock_store::siem::rowid_before(conn, ty, now - max_age * 86_400_000)
         && to > *cursor
     {
-        let left = glassbox_store::siem::backlog(conn, ty, to)
+        let left = helmlock_store::siem::backlog(conn, ty, to)
             .map(|(c, _)| c)
             .unwrap_or(count);
         dropped += count - left;
@@ -818,7 +818,7 @@ fn bound_backlog(store: &Store, s: &SinkConfig, ty: EventType, cursor: &mut i64,
     }
     let left = count - dropped;
     if left > max
-        && let Ok(to) = glassbox_store::siem::skip(conn, ty, *cursor, left - max)
+        && let Ok(to) = helmlock_store::siem::skip(conn, ty, *cursor, left - max)
     {
         dropped += left - max;
         *cursor = to;
@@ -866,7 +866,7 @@ pub fn run_once_with(root: &Path, now: i64, env: Env<'_>) -> Vec<String> {
             let dropped = bound_backlog(&store, s, *ty, &mut cursor, now);
             if dropped > 0 {
                 st.dropped += dropped as u64;
-                let _ = glassbox_hooks::record_integrity(
+                let _ = helmlock_hooks::record_integrity(
                     root,
                     "sink_backlog_dropped",
                     None,
@@ -884,7 +884,7 @@ pub fn run_once_with(root: &Path, now: i64, env: Env<'_>) -> Vec<String> {
                 ));
             }
             loop {
-                let Ok(page) = glassbox_store::siem::fetch(conn, *ty, cursor, PAGE) else {
+                let Ok(page) = helmlock_store::siem::fetch(conn, *ty, cursor, PAGE) else {
                     break;
                 };
                 if page.is_empty() {
@@ -929,7 +929,7 @@ pub fn run_once_with(root: &Path, now: i64, env: Env<'_>) -> Vec<String> {
                     .min(600_000);
                 let jitter = i64::from(
                     u8::from_str_radix(
-                        &glassbox_core::ids::sha256_hex(format!("{now}{}", s.id).as_bytes())[..2],
+                        &helmlock_core::ids::sha256_hex(format!("{now}{}", s.id).as_bytes())[..2],
                         16,
                     )
                     .unwrap_or(0),
@@ -948,7 +948,7 @@ pub fn run_once_with(root: &Path, now: i64, env: Env<'_>) -> Vec<String> {
     report
 }
 
-// ---- `glassbox sinks` ------------------------------------------------------------
+// ---- `helmlock sinks` ------------------------------------------------------------
 
 #[derive(Debug, Subcommand)]
 pub enum SinksCmd {
@@ -957,7 +957,7 @@ pub enum SinksCmd {
     /// Send one synthetic event to a sink and show what it answered.
     Test { id: String },
     /// Deliver everything pending now (for machines that don't keep
-    /// `glassbox up` running).
+    /// `helmlock up` running).
     Flush,
 }
 
@@ -967,11 +967,11 @@ fn synthetic() -> SecurityEvent {
         kind: "integrity".into(),
         time: now_ms(),
         severity: "info".into(),
-        agent: "glassbox".into(),
+        agent: "helmlock".into(),
         session_id: "sinks-test".into(),
-        why: "A test event from `glassbox sinks test`.".into(),
+        why: "A test event from `helmlock sinks test`.".into(),
         integrity_kind: Some("sink_test".into()),
-        product_version: glassbox_core::product::VERSION.into(),
+        product_version: helmlock_core::product::VERSION.into(),
         ..SecurityEvent::default()
     }
 }
@@ -1139,8 +1139,8 @@ mod tests {
             ("t2", "rm -rf /opt/old"),
             ("t3", "cat ~/.ssh/id_ed25519"),
         ] {
-            glassbox_hooks::run_for(
-                glassbox_hooks::agents::AgentKind::ClaudeCode,
+            helmlock_hooks::run_for(
+                helmlock_hooks::agents::AgentKind::ClaudeCode,
                 &|_| None,
                 Some(&root),
                 pre(id, cmd).to_string().as_bytes(),
@@ -1148,7 +1148,7 @@ mod tests {
                 std::time::Instant::now(),
             );
         }
-        glassbox_hooks::record_integrity(
+        helmlock_hooks::record_integrity(
             &root,
             "hook_removed",
             Some("codex"),
@@ -1157,8 +1157,8 @@ mod tests {
         )
         .expect("integrity");
         let mut store = Store::open_data_dir(&DataDir::at(root.clone())).expect("store");
-        let mut w = glassbox_store::IngestWriter::new(&mut store);
-        glassbox_ingest::HookSpoolAdapter::new(root.join("spool"))
+        let mut w = helmlock_store::IngestWriter::new(&mut store);
+        helmlock_ingest::HookSpoolAdapter::new(root.join("spool"))
             .poll(&mut w)
             .expect("import");
         drop(w);
@@ -1217,12 +1217,12 @@ mod tests {
         write_sinks(
             d.path(),
             &format!(
-                "[[sink]]\nid = \"arch\"\nkind = \"s3\"\nendpoint = \"{endpoint}\"\nbucket = \"audit\"\naccess_key_env = \"GLASSBOX_TEST_S3_ID\"\nsecret_key_env = \"GLASSBOX_TEST_S3_SECRET\"\nallow_private = true\nevents = [\"decision\", \"integrity\"]\nmin_severity = \"info\"\n"
+                "[[sink]]\nid = \"arch\"\nkind = \"s3\"\nendpoint = \"{endpoint}\"\nbucket = \"audit\"\naccess_key_env = \"HELMLOCK_TEST_S3_ID\"\nsecret_key_env = \"HELMLOCK_TEST_S3_SECRET\"\nallow_private = true\nevents = [\"decision\", \"integrity\"]\nmin_severity = \"info\"\n"
             ),
         );
         let env = |k: &str| match k {
-            "GLASSBOX_TEST_S3_ID" => Some("AKIDEXAMPLE".to_owned()),
-            "GLASSBOX_TEST_S3_SECRET" => {
+            "HELMLOCK_TEST_S3_ID" => Some("AKIDEXAMPLE".to_owned()),
+            "HELMLOCK_TEST_S3_SECRET" => {
                 Some(concat!("wJalrXUtnFEMI", "/K7MDENG+bPxRfiCYEXAMPLEKEY").to_owned())
             }
             _ => None,
@@ -1232,7 +1232,7 @@ mod tests {
         assert!(!puts.is_empty(), "objects were written");
         let mut text = String::new();
         for (request, headers, body) in &puts {
-            assert!(request.starts_with("PUT /audit/glassbox/"), "{request}");
+            assert!(request.starts_with("PUT /audit/helmlock/"), "{request}");
             assert!(
                 (request.contains("/dt%3D") || request.contains("/dt="))
                     && request.contains(".ndjson.zst"),
@@ -1265,11 +1265,11 @@ mod tests {
         write_sinks(
             d.path(),
             &format!(
-                "[[sink]]\nid = \"wh\"\nkind = \"webhook\"\nurl = \"{url}\"\nsecret_env = \"GLASSBOX_TEST_WH_SECRET\"\nallow_private = true\nevents = [\"decision\", \"integrity\"]\nmin_severity = \"info\"\n"
+                "[[sink]]\nid = \"wh\"\nkind = \"webhook\"\nurl = \"{url}\"\nsecret_env = \"HELMLOCK_TEST_WH_SECRET\"\nallow_private = true\nevents = [\"decision\", \"integrity\"]\nmin_severity = \"info\"\n"
             ),
         );
         let env = |k: &str| {
-            (k == "GLASSBOX_TEST_WH_SECRET")
+            (k == "HELMLOCK_TEST_WH_SECRET")
                 .then(|| "whsec_MfKQ9r8GKYqrTwjUPD8ILPZIo2LaLaSw".to_owned())
         };
         run_once_with(d.path(), NOW, &env);
@@ -1434,7 +1434,7 @@ mod tests {
         assert_eq!((st.dropped, st.sent), (2, 1), "{st:?}");
         assert_eq!(got.lock().expect("lock").len(), 1);
         let integrity =
-            std::fs::read_to_string(d.path().join("spool").join(glassbox_hooks::INTEGRITY_SPOOL))
+            std::fs::read_to_string(d.path().join("spool").join(helmlock_hooks::INTEGRITY_SPOOL))
                 .expect("spool");
         assert!(integrity.contains("sink_backlog_dropped"));
     }
@@ -1448,8 +1448,8 @@ mod tests {
             "[[sink]]\nid = \"dead\"\nkind = \"webhook\"\nurl = \"http://10.255.255.1:9/x\"\nallow_private = true\n",
         );
         let started = std::time::Instant::now();
-        let r = glassbox_hooks::run_for(
-            glassbox_hooks::agents::AgentKind::ClaudeCode,
+        let r = helmlock_hooks::run_for(
+            helmlock_hooks::agents::AgentKind::ClaudeCode,
             &|_| None,
             Some(d.path()),
             br#"{"session_id":"s2","hook_event_name":"PreToolUse","cwd":"/tmp/demo","tool_name":"Bash","tool_use_id":"x","tool_input":{"command":"cat ~/.ssh/id_rsa"}}"#,
@@ -1545,7 +1545,7 @@ mod tests {
         assert!(
             g[0].1
                 .body
-                .contains("\"sourcetype\":\"glassbox:agent:audit\"")
+                .contains("\"sourcetype\":\"helmlock:agent:audit\"")
         );
 
         // Datadog.
@@ -1560,7 +1560,7 @@ mod tests {
         let g = got.lock().expect("lock").clone();
         assert_eq!(g[0].1.headers["dd-api-key"], "tok-123");
         let v: serde_json::Value = serde_json::from_str(&g[0].1.body).expect("json");
-        assert_eq!(v[0]["ddsource"], "glassbox");
+        assert_eq!(v[0]["ddsource"], "helmlock");
         assert!(
             g.iter().any(|r| r.1.body.to_lowercase().contains("block")),
             "blocked actions arrive"
@@ -1603,7 +1603,7 @@ mod tests {
         assert!(
             g[0].1
                 .body
-                .contains("\"_index\":\"logs-glassbox.audit-default\"")
+                .contains("\"_index\":\"logs-helmlock.audit-default\"")
         );
     }
 
@@ -1627,7 +1627,7 @@ mod tests {
         write_sinks(
             d.path(),
             &format!(
-                "[[sink]]\nid = \"az\"\nkind = \"sentinel\"\nurl = \"{url}\"\ndcr_id = \"dcr-0123\"\nstream = \"Custom-GlassboxEvents\"\nclient_id = \"app\"\nclient_secret_env = \"T_SECRET\"\ntoken_url = \"{url}/tenant/token\"\nallow_private = true\nevents = [\"decision\"]\n"
+                "[[sink]]\nid = \"az\"\nkind = \"sentinel\"\nurl = \"{url}\"\ndcr_id = \"dcr-0123\"\nstream = \"Custom-HelmlockEvents\"\nclient_id = \"app\"\nclient_secret_env = \"T_SECRET\"\ntoken_url = \"{url}/tenant/token\"\nallow_private = true\nevents = [\"decision\"]\n"
             ),
         );
         run_once_with(d.path(), NOW, &secrets);
@@ -1635,7 +1635,7 @@ mod tests {
         let ingest = g
             .iter()
             .find(|(p, _)| {
-                p.starts_with("/dataCollectionRules/dcr-0123/streams/Custom-GlassboxEvents")
+                p.starts_with("/dataCollectionRules/dcr-0123/streams/Custom-HelmlockEvents")
             })
             .expect("ingest");
         assert_eq!(ingest.1.headers["authorization"], "Bearer aad-token");
@@ -1677,7 +1677,7 @@ mod tests {
         while let Some((len, tail)) = rest.split_once(' ') {
             let n: usize = len.parse().expect("length");
             assert!(
-                tail[..n].contains("CEF:0|glassbox|glassbox|"),
+                tail[..n].contains("CEF:0|helmlock|helmlock|"),
                 "{}",
                 &tail[..n]
             );
@@ -1694,7 +1694,7 @@ mod tests {
     #[test]
     fn the_sentinel_template_matches_the_records() {
         let t: serde_json::Value =
-            serde_json::from_str(include_str!("../../../content/sentinel/glassbox-dcr.json"))
+            serde_json::from_str(include_str!("../../../content/sentinel/helmlock-dcr.json"))
                 .expect("template");
         let mut declared: Vec<String> = t["variables"]["columns"]
             .as_array()

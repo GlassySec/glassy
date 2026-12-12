@@ -1,12 +1,12 @@
 //! Team approvals on the team server (Phase C, C8b).
 //!
-//! A laptop's `glassbox up` forwards an approval request a rule sent to the
+//! A laptop's `helmlock up` forwards an approval request a rule sent to the
 //! team (`ask_via = "team"`). Owners and admins see it on the server's
 //! Approvals page; someone **other than the requester** answers. The answer
 //! is signed with the organization's policy key (pinned on every laptop at
 //! login), and the laptop's hook accepts nothing else for a team request.
 
-use glassbox_core::approval::{Request, Scope, TeamAnswer, Verdict};
+use helmlock_core::approval::{Request, Scope, TeamAnswer, Verdict};
 use serde::Serialize;
 
 use super::{Control, Role, now_ms};

@@ -1,4 +1,4 @@
-//! `glassbox-verify <bundle.json>`: check a glassbox evidence bundle
+//! `helmlock-verify <bundle.json>`: check a helmlock evidence bundle
 //! offline. Exit code 0 when it verifies, 1 when it doesn't, 2 on bad usage.
 
 use std::process::ExitCode;
@@ -6,7 +6,7 @@ use std::process::ExitCode;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let [path] = args.as_slice() else {
-        eprintln!("usage: glassbox-verify <evidence.json>");
+        eprintln!("usage: helmlock-verify <evidence.json>");
         return ExitCode::from(2);
     };
     let text = match std::fs::read_to_string(path) {
@@ -23,7 +23,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match glassbox_verify::verify(&bundle) {
+    match helmlock_verify::verify(&bundle) {
         Ok(r) => {
             println!(
                 "VERIFIED: ledger records {}..{} ({} records), {} checkpoints, {} receipts ({} signed), {} events.",

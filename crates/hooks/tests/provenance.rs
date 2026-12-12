@@ -6,9 +6,9 @@
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use glassbox_core::policy::Receipt;
-use glassbox_hooks::Reply;
-use glassbox_hooks::agents::AgentKind;
+use helmlock_core::policy::Receipt;
+use helmlock_hooks::Reply;
+use helmlock_hooks::agents::AgentKind;
 use serde_json::{Value, json};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -36,7 +36,7 @@ fn data() -> R<Data> {
 }
 
 fn run(d: &Data, payload: Value) -> Reply {
-    glassbox_hooks::run_for(
+    helmlock_hooks::run_for(
         AgentKind::ClaudeCode,
         &|_| None,
         Some(&d.root),
@@ -106,7 +106,7 @@ fn denied(r: &Reply) -> bool {
 }
 
 fn integrity_kinds(root: &Path) -> Vec<String> {
-    std::fs::read_to_string(root.join("spool").join(glassbox_hooks::INTEGRITY_SPOOL))
+    std::fs::read_to_string(root.join("spool").join(helmlock_hooks::INTEGRITY_SPOOL))
         .unwrap_or_default()
         .lines()
         .filter_map(|l| match Receipt::from_line(l.as_bytes()) {

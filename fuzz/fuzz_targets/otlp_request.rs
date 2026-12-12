@@ -1,6 +1,6 @@
 #![no_main]
 // The local OTLP receiver decodes untrusted protobuf and JSON.
-use glassbox_ingest::otlp::{Signal, decode_protobuf, parse_line, spool_lines};
+use helmlock_ingest::otlp::{Signal, decode_protobuf, parse_line, spool_lines};
 libfuzzer_sys::fuzz_target!(|data: &[u8]| {
     for signal in [Signal::Traces, Signal::Logs] {
         let decoded = decode_protobuf(signal, data)

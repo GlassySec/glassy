@@ -100,7 +100,7 @@ describe("Findings filters", () => {
         rules: [{ rule_id: "rce.pipe-to-shell", title: "Downloaded code piped into a shell", severity: "critical", count: 2, last_ts: 1, owasp_id: "ASI05", heuristic: false, controls: ["SOC2:CC6.8"] }],
       },
       "/api/v1/controls": {
-        disclaimer: "glassbox provides evidence that may be relevant to these controls. It does not determine compliance; whether a control is met is determined by an auditor.",
+        disclaimer: "helmlock provides evidence that may be relevant to these controls. It does not determine compliance; whether a control is met is determined by an auditor.",
         frameworks: [
           {
             id: "SOC2",
@@ -182,7 +182,7 @@ describe("Command palette", () => {
 
 describe("Deep links and live updates", () => {
   it("opens a session on the linked event", async () => {
-    localStorage.setItem("glassbox.timeline-order", "oldest");
+    localStorage.setItem("helmlock.timeline-order", "oldest");
     mockApi({
       "/api/v1/sessions/s1/events": { events: sampleEvents(), total: 9, next_offset: null },
       "/api/v1/sessions/s1": session(),
@@ -225,7 +225,7 @@ describe("Deep links and live updates", () => {
 
 // Found in a hands-on test: blocked calls looked like ordinary tool errors,
 // and a pause was nowhere to be seen.
-describe("glassbox's own decisions", () => {
+describe("helmlock's own decisions", () => {
   const blocked = {
     id: "dec_1",
     event_id: "b",
@@ -259,13 +259,13 @@ describe("glassbox's own decisions", () => {
       "/api/v1/sessions/s1": session(),
     });
     const { container } = renderAt("/sessions/s1");
-    const notes = await screen.findByRole("list", { name: "glassbox decisions" });
-    expect(notes).toHaveTextContent("Blocked by glassbox");
+    const notes = await screen.findByRole("list", { name: "helmlock decisions" });
+    expect(notes).toHaveTextContent("Blocked by helmlock");
     expect(notes).toHaveTextContent("custom.no-builds");
     expect(notes).toHaveTextContent("Told the agent: Ask the user to run the build.");
     expect(container.querySelector("img")).toBeNull();
-    const panel = screen.getByRole("region", { name: "glassbox in this session" });
-    expect(panel).toHaveTextContent("glassbox in this session: 1 blocked");
+    const panel = screen.getByRole("region", { name: "helmlock in this session" });
+    expect(panel).toHaveTextContent("helmlock in this session: 1 blocked");
     expect(panel).toHaveTextContent("Enforcement paused: paused for 1m");
   });
 
@@ -313,7 +313,7 @@ describe("Export", () => {
       <ExportView
         data={{
           version: 1,
-          generator: "glassbox test",
+          generator: "helmlock test",
           exported_at: 1_768_471_200_000,
           redacted: true,
           session: session(),

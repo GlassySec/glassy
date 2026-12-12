@@ -7,7 +7,7 @@ use axum::Json;
 use axum::extract::{Query, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use glassbox_core::policy::Decision;
+use helmlock_core::policy::Decision;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -43,15 +43,15 @@ pub(crate) async fn rule(State(state): State<AppState>, Query(p): Query<Params>)
             .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
             .unwrap_or(0);
         let current = std::fs::read_to_string(root.join("rules.toml")).unwrap_or_default();
-        let src = glassbox_core::policy_text::with_decision(&current, &p.rule, decision.as_str());
-        let src = glassbox_store::canary::with_canaries(&root, Some(src)).unwrap_or_default();
-        let rules = glassbox_core::risk::RuleSet::load(Some(&src)).map_err(|e| e.to_string())?;
-        let db = glassbox_store::DataDir::at(root).db_path();
-        let store = glassbox_store::Store::open_read_only(&db).map_err(|e| e.to_string())?;
+        let src = helmlock_core::policy_text::with_decision(&current, &p.rule, decision.as_str());
+        let src = helmlock_store::canary::with_canaries(&root, Some(src)).unwrap_or_default();
+        let rules = helmlock_core::risk::RuleSet::load(Some(&src)).map_err(|e| e.to_string())?;
+        let db = helmlock_store::DataDir::at(root).db_path();
+        let store = helmlock_store::Store::open_read_only(&db).map_err(|e| e.to_string())?;
         let since =
             now.saturating_sub(i64::try_from(p.days.unwrap_or(30)).unwrap_or(30) * 86_400_000);
         let sim =
-            glassbox_store::simulate::simulate(store.conn(), &rules, Some(since), Some(&p.rule))
+            helmlock_store::simulate::simulate(store.conn(), &rules, Some(since), Some(&p.rule))
                 .map_err(|e| e.to_string())?;
         let outcome = sim.rules.into_iter().next();
         Ok(json!({
@@ -64,7 +64,7 @@ pub(crate) async fn rule(State(state): State<AppState>, Query(p): Query<Params>)
             "projects": outcome.as_ref().map_or(0, |o| o.projects),
             "examples": outcome.map(|o| o.examples).unwrap_or_default(),
             "snippet": format!("[decisions]\n\"{}\" = \"{}\"\n", p.rule, decision.as_str()),
-            "command": format!("glassbox policy set {} {}", p.rule, decision.as_str()),
+            "command": format!("helmlock policy set {} {}", p.rule, decision.as_str()),
         }))
     })
     .await

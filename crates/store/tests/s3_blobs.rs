@@ -8,9 +8,9 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::sync::{Arc, Mutex};
 
-use glassbox_ingest::ClaudeCodeAdapter;
-use glassbox_store::blobs::{self, BlobStore, S3Blobs, S3Config, SignInput};
-use glassbox_store::{DataDir, Error, IngestWriter, Store};
+use helmlock_ingest::ClaudeCodeAdapter;
+use helmlock_store::blobs::{self, BlobStore, S3Blobs, S3Config, SignInput};
+use helmlock_store::{DataDir, Error, IngestWriter, Store};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -96,7 +96,7 @@ fn handle(
     body: &[u8],
 ) -> (u16, Vec<u8>) {
     let get = |k: &str| h.get(k).map(String::as_str).unwrap_or("");
-    let payload_hash = glassbox_core::ids::sha256_hex(body);
+    let payload_hash = helmlock_core::ids::sha256_hex(body);
     let expected = blobs::sign_v4(&SignInput {
         method,
         path,
@@ -136,7 +136,7 @@ fn handle(
 fn config(endpoint: &str, secret: &str) -> S3Config {
     S3Config {
         endpoint: endpoint.into(),
-        bucket: "glassbox-test".into(),
+        bucket: "helmlock-test".into(),
         region: "us-east-1".into(),
         access_key_id: KEY_ID.into(),
         secret_access_key: secret.into(),
@@ -182,7 +182,7 @@ fn blobs_round_trip_through_s3_and_are_verified() -> R {
     {
         let objects = mock.objects.lock().unwrap_or_else(|e| e.into_inner());
         let first = &hashes[0];
-        let key = format!("/glassbox-test/org_a/blobs/{}/{first}", &first[..2]);
+        let key = format!("/helmlock-test/org_a/blobs/{}/{first}", &first[..2]);
         assert!(objects.contains_key(&key), "{key}");
     }
 
@@ -194,14 +194,14 @@ fn blobs_round_trip_through_s3_and_are_verified() -> R {
     );
 
     // Missing → None.
-    let absent = glassbox_core::ids::sha256_hex(b"never stored");
+    let absent = helmlock_core::ids::sha256_hex(b"never stored");
     assert_eq!(s3.get(&absent)?, None);
 
     // A swapped object fails its integrity check instead of being served.
     {
         let mut objects = mock.objects.lock().unwrap_or_else(|e| e.into_inner());
         let key = format!(
-            "/glassbox-test/org_a/blobs/{}/{}",
+            "/helmlock-test/org_a/blobs/{}/{}",
             &hashes[0][..2],
             hashes[0]
         );
@@ -218,7 +218,7 @@ fn blobs_round_trip_through_s3_and_are_verified() -> R {
 fn wrong_credentials_are_reported_without_leaking_the_response() -> R {
     let (_mock, endpoint) = start_mock()?;
     let s3 = S3Blobs::new(config(&endpoint, "wrong-secret"))?;
-    let hash = glassbox_core::ids::sha256_hex(b"x");
+    let hash = helmlock_core::ids::sha256_hex(b"x");
     assert!(matches!(s3.put(&hash, b"x"), Err(Error::Blob(m)) if m.contains("403")));
     match s3.get(&hash) {
         Err(Error::Blob(m)) => {
@@ -235,7 +235,7 @@ fn wrong_credentials_are_reported_without_leaking_the_response() -> R {
 
 #[test]
 fn per_org_objects_are_encrypted_and_isolated() -> R {
-    use glassbox_store::crypto::MasterKey;
+    use helmlock_store::crypto::MasterKey;
     let (mock, endpoint) = start_mock()?;
     let master = MasterKey::from_hex(&MasterKey::generate_hex()?)?;
     let (a, _) = master.new_org_key("acme")?;
@@ -243,14 +243,14 @@ fn per_org_objects_are_encrypted_and_isolated() -> R {
     let base = S3Blobs::new(config(&endpoint, SECRET))?;
     let acme = base.for_org("acme", Arc::new(a))?;
     let content = b"full tool output with a marker: PLAINTEXT-MARKER".repeat(20);
-    let hash = glassbox_core::ids::sha256_hex(&content);
+    let hash = helmlock_core::ids::sha256_hex(&content);
     acme.put(&hash, &content)?;
     assert_eq!(acme.get(&hash)?, Some(content.clone()));
     {
         let objects = mock.objects.lock().unwrap_or_else(|e| e.into_inner());
         let (key, body) = objects.iter().next().ok_or("one object")?;
         assert!(
-            key.starts_with("/glassbox-test/org_a/org_acme/blobs/"),
+            key.starts_with("/helmlock-test/org_a/org_acme/blobs/"),
             "{key}"
         );
         assert!(body.starts_with(b"GBE1"));

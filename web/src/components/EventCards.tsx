@@ -406,9 +406,9 @@ const DECISION_TONE: Record<DecisionTone, string> = {
 };
 
 /**
- * What glassbox itself did about this action (from its receipts), so a
+ * What helmlock itself did about this action (from its receipts), so a
  * blocked call doesn't look like an ordinary tool error. Messages and
- * guidance are glassbox's own text; rendered as text all the same.
+ * guidance are helmlock's own text; rendered as text all the same.
  */
 function DecisionNotes({ decisions }: { decisions: Decision[] }) {
   const shown = decisions.flatMap((d) => {
@@ -417,7 +417,7 @@ function DecisionNotes({ decisions }: { decisions: Decision[] }) {
   });
   if (!shown.length) return null;
   return (
-    <ul className="mt-2 ml-10 space-y-1.5" aria-label="glassbox decisions">
+    <ul className="mt-2 ml-10 space-y-1.5" aria-label="helmlock decisions">
       {shown.map(({ d, v }) => (
         <li key={d.id} className={cn("space-y-0.5 rounded-md border px-2 py-1.5 text-xs", DECISION_TONE[v.tone])}>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5">

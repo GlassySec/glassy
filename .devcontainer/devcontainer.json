@@ -1,7 +1,7 @@
-// glassbox development container. See docs/dev-environment.md.
+// helmlock development container. See docs/dev-environment.md.
 // Development only: the shipped binary never depends on anything here.
 {
-  "name": "glassbox",
+  "name": "helmlock",
   "dockerComposeFile": ["compose.yaml"],
   "service": "dev",
   "workspaceFolder": "/workspaces/blackbox",

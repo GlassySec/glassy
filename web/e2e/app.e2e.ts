@@ -3,8 +3,8 @@ import { join } from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
-const login = () => process.env.GLASSBOX_E2E_LOGIN ?? "";
-const base = () => process.env.GLASSBOX_E2E_BASE ?? "";
+const login = () => process.env.HELMLOCK_E2E_LOGIN ?? "";
+const base = () => process.env.HELMLOCK_E2E_BASE ?? "";
 
 /** Fail the test on any CSP violation or console error. */
 function watchForProblems(page: Page): string[] {
@@ -88,7 +88,7 @@ test("the HTML export opens offline with no CSP violations", async ({ page, cont
 test("new activity appears live without reloading", async ({ page }) => {
   await expect(page.getByText("Live", { exact: true })).toBeVisible();
   appendFileSync(
-    join(process.env.GLASSBOX_E2E_PROJECTS ?? "", "-tmp-demo", "sess-e2e-live.jsonl"),
+    join(process.env.HELMLOCK_E2E_PROJECTS ?? "", "-tmp-demo", "sess-e2e-live.jsonl"),
     JSON.stringify({
       type: "ai-title",
       aiTitle: "Appeared live",

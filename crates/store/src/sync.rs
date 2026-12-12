@@ -16,7 +16,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
-use glassbox_core::ids::sha256_hex;
+use helmlock_core::ids::sha256_hex;
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value as Json};
@@ -380,7 +380,7 @@ fn redacted_blob(conn: &Connection, hash: &str) -> Result<Option<(String, String
     let Ok(text) = String::from_utf8(bytes) else {
         return Ok(None);
     };
-    let red = glassbox_core::redact::redact(&text).into_owned();
+    let red = helmlock_core::redact::redact(&text).into_owned();
     if red.len() > MAX_SYNC_BLOB {
         return Ok(None);
     }
@@ -894,7 +894,7 @@ fn ingest_ledger(
     user_id: &str,
     device_id: &str,
 ) -> Result<u64, Error> {
-    use glassbox_core::ledger::{GENESIS, chain_hash};
+    use helmlock_core::ledger::{GENESIS, chain_hash};
     let now = now_ms();
     let mut problems = 0;
     let mut problem = |seq: i64, kind: &str, detail: String| -> Result<(), Error> {
@@ -1038,7 +1038,7 @@ fn anchor(
     user_id: &str,
     device_id: &str,
 ) -> Result<u64, Error> {
-    use glassbox_core::ledger::{Checkpoint, key_id, verifying_key_from_hex};
+    use helmlock_core::ledger::{Checkpoint, key_id, verifying_key_from_hex};
     let mut problems = 0u64;
     let pinned: Option<String> = db
         .query_one(

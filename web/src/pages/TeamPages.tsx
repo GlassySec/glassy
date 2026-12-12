@@ -17,7 +17,7 @@ export function DevicesPage() {
     <div className="mx-auto w-full max-w-4xl overflow-auto p-6">
       <h1 className="mb-1 text-lg font-semibold">Your computers</h1>
       <p className="mb-4 text-sm text-muted-foreground">
-        Computers connected with <code className="font-mono">glassbox login</code>. Revoking one stops it from syncing
+        Computers connected with <code className="font-mono">helmlock login</code>. Revoking one stops it from syncing
         immediately.
       </p>
       {q.data.length === 0 ? (

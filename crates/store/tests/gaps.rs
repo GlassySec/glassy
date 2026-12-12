@@ -1,13 +1,13 @@
-//! Enforcement gaps (Phase C, C4b): while glassbox's hooks are installed,
+//! Enforcement gaps (Phase C, C4b): while helmlock's hooks are installed,
 //! a transcript tool call that ran without the pre-execution hook seeing it
 //! is a finding; a session the hook never saw gets one session finding.
 
 use std::path::Path;
 
-use glassbox_core::policy::{IntegrityReceipt, Receipt};
-use glassbox_ingest::{ClaudeCodeAdapter, HookSpoolAdapter};
-use glassbox_store::gaps::{GAP_RULE, UNHOOKED_RULE};
-use glassbox_store::{DataDir, IngestWriter, Store};
+use helmlock_core::policy::{IntegrityReceipt, Receipt};
+use helmlock_ingest::{ClaudeCodeAdapter, HookSpoolAdapter};
+use helmlock_store::gaps::{GAP_RULE, UNHOOKED_RULE};
+use helmlock_store::{DataDir, IngestWriter, Store};
 use serde_json::{Value, json};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -79,7 +79,7 @@ fn calls_the_hook_never_saw_are_gaps() -> R {
     let pre = |id: &str, ts: i64| {
         let payload = json!({"session_id": "sess-a", "hook_event_name": "PreToolUse", "cwd": "/tmp/demo",
             "tool_name": "Bash", "tool_use_id": id, "tool_input": {"command": "ls"}});
-        let line = glassbox_ingest::hook::spool_line(payload.to_string().as_bytes(), ts);
+        let line = helmlock_ingest::hook::spool_line(payload.to_string().as_bytes(), ts);
         serde_json::from_slice::<Value>(&line)
     };
     write_lines(
@@ -95,9 +95,9 @@ fn calls_the_hook_never_saw_are_gaps() -> R {
         kind: "hook_installed".into(),
         agent: Some("claude-code".into()),
         session: None,
-        detail: "glassbox's hooks installed".into(),
+        detail: "helmlock's hooks installed".into(),
     });
-    std::fs::write(spool.join("glassbox-integrity.jsonl"), installed.to_line())?;
+    std::fs::write(spool.join("helmlock-integrity.jsonl"), installed.to_line())?;
 
     let mut store = Store::open_data_dir(&DataDir::at(tmp.path().join("data")))?;
     {

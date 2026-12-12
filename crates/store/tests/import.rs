@@ -3,8 +3,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-use glassbox_ingest::{ClaudeCodeAdapter, PollStats};
-use glassbox_store::{DataDir, IngestWriter, Store};
+use helmlock_ingest::{ClaudeCodeAdapter, PollStats};
+use helmlock_store::{DataDir, IngestWriter, Store};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -340,12 +340,12 @@ fn every_event_gets_trace_span_and_surface() -> R {
     );
     // `surface:` search filter.
     let hits = env.store.search(
-        &glassbox_store::search::parse("surface:contextual")?,
+        &helmlock_store::search::parse("surface:contextual")?,
         100,
         0,
     )?;
     assert!(!hits.hits.is_empty());
-    assert!(glassbox_store::search::parse("surface:nope").is_err());
+    assert!(helmlock_store::search::parse("surface:nope").is_err());
     Ok(())
 }
 
@@ -398,7 +398,7 @@ fn invalid_events_are_quarantined_not_stored() -> R {
     );
     assert!(
         q::<i64>(s, "SELECT ended_at FROM sessions WHERE id = 'sess-bad'")?
-            < glassbox_core::schema::MAX_TIMESTAMP_MS
+            < helmlock_core::schema::MAX_TIMESTAMP_MS
     );
     // The raw record is still kept and chained; the ledger verifies.
     assert_eq!(

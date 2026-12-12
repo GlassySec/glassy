@@ -1,11 +1,11 @@
 # Evidence bundle format (version 1)
 
-An evidence bundle is one JSON file that proves what glassbox recorded for a session or a time range. Anyone can check it offline, without glassbox, using SHA-256, Ed25519 and canonical JSON. This page is the specification, so a third verifier can be written from it.
+An evidence bundle is one JSON file that proves what helmlock recorded for a session or a time range. Anyone can check it offline, without helmlock, using SHA-256, Ed25519 and canonical JSON. This page is the specification, so a third verifier can be written from it.
 
 ```bash
-glassbox evidence export --session <id> -o evidence.json   # or --days 7
-glassbox evidence verify evidence.json
-glassbox-verify evidence.json                               # the standalone verifier (crates/verify)
+helmlock evidence export --session <id> -o evidence.json   # or --days 7
+helmlock evidence verify evidence.json
+helmlock-verify evidence.json                               # the standalone verifier (crates/verify)
 ```
 
 Or open `crates/verify/verify.html` in a browser and choose the file. The check runs in the page with WebCrypto, and nothing is uploaded.
@@ -29,11 +29,11 @@ Or open `crates/verify/verify.html` in a browser and choose the file. The check 
 
 | Field | Meaning |
 |---|---|
-| `format` | `"glassbox-evidence"` |
+| `format` | `"helmlock-evidence"` |
 | `version` | `1` |
 | `created` | When the bundle was made (ms since the epoch, UTC). |
 | `scope` | `{"session": "<id>"}` or `{"from": ms, "to": ms}`. |
-| `product_version` | The glassbox version that made it. |
+| `product_version` | The helmlock version that made it. |
 | `device_key` | The device's Ed25519 public key, hex (64 characters). |
 | `chain` | `{first_seq, last_seq, first_prev_hash}`: the run of ledger records included. |
 | `sessions` | Session ids in those records. |

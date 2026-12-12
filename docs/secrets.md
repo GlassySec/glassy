@@ -1,10 +1,10 @@
 # Secret exposure tracking
 
-Agents read secrets all the time: `.env` files, cloud credentials, tokens in command output. Reading one is worth knowing about (the `secret-read.*` rules). What matters most is a secret that the agent **saw and then sent somewhere**. glassbox tracks that flow.
+Agents read secrets all the time: `.env` files, cloud credentials, tokens in command output. Reading one is worth knowing about (the `secret-read.*` rules). What matters most is a secret that the agent **saw and then sent somewhere**. helmlock tracks that flow.
 
 ## How it works
 
-1. **Seen.** At ingest, before anything is redacted, glassbox scans what the agent *saw* (prompts and the full content of tool results: files read, web pages, command output, MCP results) with the same patterns that drive redaction. Each secret found is recorded as a *sighting*.
+1. **Seen.** At ingest, before anything is redacted, helmlock scans what the agent *saw* (prompts and the full content of tool results: files read, web pages, command output, MCP results) with the same patterns that drive redaction. Each secret found is recorded as a *sighting*.
 2. **Sent.** It also scans what the agent *sent*:
    - shell commands that talk to the network (`curl`, `wget`, `nc`, `ssh`, `scp`, `git push`, `npm publish`, `Invoke-WebRequest`, …);
    - web fetches;
@@ -26,7 +26,7 @@ Each finding explains what kind of secret it was and where it was seen. The even
 - The install key is 32 random bytes, created on first use and kept in the database. Fingerprints from different installs can't be compared, and guessing a value from its fingerprint requires the key.
 - Each sighting row has the fingerprint, the secret's *kind* (e.g. `openai-key`), the event, and the direction (seen or sent) and channel.
 - Previews, the search index, findings, sightings, API responses and exports never contain the value; a test checks all of these.
-- As everywhere in glassbox, the **raw source record** (zstd, local only) still contains whatever the transcript contained. That is what makes replay and verification possible; see the README's privacy section.
+- As everywhere in helmlock, the **raw source record** (zstd, local only) still contains whatever the transcript contained. That is what makes replay and verification possible; see the README's privacy section.
 
 ## Limits
 

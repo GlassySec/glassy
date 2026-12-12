@@ -1,4 +1,4 @@
-//! The `glassbox` command-line interface.
+//! The `helmlock` command-line interface.
 #![forbid(unsafe_code)]
 
 use std::io::IsTerminal;
@@ -27,9 +27,9 @@ mod syslog;
 
 use anyhow::Context;
 use clap::{Parser, Subcommand, ValueEnum};
-use glassbox_core::product;
-use glassbox_ingest::{ClaudeCodeAdapter, HookSpoolAdapter, PollStats, watch};
-use glassbox_store::{DataDir, IngestWriter, Store};
+use helmlock_core::product;
+use helmlock_ingest::{ClaudeCodeAdapter, HookSpoolAdapter, PollStats, watch};
+use helmlock_store::{DataDir, IngestWriter, Store};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -69,7 +69,7 @@ enum Command {
     /// Import transcripts without starting the server.
     Import {
         /// What to import: a Claude Code `projects` directory, one project directory,
-        /// or one transcript file (default: ~/.claude/projects, or $GLASSBOX_CLAUDE_DIR/projects).
+        /// or one transcript file (default: ~/.claude/projects, or $HELMLOCK_CLAUDE_DIR/projects).
         #[arg(long)]
         path: Option<PathBuf>,
     },
@@ -89,7 +89,7 @@ enum Command {
         session_id: String,
         #[arg(long, value_enum, default_value_t = ExportFormat::Html)]
         format: ExportFormat,
-        /// Output file (default: glassbox-<session>.html for html; stdout for md and json).
+        /// Output file (default: helmlock-<session>.html for html; stdout for md and json).
         #[arg(long, short)]
         output: Option<PathBuf>,
         /// JSON only: also include each event's raw, unredacted source record.
@@ -103,20 +103,20 @@ enum Command {
     /// agent does. Hard time limit; never hangs the agent.
     Hook {
         /// The agent whose hooks call this: claude-code (default), codex,
-        /// cursor or gemini-cli. Set by `glassbox install`.
+        /// cursor or gemini-cli. Set by `helmlock install`.
         #[arg(long, default_value = "claude-code")]
         agent: String,
-        /// The data directory (set by `glassbox install`, so an agent's
+        /// The data directory (set by `helmlock install`, so an agent's
         /// environment can't point the hook at another policy).
         #[arg(long)]
         data_dir: Option<PathBuf>,
         /// The agent's time limit for the pre-tool hook, in seconds (set by
-        /// `glassbox install` when a rule asks). An approval never waits
+        /// `helmlock install` when a rule asks). An approval never waits
         /// past it; without it, the shortest limit `install` writes.
         #[arg(long)]
         pre_timeout: Option<u64>,
     },
-    /// Install glassbox's hooks in your agents (Claude Code, Codex CLI, Cursor,
+    /// Install helmlock's hooks in your agents (Claude Code, Codex CLI, Cursor,
     /// Gemini CLI), so your policy decides before tool calls. Default: every
     /// agent found on this machine.
     Install {
@@ -126,7 +126,7 @@ enum Command {
         /// Show what would change without writing anything.
         #[arg(long)]
         dry_run: bool,
-        /// Remove glassbox's hooks instead.
+        /// Remove helmlock's hooks instead.
         #[arg(long)]
         remove: bool,
         /// A system-wide install for MDM (run as root or administrator): each
@@ -139,14 +139,14 @@ enum Command {
         /// With --managed: the organization id.
         #[arg(long, requires = "managed")]
         org: Option<String>,
-        /// With --managed: the organization's policy key (`glassbox server policy key`).
+        /// With --managed: the organization's policy key (`helmlock server policy key`).
         #[arg(long, requires = "managed")]
         policy_key: Option<String>,
         /// With --managed: a signed copy of the organization's policy, kept in
         /// the managed directory so the floor holds even before the first sync.
         #[arg(long, requires = "managed")]
         policy_file: Option<PathBuf>,
-        /// With --managed: forbid `glassbox pause`.
+        /// With --managed: forbid `helmlock pause`.
         #[arg(long, requires = "managed")]
         no_pause: bool,
         /// With --managed: Claude Code runs only managed hooks
@@ -157,7 +157,7 @@ enum Command {
         #[arg(long, requires = "managed", hide = true)]
         system_root: Option<PathBuf>,
     },
-    /// Take glassbox's hooks out of your agents (`--restore-backup`: put back
+    /// Take helmlock's hooks out of your agents (`--restore-backup`: put back
     /// the file as it was before install, if it hasn't changed since).
     Uninstall {
         #[arg(long, value_enum)]
@@ -167,24 +167,24 @@ enum Command {
         #[arg(long)]
         restore_backup: bool,
     },
-    /// Configure an agent to report to glassbox.
+    /// Configure an agent to report to helmlock.
     Setup {
         #[arg(value_enum)]
         agent: SetupAgent,
         /// Print the changes without writing anything.
         #[arg(long)]
         dry_run: bool,
-        /// Remove the glassbox hook instead of installing it.
+        /// Remove the helmlock hook instead of installing it.
         #[arg(long)]
         remove: bool,
         /// Settings file to edit (default: $CLAUDE_CONFIG_DIR/settings.json or ~/.claude/settings.json).
         #[arg(long)]
         settings: Option<PathBuf>,
         /// Instead of the hook: send Claude Code's OpenTelemetry events to
-        /// glassbox's local receiver. Refuses if OpenTelemetry is already configured.
+        /// helmlock's local receiver. Refuses if OpenTelemetry is already configured.
         #[arg(long)]
         otel: bool,
-        /// Receiver port for --otel (as `glassbox up --otlp-port`).
+        /// Receiver port for --otel (as `helmlock up --otlp-port`).
         #[arg(long, default_value_t = 4318)]
         otlp_port: u16,
     },
@@ -193,14 +193,14 @@ enum Command {
         /// Claude Code settings file to inspect (default as for `setup`).
         #[arg(long)]
         settings: Option<PathBuf>,
-        /// Reinstall glassbox's hooks where they're missing or out of date.
+        /// Reinstall helmlock's hooks where they're missing or out of date.
         #[arg(long)]
         fix: bool,
         /// Check a managed install (MDM): complete, valid, and root-owned.
         #[arg(long, conflicts_with_all = ["fix", "settings"])]
         managed: bool,
     },
-    /// Permanently delete all glassbox data on this machine.
+    /// Permanently delete all helmlock data on this machine.
     Purge {
         /// Skip the confirmation prompt.
         #[arg(long)]
@@ -225,7 +225,7 @@ enum Command {
     /// End a pause early.
     Resume,
     /// Answer an approval request (needs your terminal and the code that
-    /// `glassbox up` shows).
+    /// `helmlock up` shows).
     Approve {
         /// The request (default: the only one waiting).
         id: Option<String>,
@@ -239,7 +239,7 @@ enum Command {
         #[arg(long = "for")]
         for_: Option<String>,
     },
-    /// List the event and field names (never values) glassbox received from
+    /// List the event and field names (never values) helmlock received from
     /// your agents' hooks; safe to share when reporting a format problem.
     HookFields {
         /// Only this agent (claude-code, codex, cursor, gemini-cli).
@@ -261,13 +261,13 @@ enum Command {
         #[command(subcommand)]
         cmd: evidence::EvidenceCmd,
     },
-    /// AI agents on this machine, running ones, their MCP servers and glassbox's
+    /// AI agents on this machine, running ones, their MCP servers and helmlock's
     /// hook status (read-only, no network).
     Discover {
         #[arg(long)]
         json: bool,
     },
-    /// What glassbox covers in each agent (hooks, block, ask, failure modes, gaps).
+    /// What helmlock covers in each agent (hooks, block, ask, failure modes, gaps).
     Coverage {
         #[arg(long)]
         json: bool,
@@ -282,9 +282,9 @@ enum Command {
     },
     /// Connect this computer to a team server (opens a browser approval).
     Login {
-        /// The team server, e.g. https://glassbox.example.com
+        /// The team server, e.g. https://helmlock.example.com
         server: String,
-        /// The name the approver sees (default: "glassbox on <os>").
+        /// The name the approver sees (default: "helmlock on <os>").
         #[arg(long)]
         name: Option<String>,
     },
@@ -298,7 +298,7 @@ enum Command {
         #[command(subcommand)]
         cmd: login::ExemptCmd,
     },
-    /// Run or administer a team server (Postgres; set GLASSBOX_DATABASE_URL). See docs/team-server.md.
+    /// Run or administer a team server (Postgres; set HELMLOCK_DATABASE_URL). See docs/team-server.md.
     Server {
         #[command(subcommand)]
         cmd: server::ServerCmd,
@@ -321,7 +321,7 @@ enum SetupAgent {
 /// thread 1 MiB, which the parsed command (and debug builds) can exceed.
 fn main() -> ExitCode {
     std::thread::Builder::new()
-        .name("glassbox".into())
+        .name("helmlock".into())
         .stack_size(8 * 1024 * 1024)
         .spawn(real_main)
         .ok()
@@ -332,7 +332,7 @@ fn main() -> ExitCode {
 fn real_main() -> ExitCode {
     let cli = Cli::parse();
     if let Some(d) = cli.managed_dir.clone() {
-        glassbox_store::managed::set_dir(d);
+        helmlock_store::managed::set_dir(d);
     }
     let command = cli.command.unwrap_or(Command::Up {
         port: 0,
@@ -349,13 +349,16 @@ fn real_main() -> ExitCode {
         pre_timeout,
     } = &command
     {
+        // The hook's stderr can reach the agent: no deprecation warnings.
+        product::quiet_deprecations();
         return ExitCode::from(run_hook(agent, data_dir.as_deref(), *pre_timeout));
     }
 
     tracing_subscriber::fmt()
         .with_env_filter(
-            tracing_subscriber::EnvFilter::try_from_env("GLASSBOX_LOG")
-                .unwrap_or_else(|_| tracing_subscriber::EnvFilter::new("warn")),
+            product::env_var("HELMLOCK_LOG")
+                .and_then(|f| tracing_subscriber::EnvFilter::try_new(f).ok())
+                .unwrap_or_else(|| tracing_subscriber::EnvFilter::new("warn")),
         )
         .with_writer(std::io::stderr)
         .init();
@@ -457,7 +460,7 @@ fn run(command: Command) -> anyhow::Result<ExitCode> {
         Command::Evidence { cmd } => evidence::run(cmd),
         Command::Canary { cmd } => canary::run(cmd),
         Command::Coverage { json, markdown } => {
-            use glassbox_hooks::coverage::{COVERAGE, markdown as table};
+            use helmlock_hooks::coverage::{COVERAGE, markdown as table};
             if json {
                 println!("{}", serde_json::to_string_pretty(&COVERAGE)?);
             } else if markdown {
@@ -495,7 +498,7 @@ fn adapter_for(path: Option<PathBuf>) -> anyhow::Result<ClaudeCodeAdapter> {
     match path {
         Some(p) => Ok(ClaudeCodeAdapter::new(p)),
         None => ClaudeCodeAdapter::from_env()
-            .context("could not find your home directory; pass --path or set GLASSBOX_CLAUDE_DIR"),
+            .context("could not find your home directory; pass --path or set HELMLOCK_CLAUDE_DIR"),
     }
 }
 
@@ -504,9 +507,10 @@ fn adapter_for(path: Option<PathBuf>) -> anyhow::Result<ClaudeCodeAdapter> {
 fn legacy_data_hint(dir: &DataDir) {
     if let Some(old) = dir.legacy_to_migrate() {
         eprintln!(
-            "Note: found data from before the rename at {}.\n\
+            "Note: found data from an earlier name of {} at {}.\n\
              To keep using it, stop {} and move that folder to {}\n\
              (or set {}={} to use it where it is).",
+            product::NAME,
             old.display(),
             product::NAME,
             dir.root().display(),
@@ -544,15 +548,15 @@ fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
     Ok(ExitCode::SUCCESS)
 }
 
-/// `glassbox hook`: spool one Claude Code hook payload. Never fails, never
+/// `helmlock hook`: spool one Claude Code hook payload. Never fails, never
 /// blocks past the deadline, never prints, always exits 0 (see
-/// `glassbox_ingest::hook`).
-/// `glassbox hook`: spool the payload, decide (Phase C), reply. Prints the
+/// `helmlock_ingest::hook`).
+/// `helmlock hook`: spool the payload, decide (Phase C), reply. Prints the
 /// agent's reply on stdout and returns the exit code. Any panic outside the
 /// decision itself (which has its own fail modes) ends silently with 0, so
-/// a glassbox bug never breaks the agent.
+/// a helmlock bug never breaks the agent.
 fn run_hook(agent: &str, data_dir: Option<&std::path::Path>, pre_timeout: Option<u64>) -> u8 {
-    use glassbox_ingest::hook;
+    use helmlock_ingest::hook;
     use std::io::Write;
     std::panic::set_hook(Box::new(|_| {}));
     let started = Instant::now();
@@ -579,9 +583,9 @@ fn run_hook(agent: &str, data_dir: Option<&std::path::Path>, pre_timeout: Option
             .unwrap_or(0);
         // An unknown --agent value records the payload as Claude Code's
         // would, but never enforces (a typo must not block anything).
-        let installed = glassbox_hooks::agents::AgentKind::parse(agent)
-            .unwrap_or(glassbox_hooks::agents::AgentKind::Unknown);
-        Some(glassbox_hooks::run_limited(
+        let installed = helmlock_hooks::agents::AgentKind::parse(agent)
+            .unwrap_or(helmlock_hooks::agents::AgentKind::Unknown);
+        Some(helmlock_hooks::run_limited(
             installed,
             &|k| std::env::var(k).ok(),
             root.as_deref(),
@@ -650,7 +654,7 @@ fn import_all(
     );
     if stats.malformed + stats.unknown + stats.files_failed > 0 {
         println!(
-            "Skipped {} malformed lines, {} records of unknown type, {} unreadable files (GLASSBOX_LOG=warn shows where).",
+            "Skipped {} malformed lines, {} records of unknown type, {} unreadable files (HELMLOCK_LOG=warn shows where).",
             stats.malformed, stats.unknown, stats.files_failed
         );
     }
@@ -658,7 +662,7 @@ fn import_all(
     let gaps = store.check_enforcement_gaps(now_ms())?;
     if gaps > 0 {
         println!(
-            "{gaps} tool calls ran without a glassbox decision while its hooks were installed (enforcement gaps; `{} doctor` checks the hooks).",
+            "{gaps} tool calls ran without a helmlock decision while its hooks were installed (enforcement gaps; `{} doctor` checks the hooks).",
             product::NAME
         );
     }
@@ -683,7 +687,7 @@ fn verify_cmd() -> anyhow::Result<ExitCode> {
     }
     let store = match Store::open_data_dir(&dir) {
         Ok(s) => s,
-        Err(glassbox_store::Error::SigningKeyMismatch) => {
+        Err(helmlock_store::Error::SigningKeyMismatch) => {
             println!(
                 "FAILED: the checkpoint signing key was replaced (it doesn't match the key recorded in the database)."
             );
@@ -707,7 +711,7 @@ fn verify_cmd() -> anyhow::Result<ExitCode> {
         Some(cp) => println!(
             "The latest checkpoint covers records 1–{} (signed {} by key {}).",
             cp.seq,
-            glassbox_core::time::format_rfc3339_utc(cp.time),
+            helmlock_core::time::format_rfc3339_utc(cp.time),
             cp.key_id
         ),
         None => println!("No checkpoint has been signed yet."),
@@ -735,7 +739,7 @@ fn terminal_safe(s: &str) -> String {
 }
 
 fn search_cmd(query: &str, limit: i64) -> anyhow::Result<ExitCode> {
-    let parsed = match glassbox_store::search::parse(query) {
+    let parsed = match helmlock_store::search::parse(query) {
         Ok(q) => q,
         Err(e) => {
             eprintln!("{}: {e}", product::NAME);
@@ -770,14 +774,14 @@ fn search_cmd(query: &str, limit: i64) -> anyhow::Result<ExitCode> {
             Some(t) => format!("{} {t}", h.kind),
             None => h.kind.clone(),
         };
-        let risk = if h.risk_max == glassbox_core::Severity::None {
+        let risk = if h.risk_max == helmlock_core::Severity::None {
             String::new()
         } else {
             format!("  [risk: {}]", h.risk_max.as_str())
         };
         println!(
             "{}  {}  ({})  {}{}",
-            glassbox_core::time::format_rfc3339_utc(h.ts),
+            helmlock_core::time::format_rfc3339_utc(h.ts),
             terminal_safe(title),
             terminal_safe(project),
             what,
@@ -824,7 +828,7 @@ fn export_cmd(
     output: Option<PathBuf>,
     no_redact: bool,
 ) -> anyhow::Result<ExitCode> {
-    use glassbox_server::export;
+    use helmlock_server::export;
     let fmt = match format {
         ExportFormat::Html => export::Format::Html,
         ExportFormat::Md => export::Format::Markdown,
@@ -876,7 +880,7 @@ fn export_cmd(
                     }
                 })
                 .collect();
-            PathBuf::from(format!("glassbox-{safe}.html"))
+            PathBuf::from(format!("helmlock-{safe}.html"))
         })
     });
     match output {
@@ -898,7 +902,7 @@ fn export_cmd(
                     .open(&path)
                     .with_context(|| format!("creating {}", path.display()))?;
                 #[cfg(windows)]
-                glassbox_store::paths::restrict_file(&path)?;
+                helmlock_store::paths::restrict_file(&path)?;
                 use std::io::Write as _;
                 f.write_all(body.as_bytes())?;
             } else {
@@ -961,9 +965,9 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
             "{}: nothing to do. {}",
             path.display(),
             if remove {
-                "The glassbox hook isn't installed."
+                "The helmlock hook isn't installed."
             } else {
-                "The glassbox hook is already installed."
+                "The helmlock hook is already installed."
             }
         );
         if !dry_run && is_default {
@@ -973,16 +977,16 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
     }
     let list = |events: &[String]| events.join(", ");
     if !plan.added.is_empty() {
-        println!("Add the glassbox hook to: {}", list(&plan.added));
+        println!("Add the helmlock hook to: {}", list(&plan.added));
     }
     if !plan.replaced.is_empty() {
         println!(
-            "Point the glassbox hook at this binary for: {}",
+            "Point the helmlock hook at this binary for: {}",
             list(&plan.replaced)
         );
     }
     if !plan.removed.is_empty() {
-        println!("Remove the glassbox hook from: {}", list(&plan.removed));
+        println!("Remove the helmlock hook from: {}", list(&plan.removed));
     }
     if !remove {
         println!(
@@ -998,7 +1002,7 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
         );
         return Ok(ExitCode::SUCCESS);
     }
-    let stamp = glassbox_core::time::format_rfc3339_utc(now).replace(['-', ':'], "");
+    let stamp = helmlock_core::time::format_rfc3339_utc(now).replace(['-', ':'], "");
     let backup = setup::write_settings(&path, &value, &stamp)
         .with_context(|| format!("writing {}", path.display()))?;
     if is_default {
@@ -1010,7 +1014,7 @@ fn setup_cmd(dry_run: bool, remove: bool, settings: Option<PathBuf>) -> anyhow::
     }
     if !remove {
         println!(
-            "New Claude Code sessions will report to glassbox right away. Check with `{} doctor`.",
+            "New Claude Code sessions will report to helmlock right away. Check with `{} doctor`.",
             product::NAME
         );
     }
@@ -1046,9 +1050,9 @@ fn setup_otel_cmd(
             "{}: nothing to do. {}",
             path.display(),
             if remove {
-                "glassbox's OpenTelemetry settings aren't there."
+                "helmlock's OpenTelemetry settings aren't there."
             } else {
-                "Claude Code already reports to glassbox's receiver."
+                "Claude Code already reports to helmlock's receiver."
             }
         );
         return Ok(ExitCode::SUCCESS);
@@ -1067,7 +1071,7 @@ fn setup_otel_cmd(
         );
         return Ok(ExitCode::SUCCESS);
     }
-    let stamp = glassbox_core::time::format_rfc3339_utc(
+    let stamp = helmlock_core::time::format_rfc3339_utc(
         std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
@@ -1122,7 +1126,7 @@ fn doctor_cmd(settings: Option<PathBuf>, fix: bool) -> anyhow::Result<ExitCode> 
             println!("\n--fix: nothing to reinstall.");
         } else {
             println!(
-                "\n--fix: reinstalling glassbox's hooks for {}.",
+                "\n--fix: reinstalling helmlock's hooks for {}.",
                 targets
                     .iter()
                     .map(|t| t.label())
@@ -1144,9 +1148,12 @@ fn doctor_cmd(settings: Option<PathBuf>, fix: bool) -> anyhow::Result<ExitCode> 
     })
 }
 
-/// Files and folders glassbox creates in its data directory. `purge` deletes
-/// exactly these (current and pre-rename names), never anything else.
+/// Files and folders helmlock creates in its data directory. `purge` deletes
+/// exactly these (current and earlier names: docs/RENAMING.md), never anything else.
 const DATA_ENTRIES: &[&str] = &[
+    "helmlock.db",
+    "helmlock.db-wal",
+    "helmlock.db-shm",
     "glassbox.db",
     "glassbox.db-wal",
     "glassbox.db-shm",
@@ -1271,8 +1278,8 @@ fn demo_cmd(port: u16, no_open: bool) -> anyhow::Result<ExitCode> {
     }
 }
 
-fn start_server(data: &DataDir, port: u16) -> anyhow::Result<glassbox_server::Running> {
-    glassbox_server::start(&data.db_path(), port)
+fn start_server(data: &DataDir, port: u16) -> anyhow::Result<helmlock_server::Running> {
+    helmlock_server::start(&data.db_path(), port)
         .with_context(|| format!("starting the local server on 127.0.0.1:{port}"))
 }
 
@@ -1296,25 +1303,25 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
     }
     import_all(&mut store, &mut adapter, &mut spool, &mut others)?;
 
-    // Team sync only after `glassbox login`; local use never contacts anyone.
+    // Team sync only after `helmlock login`; local use never contacts anyone.
     if let Some(team) = login::spawn_background_sync(dir.db_path()) {
         println!(
-            "Syncing redacted activity to {team} (raw records stay here; `glassbox logout` stops it)."
+            "Syncing redacted activity to {team} (raw records stay here; `helmlock logout` stops it)."
         );
     }
     // Team approvals (C8b): forwarded only while logged in.
     login::spawn_team_approvals(dir.root().to_path_buf());
 
-    let server = glassbox_server::start(&dir.db_path(), port)
+    let server = helmlock_server::start(&dir.db_path(), port)
         .with_context(|| format!("starting the local server on 127.0.0.1:{port}"))?;
     // The OTLP receiver is optional: another collector may own the port.
-    let otlp_dir = glassbox_ingest::otlp::spool_dir(&dir.spool_dir());
+    let otlp_dir = helmlock_ingest::otlp::spool_dir(&dir.spool_dir());
     let receiver = otlp_port.and_then(|p| {
         if let Err(e) = std::fs::create_dir_all(&otlp_dir) {
             eprintln!("Not receiving OpenTelemetry: can't create {}: {e}", otlp_dir.display());
             return None;
         }
-        match glassbox_server::otlp::start(otlp_dir.clone(), p) {
+        match helmlock_server::otlp::start(otlp_dir.clone(), p) {
             Ok(r) => Some(r),
             Err(e) => {
                 eprintln!(
@@ -1352,11 +1359,11 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
     // Approval requests (Phase C, C3) arrive here; `up` shows them.
     let approvals_dir = dir.root().join("approvals");
     if std::fs::create_dir_all(&approvals_dir).is_ok() {
-        let _ = glassbox_store::paths::restrict_dir(&approvals_dir);
+        let _ = helmlock_store::paths::restrict_dir(&approvals_dir);
         roots.push(approvals_dir);
     }
-    let _ = glassbox_hooks::approval::write_heartbeat(dir.root(), now_ms());
-    let approval_key = glassbox_hooks::approval::key(dir.root(), true)
+    let _ = helmlock_hooks::approval::write_heartbeat(dir.root(), now_ms());
+    let approval_key = helmlock_hooks::approval::key(dir.root(), true)
         .ok()
         .flatten();
     let mut announced: std::collections::HashSet<String> = std::collections::HashSet::new();
@@ -1381,28 +1388,28 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
     let mut last_hooks: Option<Instant> = None;
     let mut last_gaps = Instant::now();
     watch::watch(&root_refs, || {
-        // The settings watcher (Phase C, C4b): glassbox's hooks still
+        // The settings watcher (Phase C, C4b): helmlock's hooks still
         // installed and switched on in every agent `install` hooked.
         if last_hooks.is_none_or(|t| t.elapsed() >= Duration::from_secs(5)) {
             last_hooks = Some(Instant::now());
             // The hook asks a person only while this heartbeat is fresh.
-            let _ = glassbox_hooks::approval::write_heartbeat(&data_root, now_ms());
+            let _ = helmlock_hooks::approval::write_heartbeat(&data_root, now_ms());
             for line in integrity::watch_tick(&data_root, cwd.as_deref(), now_ms()) {
                 println!("{line}");
             }
         }
         if let Some(key) = &approval_key {
-            for r in glassbox_hooks::approval::pending(&data_root, key, now_ms()) {
+            for r in helmlock_hooks::approval::pending(&data_root, key, now_ms()) {
                 if announced.insert(r.id.clone()) {
                     notify::desktop(
-                        "glassbox: approval needed",
+                        "helmlock: approval needed",
                         &format!(
-                            "{} Code {}. Answer in the Approvals page or with `glassbox approve`.",
+                            "{} Code {}. Answer in the Approvals page or with `helmlock approve`.",
                             r.why, r.code
                         ),
                     );
                     println!(
-                        "\nApproval needed ({}, code {}): {}\n  Action: {}\n  Answer in the Approvals page ({}/approvals) or with `glassbox approve {}` in your own terminal.",
+                        "\nApproval needed ({}, code {}): {}\n  Action: {}\n  Answer in the Approvals page ({}/approvals) or with `helmlock approve {}` in your own terminal.",
                         r.id, r.code, r.why, r.summary, ui_base, r.id
                     );
                 }
@@ -1412,7 +1419,7 @@ fn up(port: u16, no_open: bool, otlp_port: Option<u16>) -> anyhow::Result<ExitCo
             last_gaps = Instant::now();
             match store.check_enforcement_gaps(now_ms()) {
                 Ok(n) if n > 0 => println!(
-                    "{n} tool calls ran without a glassbox decision (enforcement gaps; see Findings)."
+                    "{n} tool calls ran without a helmlock decision (enforcement gaps; see Findings)."
                 ),
                 Ok(_) => {}
                 Err(e) => tracing::warn!(error = %e, "enforcement-gap check failed"),
@@ -1480,14 +1487,14 @@ mod tests {
 
     #[test]
     fn no_args_means_up() -> Result<(), clap::Error> {
-        let cli = Cli::try_parse_from(["glassbox"])?;
+        let cli = Cli::try_parse_from(["helmlock"])?;
         assert!(cli.command.is_none());
         Ok(())
     }
 
     #[test]
     fn parses_structured_search() -> Result<(), clap::Error> {
-        let cli = Cli::try_parse_from(["glassbox", "search", "tool:Bash path:.env"])?;
+        let cli = Cli::try_parse_from(["helmlock", "search", "tool:Bash path:.env"])?;
         assert!(
             matches!(cli.command, Some(Command::Search { query, limit: 50 }) if query == "tool:Bash path:.env")
         );

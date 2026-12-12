@@ -72,9 +72,9 @@ export function OverviewPage() {
         <QueryError error={overview.error} what="Security overview" />
       ) : overview.data.sessions === 0 ? (
         <EmptyState icon={<Radio />} title="No sessions yet">
-          Use a coding agent as usual: glassbox picks its sessions up live. To import history from somewhere else, run{" "}
-          <code className="font-mono">glassbox import --path &lt;dir&gt;</code>. To look around with sample data, run{" "}
-          <code className="font-mono">glassbox demo</code>.
+          Use a coding agent as usual: helmlock picks its sessions up live. To import history from somewhere else, run{" "}
+          <code className="font-mono">helmlock import --path &lt;dir&gt;</code>. To look around with sample data, run{" "}
+          <code className="font-mono">helmlock demo</code>.
         </EmptyState>
       ) : (
         <OverviewBody o={overview.data} days={days} />
@@ -92,7 +92,7 @@ function LogBadge() {
   if (v.isPending) {
     [state, text, detail] = ["checking", "…", "Verifying the log…"];
   } else if (v.isError) {
-    [state, text, detail] = ["unknown", "?", "Couldn't verify the log. Run glassbox verify in a terminal."];
+    [state, text, detail] = ["unknown", "?", "Couldn't verify the log. Run helmlock verify in a terminal."];
   } else if (v.data.ok) {
     state = "intact";
     text = "Intact";
@@ -207,7 +207,7 @@ function OverviewBody({ o, days }: { o: Overview; days: number }) {
       >
         {top.length === 0 ? (
           <Card className="px-5 py-6 text-sm text-muted-foreground">
-            Nothing was flagged in {windowPhrase(days)}. glassbox keeps recording; findings appear here as they happen.
+            Nothing was flagged in {windowPhrase(days)}. helmlock keeps recording; findings appear here as they happen.
           </Card>
         ) : (
           <>
@@ -241,7 +241,7 @@ function OverviewBody({ o, days }: { o: Overview; days: number }) {
 }
 
 /**
- * glassbox's own integrity events (a pause, a removed hook, a policy
+ * helmlock's own integrity events (a pause, a removed hook, a policy
  * fallback), newest first; shown only when there are some. Local mode: the
  * team server returns none for now.
  */

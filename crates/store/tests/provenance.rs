@@ -3,8 +3,8 @@
 
 use std::path::Path;
 
-use glassbox_ingest::ClaudeCodeAdapter;
-use glassbox_store::{DataDir, IngestWriter, Store};
+use helmlock_ingest::ClaudeCodeAdapter;
+use helmlock_store::{DataDir, IngestWriter, Store};
 use serde_json::{Value, json};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;

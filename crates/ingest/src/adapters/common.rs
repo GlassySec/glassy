@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
-use glassbox_core::preview::make_preview;
-use glassbox_core::{
+use helmlock_core::preview::make_preview;
+use helmlock_core::{
     DedupeKey, Event, EventKind, FileChange, FileOp, Output, RawRef, Session, Source, TimestampMs,
 };
 use serde_json::Value;
@@ -30,7 +30,7 @@ impl Rec {
             session_id: session_id.to_owned(),
             ts,
             raw: RawRef {
-                blob: glassbox_core::ids::sha256_hex(bytes),
+                blob: helmlock_core::ids::sha256_hex(bytes),
                 origin: origin.to_owned(),
                 line,
             },
@@ -84,7 +84,7 @@ impl Rec {
         }
     }
 
-    pub fn tool_key(&self, id: &str, phase: glassbox_core::Phase) -> DedupeKey {
+    pub fn tool_key(&self, id: &str, phase: helmlock_core::Phase) -> DedupeKey {
         DedupeKey::Tool {
             session_id: self.session_id.clone(),
             tool_use_id: id.to_owned(),
@@ -239,7 +239,7 @@ pub(crate) fn mtime_ms(path: &Path) -> Option<TimestampMs> {
 /// A timestamp: RFC 3339 string, or Unix seconds/milliseconds number.
 pub(crate) fn timestamp(v: Option<&Value>) -> Option<TimestampMs> {
     match v? {
-        Value::String(s) => glassbox_core::time::parse_rfc3339_ms(s),
+        Value::String(s) => helmlock_core::time::parse_rfc3339_ms(s),
         Value::Number(n) => {
             let x = n.as_i64()?;
             // Seconds before ~2286 are below 1e10.
@@ -283,7 +283,8 @@ pub(crate) fn dir_from_env(
     var: &str,
     default: impl FnOnce() -> Option<PathBuf>,
 ) -> Option<PathBuf> {
-    match std::env::var_os(var).filter(|v| !v.is_empty()) {
+    // `HELMLOCK_*` variables fall back to their old `GLASSBOX_*` names.
+    match helmlock_core::product::env_var_os(var) {
         Some(v) => Some(PathBuf::from(v)),
         None => default(),
     }

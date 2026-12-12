@@ -1,4 +1,4 @@
-//! Hook integrity (Phase C, C4b): are glassbox's hooks still installed and
+//! Hook integrity (Phase C, C4b): are helmlock's hooks still installed and
 //! switched on in each agent? Used by `doctor` (and `--fix`), by `install`
 //! (which records what it installed) and by the settings watcher in `up`.
 //!
@@ -23,14 +23,14 @@ const STATE_FILE: &str = "hooks-installed.json";
 /// The hooks' state in one agent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HookState {
-    /// No glassbox hook in the agent's config.
+    /// No helmlock hook in the agent's config.
     NotInstalled,
     /// The config can't be read or parsed.
     Unreadable(String),
     Installed {
-        /// Events that lost their glassbox hook.
+        /// Events that lost their helmlock hook.
         missing: Vec<String>,
-        /// Events whose glassbox entry differs from what `install` would
+        /// Events whose helmlock entry differs from what `install` would
         /// write now (another binary, an older install, fail-closed off).
         stale: Vec<String>,
         /// A setting that switches hooks off, and the file it's in.
@@ -48,7 +48,7 @@ impl HookState {
     /// What's wrong, in a sentence (empty when nothing is).
     pub fn problem(&self) -> String {
         match self {
-            HookState::NotInstalled => "glassbox's hooks are gone".into(),
+            HookState::NotInstalled => "helmlock's hooks are gone".into(),
             HookState::Unreadable(e) => e.clone(),
             HookState::Installed { missing, off, .. } => {
                 let mut p = Vec::new();
@@ -64,7 +64,7 @@ impl HookState {
     }
 }
 
-/// The events glassbox installs for an agent.
+/// The events helmlock installs for an agent.
 fn expected(t: Target) -> Vec<&'static str> {
     match t {
         Target::ClaudeCode => setup::EVENTS.iter().map(|(e, _)| *e).collect(),
@@ -72,16 +72,16 @@ fn expected(t: Target) -> Vec<&'static str> {
     }
 }
 
-fn has_glassbox_command(v: &Value) -> bool {
+fn has_helmlock_command(v: &Value) -> bool {
     match v {
         Value::Object(m) => {
             ["command", "bash"].iter().any(|k| {
                 m.get(*k)
                     .and_then(Value::as_str)
-                    .is_some_and(setup::is_glassbox_hook)
-            }) || m.values().any(has_glassbox_command)
+                    .is_some_and(setup::is_helmlock_hook)
+            }) || m.values().any(has_helmlock_command)
         }
-        Value::Array(a) => a.iter().any(has_glassbox_command),
+        Value::Array(a) => a.iter().any(has_helmlock_command),
         _ => false,
     }
 }
@@ -122,9 +122,9 @@ fn switched_off(files: &[PathBuf]) -> Option<(String, PathBuf)> {
     files.iter().find_map(|f| {
         let text = std::fs::read_to_string(f).ok()?;
         let why = if f.extension().is_some_and(|e| e == "toml") {
-            glassbox_core::guard::switch_off_toml(&text)
+            helmlock_core::guard::switch_off_toml(&text)
         } else {
-            glassbox_core::guard::switch_off(&serde_json::from_str(&text).ok()?)
+            helmlock_core::guard::switch_off(&serde_json::from_str(&text).ok()?)
         }?;
         Some((why.to_owned(), f.clone()))
     })
@@ -147,7 +147,7 @@ pub fn state_of(
     let present: Vec<&str> = events
         .iter()
         .copied()
-        .filter(|e| has_glassbox_command(&value["hooks"][*e]))
+        .filter(|e| has_helmlock_command(&value["hooks"][*e]))
         .collect();
     if present.is_empty() {
         return HookState::NotInstalled;
@@ -211,7 +211,7 @@ pub fn record_install(root: &Path, t: Target, installed: bool, config: &Path, no
     }
     // `ensure`, not `create_dir_all`: `install` may be the first command
     // to run, and the data directory must start owner-only.
-    let ready = glassbox_store::DataDir::at(root)
+    let ready = helmlock_store::DataDir::at(root)
         .ensure()
         .map_err(|e| std::io::Error::other(e.to_string()));
     if let Err(e) = ready.and_then(|()| save(root, &r)) {
@@ -226,11 +226,11 @@ pub fn record_install(root: &Path, t: Target, installed: bool, config: &Path, no
     } else {
         ("hook_uninstalled", "removed from")
     };
-    let _ = glassbox_hooks::record_integrity(
+    let _ = helmlock_hooks::record_integrity(
         root,
         kind,
         Some(t.name()),
-        format!("glassbox's hooks {verb} {}", config.display()),
+        format!("helmlock's hooks {verb} {}", config.display()),
         now,
     );
 }
@@ -270,13 +270,13 @@ fn watch_tick_with(
         let (kind, line) = if intact {
             (
                 "hook_restored",
-                format!("{}: glassbox's hooks are back.", t.label()),
+                format!("{}: helmlock's hooks are back.", t.label()),
             )
         } else {
             (
                 "hook_removed",
                 format!(
-                    "{}: {} ({}). Run `glassbox doctor --fix`.",
+                    "{}: {} ({}). Run `helmlock doctor --fix`.",
                     t.label(),
                     state.problem(),
                     config.display()
@@ -284,11 +284,11 @@ fn watch_tick_with(
             )
         };
         let detail = if intact {
-            format!("glassbox's hooks are back in {}", config.display())
+            format!("helmlock's hooks are back in {}", config.display())
         } else {
             format!("{} ({})", state.problem(), config.display())
         };
-        let _ = glassbox_hooks::record_integrity(root, kind, Some(t.name()), detail, now);
+        let _ = helmlock_hooks::record_integrity(root, kind, Some(t.name()), detail, now);
         recorded.insert(t.name().to_owned(), intact);
         changed = true;
         out.push(line);
@@ -314,7 +314,7 @@ mod tests {
     fn states_for_installed_missing_stale_and_switched_off() -> Result<(), String> {
         let tmp = tempfile::tempdir().map_err(|e| e.to_string())?;
         let cfg = tmp.path().join("claude/settings.json");
-        let cmd = "\"/opt/glassbox\" hook --data-dir \"/tmp/demo-data\"";
+        let cmd = "\"/opt/helmlock\" hook --data-dir \"/tmp/demo-data\"";
         assert_eq!(
             state_of(
                 Target::ClaudeCode,
@@ -343,7 +343,7 @@ mod tests {
         let s = state_of(
             Target::ClaudeCode,
             &cfg,
-            "\"/usr/bin/glassbox\" hook",
+            "\"/usr/bin/helmlock\" hook",
             &setup::HookOptions::default(),
             None,
         );
@@ -414,11 +414,11 @@ mod tests {
             .intact()
         );
 
-        // Gemini: glassbox disabled by name.
+        // Gemini: helmlock disabled by name.
         let gem = tmp.path().join("gemini/settings.json");
         let mut g = serde_json::json!({});
         install::apply(Target::Gemini, &mut g, Some(cmd), false)?;
-        g["hooksConfig"] = serde_json::json!({"disabled": ["glassbox"]});
+        g["hooksConfig"] = serde_json::json!({"disabled": ["helmlock"]});
         write(&gem, &g);
         assert!(
             !state_of(
@@ -444,12 +444,12 @@ mod tests {
         record_install(root, Target::ClaudeCode, false, &cfg, 3);
         assert!(load(root).is_empty());
         let spool =
-            std::fs::read_to_string(root.join("spool").join(glassbox_hooks::INTEGRITY_SPOOL))?;
+            std::fs::read_to_string(root.join("spool").join(helmlock_hooks::INTEGRITY_SPOOL))?;
         let kinds: Vec<String> = spool
             .lines()
-            .filter_map(|l| glassbox_core::policy::Receipt::from_line(l.as_bytes()))
+            .filter_map(|l| helmlock_core::policy::Receipt::from_line(l.as_bytes()))
             .filter_map(|r| match r {
-                glassbox_core::policy::Receipt::Integrity(i) => Some(i.kind),
+                helmlock_core::policy::Receipt::Integrity(i) => Some(i.kind),
                 _ => None,
             })
             .collect();
@@ -462,7 +462,7 @@ mod tests {
         let root = tmp.path().join("data");
         let cfg = tmp.path().join("codex/hooks.json");
         let files = |t: Target| (t == Target::Codex).then(|| cfg.clone());
-        let cmd = "\"/opt/glassbox\" hook --agent codex";
+        let cmd = "\"/opt/helmlock\" hook --agent codex";
         let mut v = serde_json::json!({});
         install::apply(Target::Codex, &mut v, Some(cmd), false)?;
         write(&cfg, &v);
@@ -481,13 +481,13 @@ mod tests {
         assert_eq!(watch_tick_with(&root, None, 5, &files).len(), 1);
 
         let spool =
-            std::fs::read_to_string(root.join("spool").join(glassbox_hooks::INTEGRITY_SPOOL))
+            std::fs::read_to_string(root.join("spool").join(helmlock_hooks::INTEGRITY_SPOOL))
                 .map_err(|e| e.to_string())?;
         let kinds: Vec<String> = spool
             .lines()
-            .filter_map(|l| glassbox_core::policy::Receipt::from_line(l.as_bytes()))
+            .filter_map(|l| helmlock_core::policy::Receipt::from_line(l.as_bytes()))
             .filter_map(|r| match r {
-                glassbox_core::policy::Receipt::Integrity(i) => Some(i.kind),
+                helmlock_core::policy::Receipt::Integrity(i) => Some(i.kind),
                 _ => None,
             })
             .collect();

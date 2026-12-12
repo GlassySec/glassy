@@ -22,7 +22,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use glassbox_core::{Agent, EventKind, Phase, Session, TimestampMs};
+use helmlock_core::{Agent, EventKind, Phase, Session, TimestampMs};
 use rusqlite::{Connection, OpenFlags, OptionalExtension};
 use serde_json::Value;
 
@@ -33,7 +33,7 @@ use crate::{
 
 pub const CURSOR_CONFIG_ENV: &str = "CURSOR_CONFIG_DIR";
 /// Override for the IDE's user data directory (`…/Cursor/User`).
-pub const CURSOR_USER_DIR_ENV: &str = "GLASSBOX_CURSOR_USER_DIR";
+pub const CURSOR_USER_DIR_ENV: &str = "HELMLOCK_CURSOR_USER_DIR";
 
 /// The Cursor CLI's directory: `$CURSOR_CONFIG_DIR`, else `~/.cursor`.
 pub fn cursor_config_dir() -> Option<PathBuf> {
@@ -468,7 +468,7 @@ fn bubble_obs(
         .map(str::to_owned)
         .unwrap_or_else(|| format!("index:{index}"));
     let rec = Rec::new(cid, ts, raw, origin, Some(index));
-    let key = |block: u32| glassbox_core::DedupeKey::Record {
+    let key = |block: u32| helmlock_core::DedupeKey::Record {
         session_id: cid.to_owned(),
         record_uuid: bid.clone(),
         block,
@@ -578,7 +578,7 @@ pub fn fuzz_line(bytes: &[u8]) -> Option<Observation> {
             &b,
         );
     }
-    CursorAdapter::new("/nonexistent-glassbox-fuzz", None).parse_transcript_line(
+    CursorAdapter::new("/nonexistent-helmlock-fuzz", None).parse_transcript_line(
         "fuzz",
         Some("sub"),
         0,

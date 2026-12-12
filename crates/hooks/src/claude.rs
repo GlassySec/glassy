@@ -11,12 +11,12 @@
 //! (`claude_hook::parse_line`), so the hook and the importer see exactly
 //! the same event.
 
-use glassbox_core::policy::{Decision, Phase};
+use helmlock_core::policy::{Decision, Phase};
 use serde_json::{Value, json};
 
 use crate::{Action, Outcome, Reply};
 
-/// The action a Claude Code hook payload is about, if it is one glassbox
+/// The action a Claude Code hook payload is about, if it is one helmlock
 /// decides on (pre- and post-tool, prompt submit).
 pub fn action(spool_line: &[u8]) -> Option<Action> {
     let rec: Value = serde_json::from_slice(spool_line).ok()?;
@@ -28,11 +28,11 @@ pub fn action(spool_line: &[u8]) -> Option<Action> {
         "UserPromptSubmit" => Phase::Prompt,
         _ => return None,
     };
-    let obs = glassbox_ingest::adapters::claude_hook::parse_line("hook", 0, spool_line)?;
+    let obs = helmlock_ingest::adapters::claude_hook::parse_line("hook", 0, spool_line)?;
     let agent = obs
         .session
         .as_ref()
-        .map_or(glassbox_core::Agent::ClaudeCode, |s| s.agent)
+        .map_or(helmlock_core::Agent::ClaudeCode, |s| s.agent)
         .as_str();
     // Pre: the call. Post: the result (it carries the output), with the
     // call's tool name and input for rules that look at both.
@@ -97,7 +97,7 @@ pub fn render(action: &Action, o: &Outcome, payload: &[u8]) -> Reply {
         out.insert(
             "systemMessage".into(),
             json!(format!(
-                "glassbox enforcement is paused; this would have been `{}`: {}",
+                "helmlock enforcement is paused; this would have been `{}`: {}",
                 v.decision.as_str(),
                 v.message
             )),
@@ -105,7 +105,7 @@ pub fn render(action: &Action, o: &Outcome, payload: &[u8]) -> Reply {
     } else if o.enforced && action.phase == Phase::Pre {
         let reason = join(&v.message, &v.guidance);
         let reason = if reason.is_empty() {
-            "Stopped by your glassbox policy.".to_owned()
+            "Stopped by your helmlock policy.".to_owned()
         } else {
             reason
         };

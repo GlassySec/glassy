@@ -2,9 +2,9 @@
 
 use std::path::{Path, PathBuf};
 
-use glassbox_ingest::hook::spool_line;
-use glassbox_ingest::{ClaudeCodeAdapter, HookSpoolAdapter};
-use glassbox_store::{DataDir, IngestWriter, Store};
+use helmlock_ingest::hook::spool_line;
+use helmlock_ingest::{ClaudeCodeAdapter, HookSpoolAdapter};
+use helmlock_store::{DataDir, IngestWriter, Store};
 use serde_json::json;
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -98,7 +98,7 @@ fn check(store: &Store) -> R {
     assert_eq!(store.verify()?.problem, None);
     // Search finds the merged event once.
     let hits = store.search(
-        &glassbox_store::search::parse("\"cannot find\" kind:result")?,
+        &helmlock_store::search::parse("\"cannot find\" kind:result")?,
         10,
         0,
     )?;

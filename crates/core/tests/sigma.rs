@@ -12,7 +12,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use glassbox_core::siem::SecurityEvent;
+use helmlock_core::siem::SecurityEvent;
 use serde_json::{Map, Value};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -345,7 +345,7 @@ fn every_rule_fires_on_its_positives_and_not_its_negatives() -> R {
                 "{stem}: fired on its negatives"
             );
         } else {
-            assert_eq!(rule["logsource"]["product"], "glassbox", "{stem}");
+            assert_eq!(rule["logsource"]["product"], "helmlock", "{stem}");
             for e in &pos {
                 assert!(detects(rule, e), "{stem}: missed {e}");
             }

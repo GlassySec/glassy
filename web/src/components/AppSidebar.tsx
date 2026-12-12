@@ -16,7 +16,7 @@ function LiveIndicator({ state }: { state: LiveState }) {
   const help =
     state === "live"
       ? "New agent activity appears automatically."
-      : "Not receiving live updates. Is glassbox still running? Reload to retry.";
+      : "Not receiving live updates. Is helmlock still running? Reload to retry.";
   return (
     <span className="flex items-center gap-2 px-2 text-meta text-muted-foreground" title={help} aria-live="polite">
       <span
@@ -97,11 +97,11 @@ export function AppSidebar({
     <aside className="flex w-16 shrink-0 flex-col border-r border-sidebar-border bg-sidebar lg:w-60">
       <Link
         to="/"
-        aria-label="glassbox home"
+        aria-label="helmlock home"
         className="flex h-16 items-center gap-2.5 px-5 outline-none focus-visible:ring-2 focus-visible:ring-ring/50 max-lg:justify-center max-lg:px-0"
       >
         <Logo className="size-7 shrink-0" />
-        <span className="font-semibold tracking-tight max-lg:sr-only">glassbox</span>
+        <span className="font-semibold tracking-tight max-lg:sr-only">helmlock</span>
       </Link>
       <nav aria-label="Main" className="min-h-0 flex-1 space-y-6 overflow-y-auto px-3 py-2">
         {navGroups(team).map((g, i) => (

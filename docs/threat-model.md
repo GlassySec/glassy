@@ -1,13 +1,13 @@
-# Threat model: glassbox team server (V1 Phase B)
+# Threat model: helmlock team server (V1 Phase B)
 
 _Status: **accepted 2026-12-04** (milestone B0); the decisions at the end were made with the recommended options (DECISIONS #104). The local-only product (v0.2) is unchanged and keeps its own model (README "Privacy and security", `SECURITY.md`)._
 
 ## What the team server is
 
-`glassbox server` is a self-hosted service that runs from the same binary and serves the same UI. Developers' laptops run `glassbox login` and then sync their recorded sessions to it, so a team can see one security overview, search across everyone's sessions, and get alerts. It stores data in Postgres (or SQLite for small installs) and blobs in S3-compatible storage. It never talks to anything except its storage and the alert/export destinations an admin configures.
+`helmlock server` is a self-hosted service that runs from the same binary and serves the same UI. Developers' laptops run `helmlock login` and then sync their recorded sessions to it, so a team can see one security overview, search across everyone's sessions, and get alerts. It stores data in Postgres (or SQLite for small installs) and blobs in S3-compatible storage. It never talks to anything except its storage and the alert/export destinations an admin configures.
 
 ```
- laptop (glassbox up)                          team server (glassbox server)
+ laptop (helmlock up)                          team server (helmlock server)
  transcripts ─► local store ─► sync outbox ──TLS──► ingest ─► Postgres / S3
    (raw stays local)   redaction + fingerprints    auth, org isolation, ledger checks
                                                    UI/API ◄── team members (browser)
@@ -39,7 +39,7 @@ _Status: **accepted 2026-12-04** (milestone B0); the decisions at the end were m
 
 ### 1. Hostile content in sessions (the most likely attacker)
 
-An agent read a web page, an issue or a README written by an attacker, and that text is now in the record. It may contain markup, scripts, terminal escapes, or prompt injection aimed at **people or LLM tools that read glassbox's output**.
+An agent read a web page, an issue or a README written by an attacker, and that text is now in the record. It may contain markup, scripts, terminal escapes, or prompt injection aimed at **people or LLM tools that read helmlock's output**.
 
 - **Mitigations (existing, kept):**
   - Content is never rendered as HTML.
@@ -94,7 +94,7 @@ The token is copied from a laptop.
 
 ### 6. Compromised server or operator
 
-The machine running `glassbox server`, or its database or bucket, is compromised.
+The machine running `helmlock server`, or its database or bucket, is compromised.
 
 - **Limits by design:**
   - No raw records (decision 2).
@@ -130,7 +130,7 @@ The machine running `glassbox server`, or its database or bucket, is compromised
 ## Privacy defaults
 
 - Redaction happens **on the laptop, before anything leaves it**. The server never sees what the client redacted.
-- Local recording and the local UI keep working offline and without an account. `glassbox logout` stops syncing and doesn't delete local data.
+- Local recording and the local UI keep working offline and without an account. `helmlock logout` stops syncing and doesn't delete local data.
 - Admins can see that a developer's sessions exist; what they can open depends on decision 3.
 
 ## Open decisions (maintainer)

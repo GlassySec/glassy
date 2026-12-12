@@ -23,7 +23,7 @@
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
-use glassbox_core::{Agent, EventKind, Phase, Session, TokenUsage};
+use helmlock_core::{Agent, EventKind, Phase, Session, TokenUsage};
 use serde_json::Value;
 
 use super::common::{self, Rec, str_field};
@@ -283,7 +283,7 @@ fn message_obs(
         session.started_at = Some(ts);
         session.ended_at = Some(ts);
     }
-    let key = |block: u32| glassbox_core::DedupeKey::Record {
+    let key = |block: u32| helmlock_core::DedupeKey::Record {
         session_id: session_key.to_owned(),
         record_uuid: id.to_owned(),
         block,
@@ -425,7 +425,7 @@ pub fn fuzz_line(bytes: &[u8]) -> Option<Observation> {
             let _ = message_obs(m, "fuzz", None, "gemini/fuzz.json", Some(1), bytes);
         }
     }
-    GeminiAdapter::new("/nonexistent-glassbox-fuzz").parse_line(
+    GeminiAdapter::new("/nonexistent-helmlock-fuzz").parse_line(
         "fuzz",
         Some("parent"),
         "gemini/fuzz.jsonl",

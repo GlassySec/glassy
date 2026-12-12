@@ -5,7 +5,7 @@ body:
   - type: markdown
     attributes:
       value: |
-        **This issue will be public.** glassbox records agent activity, so its output can contain secrets and personal data.
+        **This issue will be public.** helmlock records agent activity, so its output can contain secrets and personal data.
         **Don't paste transcripts, prompts, command output, database files or logs** without removing API keys, tokens, passwords, names, emails and home-directory paths first.
         Security problems: don't use this form; see SECURITY.md.
   - type: textarea
@@ -24,7 +24,7 @@ body:
   - type: input
     id: version
     attributes:
-      label: glassbox version (`glassbox --version`)
+      label: helmlock version (`helmlock --version`)
     validations:
       required: true
   - type: input
@@ -35,7 +35,7 @@ body:
   - type: textarea
     id: doctor
     attributes:
-      label: Output of `glassbox doctor` (with paths and names removed)
+      label: Output of `helmlock doctor` (with paths and names removed)
       render: text
   - type: checkboxes
     id: privacy

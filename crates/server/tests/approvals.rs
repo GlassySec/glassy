@@ -7,10 +7,10 @@ use std::path::Path;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
-use glassbox_core::approval::{Request as Ask, Verdict};
-use glassbox_hooks::approval;
-use glassbox_server::{AppState, router};
-use glassbox_store::{DataDir, Store};
+use helmlock_core::approval::{Request as Ask, Verdict};
+use helmlock_hooks::approval;
+use helmlock_server::{AppState, router};
+use helmlock_store::{DataDir, Store};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -122,7 +122,7 @@ fn list_and_answer_with_every_check() -> R {
                         b = b.header(header::ORIGIN, o);
                     }
                     if let Some(t) = token {
-                        b = b.header("x-glassbox-csrf", t);
+                        b = b.header("x-helmlock-csrf", t);
                     }
                     Ok(b.body(Body::from(body.to_string()))?)
                 };

@@ -16,7 +16,7 @@
 use std::io::Read;
 use std::time::Duration;
 
-use glassbox_core::ids::{hmac_sha256, sha256_hex};
+use helmlock_core::ids::{hmac_sha256, sha256_hex};
 use std::sync::Arc;
 
 use crate::crypto::OrgCipher;
@@ -91,7 +91,7 @@ pub struct S3Config {
     pub region: String,
     pub access_key_id: String,
     pub secret_access_key: String,
-    /// Key prefix inside the bucket (e.g. `"glassbox/"`); may be empty.
+    /// Key prefix inside the bucket (e.g. `"helmlock/"`); may be empty.
     pub prefix: String,
     /// Allow a plain-HTTP endpoint that isn't on loopback (e.g. MinIO on a
     /// private Docker network). Off by default: blobs would cross the
@@ -404,7 +404,7 @@ fn amz_date_now() -> String {
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
-    glassbox_core::time::format_rfc3339_utc(ms).replace(['-', ':'], "")
+    helmlock_core::time::format_rfc3339_utc(ms).replace(['-', ':'], "")
 }
 
 /// What AWS Signature Version 4 signs.

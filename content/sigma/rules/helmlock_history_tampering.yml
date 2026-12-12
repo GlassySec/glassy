@@ -2,19 +2,19 @@ title: AI agent session history reset or rewritten
 id: a11a5e00-0000-4000-8000-000000000006
 status: experimental
 description: The hook spool behind a session's context shrank or changed; provenance rules then fail closed.
-author: glassbox
+author: helmlock
 date: 2026-12-08
 license: Apache-2.0
 tags:
     - attack.defense-evasion
     - attack.t1070
 logsource:
-    product: glassbox
+    product: helmlock
 detection:
     selection:
         type: integrity
         integrity_kind: session_context_reset
     condition: selection
 falsepositives:
-    - Disk recovery or manual cleanup of glassbox's data directory
+    - Disk recovery or manual cleanup of helmlock's data directory
 level: high

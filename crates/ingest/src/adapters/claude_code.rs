@@ -20,11 +20,11 @@ use std::fs::File;
 use std::io::Read;
 use std::path::{Path, PathBuf};
 
-use glassbox_core::ids::sha256_hex;
-use glassbox_core::preview::make_preview;
-use glassbox_core::product;
-use glassbox_core::time::parse_rfc3339_ms;
-use glassbox_core::{
+use helmlock_core::ids::sha256_hex;
+use helmlock_core::preview::make_preview;
+use helmlock_core::product;
+use helmlock_core::time::parse_rfc3339_ms;
+use helmlock_core::{
     Agent, DedupeKey, DiffHunk, Event, EventId, EventKind, ExitCodeOrigin, FileChange, FileOp,
     Output, Phase, RawRef, Session, Source, TimestampMs, TokenUsage,
 };
@@ -63,10 +63,10 @@ const MAX_SPILL_BYTES: u64 = 64 * 1024 * 1024;
 /// Subagent `.meta.json` files larger than this are ignored.
 const MAX_META_BYTES: u64 = 1024 * 1024;
 
-/// The Claude Code directory: `GLASSBOX_CLAUDE_DIR` if set, otherwise
+/// The Claude Code directory: `HELMLOCK_CLAUDE_DIR` if set, otherwise
 /// `~/.claude` (`%USERPROFILE%\.claude` on Windows).
 pub fn claude_dir() -> Option<PathBuf> {
-    if let Some(dir) = std::env::var_os(product::CLAUDE_DIR_ENV).filter(|v| !v.is_empty()) {
+    if let Some(dir) = product::env_var_os(product::CLAUDE_DIR_ENV) {
         return Some(PathBuf::from(dir));
     }
     directories::BaseDirs::new().map(|b| b.home_dir().join(".claude"))
@@ -809,7 +809,7 @@ pub(crate) fn file_for_call(name: &str, input: &Value) -> Option<FileChange> {
 /// Parse one transcript line in isolation (fuzzing entry point).
 #[doc(hidden)]
 pub fn fuzz_line(bytes: &[u8]) -> Option<Observation> {
-    let root = Path::new("/nonexistent-glassbox-fuzz");
+    let root = Path::new("/nonexistent-helmlock-fuzz");
     let path = root.join("p").join("sess-fuzz.jsonl");
     let mut adapter = ClaudeCodeAdapter::new(root);
     let mut ctx = FileCtx::new(root, &path);

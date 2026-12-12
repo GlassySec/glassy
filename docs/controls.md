@@ -1,6 +1,6 @@
 # Control mappings: evidence, not compliance
 
-> **glassbox provides evidence. It does not determine compliance.** A finding tagged "SOC 2 CC8.1" means the recorded agent action may be relevant to that control. Whether an organization meets a control is determined by an auditor, who looks at far more than agent activity. glassbox never reports "violations" or "compliance".
+> **helmlock provides evidence. It does not determine compliance.** A finding tagged "SOC 2 CC8.1" means the recorded agent action may be relevant to that control. Whether an organization meets a control is determined by an auditor, who looks at far more than agent activity. helmlock never reports "violations" or "compliance".
 
 Every risk rule lists the controls its findings are evidence for, as `FRAMEWORK:ID` references (`controls = ["SOC2:CC8.1", "OWASP-ASI:ASI02"]`). The catalog of known frameworks and ids is [`crates/core/rules/controls.toml`](../crates/core/rules/controls.toml). The mapping of rules to controls is in [`crates/core/rules/default.toml`](../crates/core/rules/default.toml).
 
@@ -17,7 +17,7 @@ Where you see them:
 | `SOC2` | AICPA, *2017 Trust Services Criteria for Security, Availability, Processing Integrity, Confidentiality, and Privacy (With Revised Points of Focus, 2022)*. The 2022 revision changed only the points of focus, not the criteria. | [aicpa-cima.com](https://www.aicpa-cima.com/resources/download/2017-trust-services-criteria-with-revised-points-of-focus-2022) |
 | `OWASP-ASI` | OWASP GenAI Security Project, *OWASP Top 10 for Agentic Applications for 2026* (published 2025-12-09) | [genai.owasp.org](https://genai.owasp.org/resource/owasp-top-10-for-agentic-applications-for-2026/) |
 
-Each id in the catalog was checked against these sources. The control titles in glassbox are short descriptions in our own words; follow the links for the authoritative text.
+Each id in the catalog was checked against these sources. The control titles in helmlock are short descriptions in our own words; follow the links for the authoritative text.
 
 ### SOC 2 criteria used
 
@@ -32,7 +32,7 @@ Each id in the catalog was checked against these sources. The control titles in 
 | CC7.4 | Responding to security incidents |
 | CC8.1 | Authorizing, testing, approving and implementing changes |
 
-CC7.3 and CC7.4 aren't attached to individual rules: they're about how an organization evaluates and responds to incidents. glassbox's replay, causal chain, ledger and exports can serve as evidence for those processes.
+CC7.3 and CC7.4 aren't attached to individual rules: they're about how an organization evaluates and responds to incidents. helmlock's replay, causal chain, ledger and exports can serve as evidence for those processes.
 
 ### OWASP Top 10 for Agentic Applications (2026)
 
@@ -68,6 +68,6 @@ ASI01 Agent Goal Hijack · ASI02 Tool Misuse and Exploitation · ASI03 Identity 
 
 ## Custom rules
 
-In your own `rules.toml`, `controls` may use any framework prefix, for example `ISO27001:A.8.5` or an internal control id. glassbox checks only the frameworks in its catalog: an unknown id there (a typo like `SOC2:CC99.1`) stops startup with an error that names the rule. The older single-id form `owasp = "ASI02"` still works and becomes `OWASP-ASI:ASI02`.
+In your own `rules.toml`, `controls` may use any framework prefix, for example `ISO27001:A.8.5` or an internal control id. helmlock checks only the frameworks in its catalog: an unknown id there (a typo like `SOC2:CC99.1`) stops startup with an error that names the rule. The older single-id form `owasp = "ASI02"` still works and becomes `OWASP-ASI:ASI02`.
 
 ISO/IEC 27001 isn't in the built-in catalog: its control list can't be checked against a freely available official source. Add ISO references in your own rules if you use them.

@@ -22,7 +22,7 @@ export function usePendingApprovals(enabled: boolean): ApprovalRequest[] {
   return enabled ? (q.data?.approvals ?? []) : [];
 }
 
-/** The tab title while requests wait (`(2) glassbox`), visible from other tabs. */
+/** The tab title while requests wait (`(2) helmlock`), visible from other tabs. */
 export function titleWith(base: string, waiting: number): string {
   return waiting > 0 ? `(${waiting}) ${base}` : base;
 }

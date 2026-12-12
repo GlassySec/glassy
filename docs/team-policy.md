@@ -7,10 +7,10 @@ With a team server (`docs/team-server.md`), an organization can publish a **poli
 The policy is a `rules.toml` file (the same format as `docs/enforcement.md`): a `[decisions]` table, an optional `preset`, extra `[[rule]]`s, and `[fail]`.
 
 ```bash
-glassbox server policy push --org acme policy.toml        # publish a new version
-glassbox server policy push --org acme policy.toml --no-pause   # and forbid `glassbox pause`
-glassbox server policy show --org acme                    # the current version, exemptions, text
-glassbox server policy key  --org acme                    # the key laptops pin, and its fingerprint
+helmlock server policy push --org acme policy.toml        # publish a new version
+helmlock server policy push --org acme policy.toml --no-pause   # and forbid `helmlock pause`
+helmlock server policy show --org acme                    # the current version, exemptions, text
+helmlock server policy key  --org acme                    # the key laptops pin, and its fingerprint
 ```
 
 - **Each version is signed** with the organization's own Ed25519 policy key. The key is created on first use and stored sealed with the organization's data key, which the master key wraps.
@@ -19,12 +19,12 @@ glassbox server policy key  --org acme                    # the key laptops pin,
 
 ## On each computer
 
-- **`glassbox login` pins the policy key** in `team.json` and prints its fingerprint. Compare it with `glassbox server policy key` on the server, out of band.
+- **`helmlock login` pins the policy key** in `team.json` and prints its fingerprint. Compare it with `helmlock server policy key` on the server, out of band.
 - **Every sync fetches the current policy** and checks it against the pinned key and the organization the computer logged in to. A good one is cached as `org-policy.json` in the data directory. An older version never replaces a newer one.
 - **A policy that doesn't verify is never used.**
   - If the server sends one, sync fails and records an `org_policy_invalid` integrity event; the cached version stays in force.
   - If the cached file is edited on disk, the hook ignores it and records the same event; the next sync replaces it.
-- **`glassbox logout` removes the cached policy.** Logging out is a choice a computer's owner can make. Managed installs (C8b) are how an organization keeps its policy on computers it administers.
+- **`helmlock logout` removes the cached policy.** Logging out is a choice a computer's owner can make. Managed installs (C8b) are how an organization keeps its policy on computers it administers.
 
 ### How the floor layers
 
@@ -36,19 +36,19 @@ The hook builds one rule set from the built-in rules, the organization's policy 
 | A rule the org decides on or defines | Can't be disabled locally (`disable = [...]` is ignored for it). |
 | A `[[rule]]` the org defines | Replaces a local or built-in rule with the same id. |
 | `[fail]` in the org's policy | A floor per decision: closed beats open. An org `[fail]` section is complete, so fields it omits take the secure defaults (open for observe, warn and guide; closed for ask and block). |
-| `--no-pause` | `glassbox pause` refuses, and an existing pause stops applying. |
+| `--no-pause` | `helmlock pause` refuses, and an existing pause stops applying. |
 
 - **Decisions record it.** Each decision receipt carries the org policy version in force (`policy.org_version`), and the matched rule's layer is `org` when the org set the decision.
-- **`glassbox policy test` shows the organization's version** and layers the policy exactly as the hook does.
+- **`helmlock policy test` shows the organization's version** and layers the policy exactly as the hook does.
 
 ## Exemptions
 
 A developer asks:
 
 ```bash
-glassbox exempt request --rule secret-read.env-file --for 7d --reason "rotating fixtures this week"
-glassbox exempt request --rule secret-read.env-file --scope all --for 8h --reason "…"
-glassbox exempt list        # exemptions in force on this computer
+helmlock exempt request --rule secret-read.env-file --for 7d --reason "rotating fixtures this week"
+helmlock exempt request --rule secret-read.env-file --scope all --for 8h --reason "…"
+helmlock exempt list        # exemptions in force on this computer
 ```
 
 - `--scope project` (the default) covers the current directory and everything under it; `--scope all` covers every project.
@@ -57,9 +57,9 @@ glassbox exempt list        # exemptions in force on this computer
 An admin decides:
 
 ```bash
-glassbox server exemptions list  --org acme
-glassbox server exemptions grant --org acme exm_…
-glassbox server exemptions deny  --org acme exm_…
+helmlock server exemptions list  --org acme
+helmlock server exemptions grant --org acme exm_…
+helmlock server exemptions deny  --org acme exm_…
 ```
 
 - **Granting publishes a new signed version** that carries the exemption. Members' computers get it at their next sync.

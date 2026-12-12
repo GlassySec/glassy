@@ -1,6 +1,6 @@
 //! The organization's cached signed policy (Phase C, C8a):
 //! `org-policy.json`, written by sync after its signature verified, and
-//! the key pinned at `glassbox login` (`team.json`).
+//! the key pinned at `helmlock login` (`team.json`).
 //!
 //! On a managed install (C8b) the key and organization come from
 //! `managed.toml` instead, and a copy of the policy in the managed
@@ -8,7 +8,7 @@
 
 use std::path::{Path, PathBuf};
 
-use glassbox_core::org_policy::OrgPolicy;
+use helmlock_core::org_policy::OrgPolicy;
 
 pub const FILE: &str = "org-policy.json";
 

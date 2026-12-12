@@ -1,6 +1,6 @@
-# Contributing to glassbox
+# Contributing to helmlock
 
-Thanks for helping! glassbox is a local-first flight recorder for AI coding agents, and this repository is **public**. Please read the rules below before your first pull request; they protect you, the project and its users.
+Thanks for helping! helmlock is a local-first flight recorder for AI coding agents, and this repository is **public**. Please read the rules below before your first pull request; they protect you, the project and its users.
 
 ## The three rules
 
@@ -30,7 +30,7 @@ Native setup also works: Rust stable (1.89 or newer), Node.js 24, and pnpm (`cor
 ```bash
 pnpm -C web install --frozen-lockfile
 pnpm -C web build                       # the UI is embedded into the binary
-cargo run -p glassbox-agent -- up --no-open --port 7777
+cargo run -p helmlock -- up --no-open --port 7777
 ```
 
 ## Before you open a pull request
@@ -52,7 +52,7 @@ Optionally, install the safety hooks in your clone. They run the same scan local
 - **No new dependencies without a reason.** Say in the PR what it's for and why the standard library, an existing dependency or a few lines of code won't do. Lasting choices get an entry in [DECISIONS.md](DECISIONS.md), which is append-only.
 - **Keep docs true.** If behavior, commands or flags change, update `README.md` (and `docs/api.md` or `docs/event-schema.md` if relevant) in the same PR.
 - **Tests:** synthetic fixtures only. Snapshot tests use `insta`: run with `INSTA_UPDATE=always`, then **review the snapshot diff** before committing.
-- **Dev-only switches** (like `GLASSBOX_IN_CONTAINER`) must never be read by product code; CI checks this.
+- **Dev-only switches** (like `HELMLOCK_IN_CONTAINER`) must never be read by product code; CI checks this.
 - **Small, focused pull requests** with a clear description are much easier to review.
 
 AI coding agents working in this repository follow [CLAUDE.md](CLAUDE.md), which includes all of the above.

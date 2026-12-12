@@ -3,7 +3,7 @@
 //!
 //! Answering needs everything reading needs (the sign-in cookie, the right
 //! `Host`, no cross-site fetch), plus a present same-origin `Origin` and the
-//! per-launch CSRF token in `X-Glassbox-Csrf` (the guard in `lib.rs`
+//! per-launch CSRF token in `X-Helmlock-Csrf` (the guard in `lib.rs`
 //! checks both). Answers from a browser that reports automation
 //! (`navigator.webdriver`) are refused: a speed bump against an agent
 //! driving the browser, not a boundary (docs/approvals.md).
@@ -14,8 +14,8 @@ use axum::Json;
 use axum::extract::{Path as UrlPath, State};
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
-use glassbox_core::approval::{Scope, Verdict};
-use glassbox_hooks::approval;
+use helmlock_core::approval::{Scope, Verdict};
+use helmlock_hooks::approval;
 use serde::Deserialize;
 use serde_json::json;
 
@@ -105,7 +105,7 @@ pub(crate) async fn answer(
     if body.automated {
         return (
             StatusCode::FORBIDDEN,
-            Json(json!({ "error": "answers from an automated browser are refused; answer in your own browser or with `glassbox approve`" })),
+            Json(json!({ "error": "answers from an automated browser are refused; answer in your own browser or with `helmlock approve`" })),
         )
             .into_response();
     }
@@ -126,7 +126,7 @@ fn answer_blocking(
     shown_at: Option<i64>,
 ) -> Result<serde_json::Value, String> {
     let now = now_ms();
-    let settings = glassbox_hooks::load_policy(&root, now).rules.approvals();
+    let settings = helmlock_hooks::load_policy(&root, now).rules.approvals();
     let until = match body.scope {
         Scope::Window => {
             let minutes = body.window_minutes.unwrap_or(60);

@@ -30,19 +30,19 @@ fn command(title: &str, body: &str) -> Option<Command> {
     } else if cfg!(windows) {
         const SCRIPT: &str = "$ErrorActionPreference='Stop';\
 [void][Windows.UI.Notifications.ToastNotificationManager, Windows.UI.Notifications, ContentType=WindowsRuntime];\
-$t=[Security.SecurityElement]::Escape($env:GLASSBOX_NOTIFY_TITLE);\
-$b=[Security.SecurityElement]::Escape($env:GLASSBOX_NOTIFY_BODY);\
+$t=[Security.SecurityElement]::Escape($env:HELMLOCK_NOTIFY_TITLE);\
+$b=[Security.SecurityElement]::Escape($env:HELMLOCK_NOTIFY_BODY);\
 $x=New-Object Windows.Data.Xml.Dom.XmlDocument;\
 $x.LoadXml(\"<toast><visual><binding template='ToastGeneric'><text>$t</text><text>$b</text></binding></visual></toast>\");\
-[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('glassbox').Show([Windows.UI.Notifications.ToastNotification]::new($x))";
+[Windows.UI.Notifications.ToastNotificationManager]::CreateToastNotifier('helmlock').Show([Windows.UI.Notifications.ToastNotification]::new($x))";
         let mut c = Command::new("powershell");
         c.args(["-NoProfile", "-NonInteractive", "-Command", SCRIPT])
-            .env("GLASSBOX_NOTIFY_TITLE", title)
-            .env("GLASSBOX_NOTIFY_BODY", body);
+            .env("HELMLOCK_NOTIFY_TITLE", title)
+            .env("HELMLOCK_NOTIFY_BODY", body);
         Some(c)
     } else if cfg!(unix) {
         let mut c = Command::new("notify-send");
-        c.args(["--app-name=glassbox", "--", title, body]);
+        c.args(["--app-name=helmlock", "--", title, body]);
         Some(c)
     } else {
         None
@@ -74,7 +74,7 @@ mod tests {
     #[test]
     fn text_is_passed_as_data_never_as_script() {
         let hostile = "\"; do shell script \"rm -rf ~\" --";
-        let Some(c) = command("glassbox", hostile) else {
+        let Some(c) = command("helmlock", hostile) else {
             return;
         };
         let in_args = c.get_args().any(|a| a == hostile);

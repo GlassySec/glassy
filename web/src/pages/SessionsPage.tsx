@@ -264,8 +264,8 @@ export function SessionsPage() {
           <QueryError error={q.error} what="Sessions" />
         ) : (
           <EmptyState icon={<Radio />} title="No sessions recorded yet">
-            Use a coding agent in any project; glassbox picks new sessions up live. To import from somewhere else,
-            run <code className="font-mono">glassbox import --path &lt;dir&gt;</code>.
+            Use a coding agent in any project; helmlock picks new sessions up live. To import from somewhere else,
+            run <code className="font-mono">helmlock import --path &lt;dir&gt;</code>.
           </EmptyState>
         )}
       </PageBody>

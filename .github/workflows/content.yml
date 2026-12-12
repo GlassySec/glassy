@@ -31,5 +31,5 @@ jobs:
           sigma convert -t lucene -p content/sigma/pipelines/elastic.yml -f siem_rule_ndjson -o generated/elastic-rules.ndjson content/sigma/rules
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: glassbox-generated-content
+          name: helmlock-generated-content
           path: generated/

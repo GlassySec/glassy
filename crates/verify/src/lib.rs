@@ -1,6 +1,6 @@
-//! Verify a glassbox evidence bundle (`docs/evidence-format.md`) without
-//! glassbox: only SHA-256, Ed25519 and JSON. The canonical JSON code (RFC
-//! 8785) is the same file glassbox itself uses.
+//! Verify a helmlock evidence bundle (`docs/evidence-format.md`) without
+//! helmlock: only SHA-256, Ed25519 and JSON. The canonical JSON code (RFC
+//! 8785) is the same file helmlock itself uses.
 //!
 //! What a successful verification shows:
 //! - the manifest was signed by the bundle's device key, and every section
@@ -24,7 +24,10 @@ use sha2::{Digest, Sha256};
 #[path = "../../core/src/jcs.rs"]
 mod jcs;
 
-pub const FORMAT: &str = "glassbox-evidence";
+pub const FORMAT: &str = "helmlock-evidence";
+/// Format identifiers of earlier names, still accepted: bundles exported
+/// before the rename keep verifying (docs/RENAMING.md).
+pub const LEGACY_FORMATS: &[&str] = &["glassbox-evidence"];
 
 /// What a valid bundle contains.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -86,8 +89,9 @@ fn s<'a>(v: &'a Value, k: &str) -> Result<&'a str, String> {
 /// Verify a parsed bundle.
 pub fn verify(bundle: &Value) -> Result<Report, String> {
     let manifest = bundle.get("manifest").ok_or("no manifest")?;
-    if manifest.get("format").and_then(Value::as_str) != Some(FORMAT) {
-        return Err("not a glassbox evidence bundle".into());
+    let format = manifest.get("format").and_then(Value::as_str);
+    if !format.is_some_and(|f| f == FORMAT || LEGACY_FORMATS.contains(&f)) {
+        return Err("not a helmlock evidence bundle".into());
     }
     if manifest.get("version").and_then(Value::as_u64) != Some(1) {
         return Err("unsupported bundle version".into());

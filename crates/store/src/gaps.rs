@@ -1,10 +1,10 @@
 //! Enforcement gaps (Phase C, C4b): tool calls that ran without a
-//! pre-execution decision while glassbox's hooks were installed.
+//! pre-execution decision while helmlock's hooks were installed.
 //!
-//! glassbox reads the agent's transcript anyway, so it can check, per tool
+//! helmlock reads the agent's transcript anyway, so it can check, per tool
 //! call, that the hook saw the call before it ran. While Claude Code's hooks
 //! are installed (`hook_installed` until `hook_uninstalled` integrity
-//! events, written by `glassbox install` and `setup`), every transcript
+//! events, written by `helmlock install` and `setup`), every transcript
 //! tool call that ran should have a `hooked_calls` row. One without is an
 //! `integrity.enforcement_gap` finding on that exact event; a session where
 //! the hook saw nothing at all gets one `integrity.unhooked_session` finding
@@ -63,7 +63,7 @@ fn tag(
     conn: &Connection,
     event_id: &str,
     rule: &str,
-    severity: glassbox_core::Severity,
+    severity: helmlock_core::Severity,
     title: &str,
     explanation: &str,
 ) -> Result<(), Error> {
@@ -134,9 +134,9 @@ pub(crate) fn check(conn: &Connection, now: i64, grace_ms: i64) -> Result<u64, E
                 conn,
                 &id,
                 GAP_RULE,
-                glassbox_core::Severity::High,
-                "Tool call ran without a glassbox decision",
-                "glassbox's hooks were installed, but the hook never saw this call before it ran, so no policy decided it. The hook may have been removed, switched off or bypassed for this call; run `glassbox doctor`.",
+                helmlock_core::Severity::High,
+                "Tool call ran without a helmlock decision",
+                "helmlock's hooks were installed, but the hook never saw this call before it ran, so no policy decided it. The hook may have been removed, switched off or bypassed for this call; run `helmlock doctor`.",
             )?;
         } else {
             let already: bool = conn
@@ -152,9 +152,9 @@ pub(crate) fn check(conn: &Connection, now: i64, grace_ms: i64) -> Result<u64, E
                 conn,
                 &id,
                 UNHOOKED_RULE,
-                glassbox_core::Severity::Medium,
-                "Session ran without glassbox's hooks",
-                "glassbox's hooks were installed, but they saw nothing from this session, so no policy decided its tool calls. The session may have started before the install (agents load hooks at startup), or the hooks were switched off; run `glassbox doctor`.",
+                helmlock_core::Severity::Medium,
+                "Session ran without helmlock's hooks",
+                "helmlock's hooks were installed, but they saw nothing from this session, so no policy decided its tool calls. The session may have started before the install (agents load hooks at startup), or the hooks were switched off; run `helmlock doctor`.",
             )?;
         }
         found += 1;

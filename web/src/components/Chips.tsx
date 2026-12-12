@@ -65,7 +65,7 @@ export function ControlTags({ controls }: { controls?: string[] | null }) {
       {controls.map((c) => (
         <span
           key={c}
-          title={`Evidence relevant to ${controlLabel(c)}. glassbox doesn't determine compliance; an auditor does.`}
+          title={`Evidence relevant to ${controlLabel(c)}. helmlock doesn't determine compliance; an auditor does.`}
           className="rounded border px-1 py-px font-mono text-[10px] text-muted-foreground"
         >
           {controlLabel(c)}

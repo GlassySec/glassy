@@ -1,5 +1,5 @@
 // Builds the self-contained HTML export page: exactly one JS file (IIFE, no
-// code splitting) and one CSS file with fixed names, so glassbox can inline
+// code splitting) and one CSS file with fixed names, so helmlock can inline
 // them into each export and allow them by hash in the export's CSP.
 import { fileURLToPath, URL } from "node:url";
 import react from "@vitejs/plugin-react";
@@ -23,7 +23,7 @@ export default defineConfig({
     lib: {
       entry: fileURLToPath(new URL("./src/export/main.tsx", import.meta.url)),
       formats: ["iife"],
-      name: "GlassboxExport",
+      name: "HelmlockExport",
       fileName: () => "export.js",
       cssFileName: "export",
     },

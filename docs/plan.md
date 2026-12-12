@@ -1,12 +1,12 @@
-# glassbox v0.1: the approved plan
+# helmlock v0.1: the approved plan
 
 This is the plan the user approved, with every approved revision folded in. Where this file and the original brief disagree, this file wins. Decisions made along the way are in `DECISIONS.md`, and current progress is in `docs/status.md`.
 
 ## Goal
 
-glassbox is an open-source, local-first flight recorder and session viewer for AI coding agents: think "CloudWatch Logs plus session replay" for agent actions. One command imports sessions and opens a polished local web UI. In it you can see, search and replay every prompt, tool call, shell command, file edit and MCP call. Risky actions are highlighted, and everything is stored in a tamper-evident log.
+helmlock is an open-source, local-first flight recorder and session viewer for AI coding agents: think "CloudWatch Logs plus session replay" for agent actions. One command imports sessions and opens a polished local web UI. In it you can see, search and replay every prompt, tool call, shell command, file edit and MCP call. Risky actions are highlighted, and everything is stored in a tamper-evident log.
 
-v0.1 supports Claude Code only. Codex and Cursor are documented adapter stubs. The working name is `glassbox`, and it must stay easy to rename: the name lives in `crates/core/src/product.rs` plus package metadata.
+v0.1 supports Claude Code only. Codex and Cursor are documented adapter stubs. The working name is `helmlock`, and it must stay easy to rename: the name lives in `crates/core/src/product.rs` plus package metadata.
 
 ## Working agreement
 
@@ -69,11 +69,11 @@ Implemented in `crates/core/src/ids.rs` and documented in `docs/event-schema.md`
 - Reading stops at the last complete line. Malformed lines are logged (path:line), counted and skipped. Unknown record types are counted and skipped.
 - Files are parsed in parallel and written by a single writer in batched transactions. A `notify` watcher triggers rescans, debounced to 250 ms.
 - **The project path comes from the records' `cwd`**, never from decoding the encoded directory name (revision 5).
-- **Claude dir:** the `GLASSBOX_CLAUDE_DIR` override, otherwise `~/.claude` (`%USERPROFILE%\.claude` on Windows). The importer reads `<dir>/projects`.
+- **Claude dir:** the `HELMLOCK_CLAUDE_DIR` override, otherwise `~/.claude` (`%USERPROFILE%\.claude` on Windows). The importer reads `<dir>/projects`.
 
 ### Hook (revision 4)
 
-- `glassbox hook` reads stdin with a ~1.5 s hard deadline. It does no database work and no network calls, and it always exits 0, even on panic.
+- `helmlock hook` reads stdin with a ~1.5 s hard deadline. It does no database work and no network calls, and it always exits 0, even on panic.
 - It appends one JSON line to **`spool/<session_id>.jsonl`**:
   - one `write` call on a handle opened with append (`O_APPEND` on Unix, `FILE_APPEND_DATA` via `OpenOptions::append` on Windows);
   - an advisory lock (fs4 or fd-lock), bounded by the deadline, so long lines can't interleave. If the lock times out, the line is still written.
@@ -87,7 +87,7 @@ Implemented in `crates/core/src/ids.rs` and documented in `docs/event-schema.md`
   - `{v:1, chain_id, seq, head_hash, count, time, key_id, sig, witnesses: []}`
   - signed with Ed25519 (`ed25519-dalek`), using a key generated on first run with restrictive permissions;
   - `witnesses[]` lets a remote witness be added later without a migration.
-- `glassbox verify` reports the first broken seq.
+- `helmlock verify` reports the first broken seq.
 - Docs say plainly that the local key doesn't protect against someone with full control of the machine. It is groundwork for external witnessing (revision 8).
 
 ### Server security
@@ -153,7 +153,7 @@ The UI should be clean, fast, keyboard-friendly, dark and light, and look great 
 
 ## CLI
 
-- `glassbox` / `glassbox up`
+- `helmlock` / `helmlock up`
 - `import [--path]`
 - `verify`
 - `search "<q>"`
@@ -190,7 +190,7 @@ The UI should be clean, fast, keyboard-friendly, dark and light, and look great 
 | M0 | toolchain, `git init`, `.gitignore` | done |
 | M1 | workspace, web scaffold, CI, deny.toml, event model, schema and migrations | done |
 | — | dev container, pnpm, supply-chain CI, guardrails | done |
-| M2 | Claude Code transcript adapter (raw lines as zstd blobs, `GLASSBOX_CLAUDE_DIR`), fixtures, incremental import, watcher, insta snapshots | done |
+| M2 | Claude Code transcript adapter (raw lines as zstd blobs, `HELMLOCK_CLAUDE_DIR`), fixtures, incremental import, watcher, insta snapshots | done |
 | M3 | minimal read API: axum on 127.0.0.1, token→cookie auth, Host/Origin guard, `/api/v1/sessions`, `/api/v1/sessions/:id/events`, embedded UI | done |
 | M4 | UI: sessions list and session replay (the hero screen), polished | done |
 | M5 | ledger, JCS, Ed25519 checkpoints, `verify`, proptests | done |
@@ -201,21 +201,21 @@ The UI should be clean, fast, keyboard-friendly, dark and light, and look great 
 
 ## Definition of done for v0.1
 
-On a machine that has used Claude Code, `cargo install --path crates/cli && glassbox` imports past sessions and opens the UI in under a minute. From there you can:
+On a machine that has used Claude Code, `cargo install --path crates/cli && helmlock` imports past sessions and opens the UI in under a minute. From there you can:
 
 - open any session and replay it end to end;
 - search `id_rsa` or `.env` across all sessions;
 - see risky actions highlighted, with explanations;
 - start a new Claude Code session and watch it appear live;
 - export a redacted HTML report;
-- run `glassbox verify` and see it pass.
+- run `helmlock verify` and see it pass.
 
-`glassbox demo` must be good enough to screenshot, and all tests must pass in CI on all three OSes.
+`helmlock demo` must be good enough to screenshot, and all tests must pass in CI on all three OSes.
 
 ## README must cover
 
 - One-line pitch, a GIF placeholder, and a 60-second quickstart.
-- What glassbox is and isn't.
+- What helmlock is and isn't.
 - The privacy promise, and where data lives and what it contains.
 - How tamper-evidence works, described honestly.
 - Retention-proof history (it survives Claude Code's transcript cleanup).

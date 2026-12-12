@@ -81,10 +81,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: GLASSBOX_IN_CONTAINER must never be read by product code
+      - name: The dev-container gate must never be read by product code
         run: |
-          if grep -rn "GLASSBOX_IN_CONTAINER" crates web/src; then
-            echo "::error::GLASSBOX_IN_CONTAINER is dev-only (see CLAUDE.md) and must not appear in product code"
+          if grep -rnE "(HELMLOCK|GLASSBOX|BLACKBOX)_IN_CONTAINER" crates web/src; then
+            echo "::error::*_IN_CONTAINER is dev-only (see CLAUDE.md) and must not appear in product code"
             exit 1
           fi
 
@@ -119,9 +119,9 @@ jobs:
       - name: Native install path (cargo install + run)
         shell: bash
         run: |
-          root="${RUNNER_TEMP}/glassbox-install"
+          root="${RUNNER_TEMP}/helmlock-install"
           cargo install --path crates/cli --locked --root "$root"
-          "$root/bin/glassbox" --version
+          "$root/bin/helmlock" --version
 
   bench:
     name: Hook latency (${{ matrix.os }})
@@ -141,7 +141,7 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - name: Build (release)
-        run: cargo build --release --locked -p glassbox-agent --bins --examples
+        run: cargo build --release --locked -p helmlock --bins --examples
       # Shared runners are noisy (the same commit measured a p99 from 8 to
       # 65 ms on macOS), so a run over the gate is measured once more: a
       # real regression fails both, a noisy neighbour rarely does.
@@ -166,22 +166,22 @@ jobs:
       postgres:
         image: postgres:17
         env:
-          POSTGRES_USER: glassbox
+          POSTGRES_USER: helmlock
           # A disposable container reachable only from this job: no password.
           POSTGRES_HOST_AUTH_METHOD: trust
-          POSTGRES_DB: glassbox
+          POSTGRES_DB: helmlock
           # The "C" locale, like the dev container's throwaway server.
           POSTGRES_INITDB_ARGS: --locale=C --encoding=UTF8
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U glassbox"
+          --health-cmd "pg_isready -U helmlock"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 20
     env:
-      GLASSBOX_TEST_PG_URL: host=localhost port=5432 user=glassbox dbname=glassbox
-      GLASSBOX_REQUIRE_PG: "1"
+      HELMLOCK_TEST_PG_URL: host=localhost port=5432 user=helmlock dbname=helmlock
+      HELMLOCK_REQUIRE_PG: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -196,13 +196,13 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       # One shared database here, so tests run one at a time.
       - name: Postgres parity, visibility and control-plane tests
-        run: cargo test -p glassbox-store --locked --test pg_parity -- --nocapture --test-threads=1
+        run: cargo test -p helmlock-store --locked --test pg_parity -- --nocapture --test-threads=1
       - name: Team server API against Postgres
-        run: cargo test -p glassbox-server --locked --test team -- --test-threads=1
-      - name: glassbox login and logout against a team server
-        run: cargo test -p glassbox-agent --locked --test login -- --test-threads=1
+        run: cargo test -p helmlock-server --locked --test team -- --test-threads=1
+      - name: helmlock login and logout against a team server
+        run: cargo test -p helmlock --locked --test login -- --test-threads=1
       - name: Alerts and exports from a team server
-        run: cargo test -p glassbox-server --locked --test alerts -- --test-threads=1
+        run: cargo test -p helmlock-server --locked --test alerts -- --test-threads=1
 
   docker:
     name: Docker image (build, compose end to end, scan)
@@ -216,7 +216,7 @@ jobs:
       - name: Scan the image (fail on fixable high or critical vulnerabilities)
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
-          image-ref: glassbox-agent:local
+          image-ref: helmlock:local
           severity: CRITICAL,HIGH
           ignore-unfixed: true
           exit-code: "1"
@@ -237,8 +237,8 @@ jobs:
         with:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Build glassbox (with the UI and export bundle embedded)
-        run: cargo build -p glassbox-agent --locked
+      - name: Build helmlock (with the UI and export bundle embedded)
+        run: cargo build -p helmlock --locked
       - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
         with:
           package_json_file: web/package.json
@@ -256,7 +256,7 @@ jobs:
       - name: Playwright
         working-directory: web
         env:
-          GLASSBOX_BIN: ${{ github.workspace }}/target/debug/glassbox
+          HELMLOCK_BIN: ${{ github.workspace }}/target/debug/helmlock
         run: pnpm e2e
       - if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

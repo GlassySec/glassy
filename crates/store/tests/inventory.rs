@@ -3,9 +3,9 @@
 
 use std::path::Path;
 
-use glassbox_core::{Agent, EventId, Session, Source};
-use glassbox_ingest::{ClaudeCodeAdapter, Observation, ObservationSink, RawRecord, ToolInfo};
-use glassbox_store::{DataDir, IngestWriter, Store, read};
+use helmlock_core::{Agent, EventId, Session, Source};
+use helmlock_ingest::{ClaudeCodeAdapter, Observation, ObservationSink, RawRecord, ToolInfo};
+use helmlock_store::{DataDir, IngestWriter, Store, read};
 use serde_json::json;
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;

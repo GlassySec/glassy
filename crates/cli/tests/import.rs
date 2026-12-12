@@ -1,4 +1,4 @@
-//! Runs the real `glassbox` binary against the synthetic fixtures.
+//! Runs the real `helmlock` binary against the synthetic fixtures.
 
 use std::path::Path;
 use std::process::Command;
@@ -9,18 +9,18 @@ fn fixtures() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../ingest/tests/fixtures/projects")
 }
 
-fn glassbox(data: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_glassbox"));
+fn helmlock(data: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_helmlock"));
     let none = data.join("absent");
-    c.env("GLASSBOX_DATA_DIR", data)
-        .env("GLASSBOX_LOG", "error")
+    c.env("HELMLOCK_DATA_DIR", data)
+        .env("HELMLOCK_LOG", "error")
         // Never read real agent data on the test machine (Claude Code included).
-        .env("GLASSBOX_CLAUDE_DIR", none.join("claude"))
+        .env("HELMLOCK_CLAUDE_DIR", none.join("claude"))
         .env("CODEX_HOME", none.join("codex"))
         .env("GEMINI_CLI_HOME", none.join("gemini"))
         .env("CURSOR_CONFIG_DIR", none.join("cursor"))
         .env("COPILOT_HOME", none.join("copilot"))
-        .env("GLASSBOX_CURSOR_USER_DIR", none.join("cursor-user"));
+        .env("HELMLOCK_CURSOR_USER_DIR", none.join("cursor-user"));
     c
 }
 
@@ -29,7 +29,7 @@ fn import_path_reports_and_is_idempotent() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
 
-    let out = glassbox(&data)
+    let out = helmlock(&data)
         .arg("import")
         .arg("--path")
         .arg(fixtures())
@@ -49,9 +49,9 @@ fn import_path_reports_and_is_idempotent() -> R {
         stdout.contains("Skipped 1 malformed lines, 1 records of unknown type"),
         "{stdout}"
     );
-    assert!(data.join("glassbox.db").exists());
+    assert!(data.join("helmlock.db").exists());
 
-    let again = glassbox(&data)
+    let again = helmlock(&data)
         .arg("import")
         .arg("--path")
         .arg(fixtures())
@@ -65,7 +65,7 @@ fn import_path_reports_and_is_idempotent() -> R {
 #[test]
 fn import_of_missing_dir_explains_and_succeeds() -> R {
     let tmp = tempfile::tempdir()?;
-    let out = glassbox(&tmp.path().join("data"))
+    let out = helmlock(&tmp.path().join("data"))
         .arg("import")
         .arg("--path")
         .arg(tmp.path().join("nope"))
@@ -81,17 +81,17 @@ fn import_of_missing_dir_explains_and_succeeds() -> R {
 fn verify_passes_then_reports_tampering_at_the_record() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
-    let empty = glassbox(&data).arg("verify").output()?;
+    let empty = helmlock(&data).arg("verify").output()?;
     assert!(String::from_utf8(empty.stdout)?.contains("Nothing recorded yet"));
 
-    let import = glassbox(&data)
+    let import = helmlock(&data)
         .arg("import")
         .arg("--path")
         .arg(fixtures())
         .output()?;
     assert!(import.status.success());
 
-    let ok = glassbox(&data).arg("verify").output()?;
+    let ok = helmlock(&data).arg("verify").output()?;
     let out = String::from_utf8(ok.stdout)?;
     assert!(ok.status.success(), "{out}");
     assert!(out.contains("Checked 38 ledger records"), "{out}");
@@ -103,20 +103,20 @@ fn verify_passes_then_reports_tampering_at_the_record() -> R {
 
     // Someone with file access edits a record behind the triggers' back.
     {
-        let store = glassbox_store::Store::open_data_dir(&glassbox_store::DataDir::at(&data))?;
+        let store = helmlock_store::Store::open_data_dir(&helmlock_store::DataDir::at(&data))?;
         store.conn().execute_batch(
             "DROP TRIGGER ledger_no_update;
              UPDATE ledger SET record = replace(record, '\"line\":', '\"line\": ') WHERE seq = 5;",
         )?;
     }
-    let bad = glassbox(&data).arg("verify").output()?;
+    let bad = helmlock(&data).arg("verify").output()?;
     let out = String::from_utf8(bad.stdout)?;
     assert_eq!(bad.status.code(), Some(1), "{out}");
     assert!(out.contains("FAILED at record 5"), "{out}");
 
     // A replaced signing key is reported too.
     std::fs::write(data.join("checkpoint-signing.key"), "22".repeat(32))?;
-    let key = glassbox(&data).arg("verify").output()?;
+    let key = helmlock(&data).arg("verify").output()?;
     assert_eq!(key.status.code(), Some(1));
     assert!(String::from_utf8(key.stdout)?.contains("signing key was replaced"));
     Ok(())
@@ -127,7 +127,7 @@ fn search_prints_highlighted_hits_and_exit_codes() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
     assert!(
-        glassbox(&data)
+        helmlock(&data)
             .arg("import")
             .arg("--path")
             .arg(fixtures())
@@ -136,7 +136,7 @@ fn search_prints_highlighted_hits_and_exit_codes() -> R {
             .success()
     );
 
-    let hit = glassbox(&data)
+    let hit = helmlock(&data)
         .args(["search", "\"cannot find\""])
         .output()?;
     let out = String::from_utf8(hit.stdout)?;
@@ -145,9 +145,9 @@ fn search_prints_highlighted_hits_and_exit_codes() -> R {
     assert!(out.contains("session sess-normal"), "{out}");
     assert!(out.contains("1 result."), "{out}");
 
-    let none = glassbox(&data).args(["search", "zzzzzz"]).output()?;
+    let none = helmlock(&data).args(["search", "zzzzzz"]).output()?;
     assert_eq!(none.status.code(), Some(1));
-    let bad = glassbox(&data).args(["search", "ab"]).output()?;
+    let bad = helmlock(&data).args(["search", "ab"]).output()?;
     assert_eq!(bad.status.code(), Some(2));
     assert!(String::from_utf8(bad.stderr)?.contains("at least 3 characters"));
     Ok(())
@@ -165,7 +165,7 @@ fn search_output_never_carries_terminal_escapes() -> R {
     )?;
     let data = tmp.path().join("data");
     assert!(
-        glassbox(&data)
+        helmlock(&data)
             .arg("import")
             .arg("--path")
             .arg(&root)
@@ -173,7 +173,7 @@ fn search_output_never_carries_terminal_escapes() -> R {
             .status
             .success()
     );
-    let out = glassbox(&data).args(["search", "EVILMARK"]).output()?;
+    let out = helmlock(&data).args(["search", "EVILMARK"]).output()?;
     assert!(out.status.success());
     assert!(
         !out.stdout.contains(&0x1b),
@@ -189,7 +189,7 @@ fn export_formats_redaction_and_errors() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
     assert!(
-        glassbox(&data)
+        helmlock(&data)
             .arg("import")
             .arg("--path")
             .arg(fixtures())
@@ -198,7 +198,7 @@ fn export_formats_redaction_and_errors() -> R {
             .success()
     );
 
-    let md = glassbox(&data)
+    let md = helmlock(&data)
         .args(["export", "sess-normal", "--format", "md"])
         .output()?;
     assert!(md.status.success());
@@ -210,12 +210,12 @@ fn export_formats_redaction_and_errors() -> R {
     assert!(!text.contains("unverified"), "{text}");
 
     // Raw records only for JSON, and only into an owner-only file.
-    let refused = glassbox(&data)
+    let refused = helmlock(&data)
         .args(["export", "sess-normal", "--format", "html", "--no-redact"])
         .output()?;
     assert_eq!(refused.status.code(), Some(2));
     let out = tmp.path().join("raw.json");
-    let raw = glassbox(&data)
+    let raw = helmlock(&data)
         .args([
             "export",
             "sess-normal",
@@ -245,20 +245,20 @@ fn export_formats_redaction_and_errors() -> R {
         assert_eq!(std::fs::metadata(&out)?.permissions().mode() & 0o777, 0o600);
     }
 
-    let missing = glassbox(&data)
+    let missing = helmlock(&data)
         .args(["export", "nope", "--format", "json"])
         .output()?;
     assert_eq!(missing.status.code(), Some(1));
     assert!(String::from_utf8(missing.stderr)?.contains("no session \"nope\""));
 
-    // HTML goes to glassbox-<id>.html in the current directory (if this
+    // HTML goes to helmlock-<id>.html in the current directory (if this
     // build includes the export bundle).
-    let html = glassbox(&data)
+    let html = helmlock(&data)
         .current_dir(tmp.path())
         .args(["export", "sess-normal"])
         .output()?;
     if html.status.success() {
-        let file = std::fs::read_to_string(tmp.path().join("glassbox-sess-normal.html"))?;
+        let file = std::fs::read_to_string(tmp.path().join("helmlock-sess-normal.html"))?;
         assert!(file.contains("default-src 'none'"));
     } else {
         assert!(String::from_utf8(html.stderr)?.contains("pnpm -C web build"));
@@ -266,13 +266,13 @@ fn export_formats_redaction_and_errors() -> R {
     Ok(())
 }
 
-/// Run `glassbox hook` with `payload` on stdin.
+/// Run `helmlock hook` with `payload` on stdin.
 fn run_hook(
     data: &Path,
     payload: &[u8],
 ) -> Result<std::process::Output, Box<dyn std::error::Error>> {
     use std::io::Write as _;
-    let mut child = glassbox(data)
+    let mut child = helmlock(data)
         .arg("hook")
         .stdin(std::process::Stdio::piped())
         .stdout(std::process::Stdio::piped())
@@ -309,7 +309,7 @@ fn hook_spools_silently_and_always_exits_zero() -> R {
 
     // A stdin that never closes: the hook still exits 0 within its deadline.
     let started = std::time::Instant::now();
-    let mut child = glassbox(&data)
+    let mut child = helmlock(&data)
         .arg("hook")
         .stdin(std::process::Stdio::piped())
         .spawn()?;
@@ -323,8 +323,8 @@ fn hook_spools_silently_and_always_exits_zero() -> R {
     );
 
     // The spooled prompt is imported.
-    let import = glassbox(&data)
-        .env("GLASSBOX_LOG", "warn")
+    let import = helmlock(&data)
+        .env("HELMLOCK_LOG", "warn")
         .arg("import")
         .arg("--path")
         .arg(tmp.path().join("none"))
@@ -335,7 +335,7 @@ fn hook_spools_silently_and_always_exits_zero() -> R {
         String::from_utf8_lossy(&import.stderr)
     );
     assert!(import.status.success(), "{import_log}");
-    let hit = glassbox(&data)
+    let hit = helmlock(&data)
         .args(["search", "\"hello hook\""])
         .output()?;
     let found = String::from_utf8_lossy(&hit.stdout).into_owned();
@@ -363,7 +363,7 @@ fn setup_and_doctor_round_trip() -> R {
         "{\"theme\": \"dark\", \"env\": {\"OTEL_LOGS_EXPORTER\": \"otlp\"}}",
     )?;
 
-    let dry = glassbox(&data)
+    let dry = helmlock(&data)
         .args(["setup", "claude-code", "--dry-run", "--settings"])
         .arg(&settings)
         .output()?;
@@ -374,7 +374,7 @@ fn setup_and_doctor_round_trip() -> R {
         "dry run writes nothing"
     );
 
-    let install = glassbox(&data)
+    let install = helmlock(&data)
         .args(["setup", "claude-code", "--settings"])
         .arg(&settings)
         .output()?;
@@ -395,18 +395,18 @@ fn setup_and_doctor_round_trip() -> R {
     let backups = std::fs::read_dir(tmp.path().join("claude"))?
         .filter(|e| {
             e.as_ref()
-                .is_ok_and(|e| e.file_name().to_string_lossy().contains("glassbox-backup"))
+                .is_ok_and(|e| e.file_name().to_string_lossy().contains("helmlock-backup"))
         })
         .count();
     assert_eq!(backups, 1);
 
-    let again = glassbox(&data)
+    let again = helmlock(&data)
         .args(["setup", "claude-code", "--settings"])
         .arg(&settings)
         .output()?;
     assert!(String::from_utf8(again.stdout)?.contains("already installed"));
 
-    let doctor = glassbox(&data)
+    let doctor = helmlock(&data)
         .args(["doctor", "--settings"])
         .arg(&settings)
         .output()?;
@@ -416,7 +416,7 @@ fn setup_and_doctor_round_trip() -> R {
 
     // Broken JSON is never overwritten.
     std::fs::write(&settings, "{ broken")?;
-    let refused = glassbox(&data)
+    let refused = helmlock(&data)
         .args(["setup", "claude-code", "--settings"])
         .arg(&settings)
         .output()?;
@@ -424,11 +424,11 @@ fn setup_and_doctor_round_trip() -> R {
     assert_eq!(std::fs::read_to_string(&settings)?, "{ broken");
 
     std::fs::write(&settings, "{}")?;
-    let _ = glassbox(&data)
+    let _ = helmlock(&data)
         .args(["setup", "claude-code", "--settings"])
         .arg(&settings)
         .output()?;
-    let removed = glassbox(&data)
+    let removed = helmlock(&data)
         .args(["setup", "claude-code", "--remove", "--settings"])
         .arg(&settings)
         .output()?;
@@ -438,36 +438,36 @@ fn setup_and_doctor_round_trip() -> R {
 }
 
 #[test]
-fn purge_deletes_only_glassbox_files_and_needs_confirmation() -> R {
+fn purge_deletes_only_helmlock_files_and_needs_confirmation() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
-    let out = glassbox(&data)
+    let out = helmlock(&data)
         .arg("import")
         .arg("--path")
         .arg(fixtures())
         .output()?;
     assert!(out.status.success());
-    // Something glassbox didn't create, e.g. GLASSBOX_DATA_DIR pointed at a busy folder.
+    // Something helmlock didn't create, e.g. HELMLOCK_DATA_DIR pointed at a busy folder.
     std::fs::write(data.join("notes.txt"), "keep me")?;
 
     // No terminal and no --yes: refuses, deletes nothing.
-    let out = glassbox(&data)
+    let out = helmlock(&data)
         .arg("purge")
         .stdin(std::process::Stdio::null())
         .output()?;
     assert_eq!(out.status.code(), Some(2));
-    assert!(data.join("glassbox.db").exists());
+    assert!(data.join("helmlock.db").exists());
 
-    let out = glassbox(&data).args(["purge", "--yes"]).output()?;
+    let out = helmlock(&data).args(["purge", "--yes"]).output()?;
     let stdout = String::from_utf8(out.stdout)?;
     assert!(out.status.success(), "{stdout}");
     assert!(stdout.contains("Deleted."), "{stdout}");
-    assert!(!data.join("glassbox.db").exists());
+    assert!(!data.join("helmlock.db").exists());
     assert!(!data.join("checkpoint-signing.key").exists());
     assert_eq!(std::fs::read_to_string(data.join("notes.txt"))?, "keep me");
 
     // Nothing left to delete.
-    let out = glassbox(&data).args(["purge", "--yes"]).output()?;
+    let out = helmlock(&data).args(["purge", "--yes"]).output()?;
     assert!(out.status.success());
     assert!(String::from_utf8(out.stdout)?.contains("Nothing to delete"));
     Ok(())
@@ -480,7 +480,7 @@ fn demo_serves_synthetic_data_without_touching_the_real_data_dir() -> R {
     let data = tmp.path().join("data");
     let scratch = tmp.path().join("tmp");
     std::fs::create_dir(&scratch)?;
-    let mut child = glassbox(&data)
+    let mut child = helmlock(&data)
         .args(["demo", "--no-open", "--port", "0"])
         .env("TMPDIR", &scratch)
         .env("TMP", &scratch)
@@ -500,9 +500,9 @@ fn demo_serves_synthetic_data_without_touching_the_real_data_dir() -> R {
     let _ = child.kill();
     let _ = child.wait();
     assert!(url.is_some(), "the demo printed no sign-in link");
-    let demo = scratch.join("glassbox-demo");
-    assert!(demo.join(".glassbox-demo").exists());
-    assert!(demo.join("data").join("glassbox.db").exists());
+    let demo = scratch.join("helmlock-demo");
+    assert!(demo.join(".helmlock-demo").exists());
+    assert!(demo.join("data").join("helmlock.db").exists());
     assert!(!data.exists(), "demo must not create the real data dir");
     Ok(())
 }
@@ -522,7 +522,7 @@ fn import_reads_other_agents_from_their_homes() -> R {
         let f = f?;
         std::fs::copy(f.path(), dst.join(f.file_name()))?;
     }
-    let out = glassbox(&data)
+    let out = helmlock(&data)
         .arg("import")
         .env("CODEX_HOME", &codex)
         .env("GEMINI_CLI_HOME", &gemini_home)
@@ -534,7 +534,7 @@ fn import_reads_other_agents_from_their_homes() -> R {
         !stdout.contains("No Claude Code transcripts") || stdout.contains("Imported"),
         "{stdout}"
     );
-    let hits = glassbox(&data).args(["search", "cargo test"]).output()?;
+    let hits = helmlock(&data).args(["search", "cargo test"]).output()?;
     assert_eq!(
         hits.status.code(),
         Some(0),

@@ -568,10 +568,10 @@ export interface ApprovalRequest {
   tool: string | null;
   /** The action, redacted and truncated; shown as inert text. */
   summary: string;
-  /** One sentence of why, from glassbox's own facts. */
+  /** One sentence of why, from helmlock's own facts. */
   why: string;
   rules: string[];
-  /** The code `glassbox approve` asks for (only shown to people). */
+  /** The code `helmlock approve` asks for (only shown to people). */
   code: string;
 }
 
@@ -597,7 +597,7 @@ export async function answerApproval(
   const resp = await fetch(`/api/v1/approvals/${encodeURIComponent(id)}`, {
     method: "POST",
     credentials: "same-origin",
-    headers: { "Content-Type": "application/json", Accept: "application/json", "X-Glassbox-Csrf": csrf },
+    headers: { "Content-Type": "application/json", Accept: "application/json", "X-Helmlock-Csrf": csrf },
     body: JSON.stringify({
       verdict: approve ? "approved" : "denied",
       scope,
@@ -625,7 +625,7 @@ export interface ApprovalOutcome {
   channel: string | null;
 }
 
-/** What glassbox's hook decided about one action (a receipt). */
+/** What helmlock's hook decided about one action (a receipt). */
 export interface Decision {
   id: string;
   /** The tool call it was about, once imported and linked. */
@@ -642,7 +642,7 @@ export interface Decision {
   rules: { id: string; decision: string }[];
   message: string | null;
   guidance: string | null;
-  /** Set when glassbox itself failed: "open" (allowed) or "closed" (denied). */
+  /** Set when helmlock itself failed: "open" (allowed) or "closed" (denied). */
   fail_mode: string | null;
   signed: boolean;
   approval: ApprovalOutcome | null;

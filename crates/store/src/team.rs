@@ -1,6 +1,7 @@
 //! The team server's control plane (V1 B2): local accounts, organizations,
 //! roles, projects, browser login sessions and the access log, in the
-//! `glassbox_control` Postgres schema (`migrations-pg/control_0001.sql`).
+//! `glassbox_control` Postgres schema (`migrations-pg/control_0001.sql`). The
+//! schema keeps its name from before the rename (docs/RENAMING.md).
 //!
 //! Each organization's data lives in its own schema (see [`crate::pg`]).
 //! [`Control::viewer`] turns a user's role and projects into the
@@ -11,13 +12,14 @@ use std::sync::{Arc, Mutex, OnceLock};
 use argon2::Argon2;
 use argon2::password_hash::phc::PasswordHash;
 use argon2::password_hash::{PasswordHasher, PasswordVerifier};
-use glassbox_core::ids::sha256_hex;
+use helmlock_core::ids::sha256_hex;
 use postgres::{Client, NoTls};
 use serde::Serialize;
 
 use crate::crypto::{MasterKey, OrgCipher};
 use crate::{Error, pg};
 
+// Storage identifier from before the rename to helmlock: existing data depends on it. Never rename (docs/RENAMING.md).
 const SCHEMA: &str = "glassbox_control";
 pub mod approvals;
 /// Control-schema migrations, applied in order, each once.
@@ -375,7 +377,7 @@ impl Control {
 
     fn master(&self) -> Result<&MasterKey, Error> {
         self.master.as_ref().ok_or_else(|| {
-            Error::Db("the team server needs its master key (GLASSBOX_MASTER_KEY_FILE)".into())
+            Error::Db("the team server needs its master key (HELMLOCK_MASTER_KEY_FILE)".into())
         })
     }
 

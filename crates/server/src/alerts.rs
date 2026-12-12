@@ -16,8 +16,8 @@
 use std::net::{IpAddr, ToSocketAddrs};
 use std::time::Duration;
 
-use glassbox_store::sync::NewFinding;
-use glassbox_store::team::{Destination, DestinationKind};
+use helmlock_store::sync::NewFinding;
+use helmlock_store::team::{Destination, DestinationKind};
 use serde_json::{Value, json};
 
 /// Refuse destinations that would let a server admin reach internal
@@ -100,7 +100,7 @@ pub fn alertable(f: &NewFinding, min_severity: i64) -> bool {
 }
 
 fn severity_name(rank: i64) -> &'static str {
-    glassbox_core::Severity::from_rank(rank).as_str()
+    helmlock_core::Severity::from_rank(rank).as_str()
 }
 
 /// Cap untrusted text (characters, not bytes).
@@ -147,7 +147,7 @@ pub fn slack_body(f: &NewFinding, origin: &str) -> String {
         format!(" · {}", slack_escape(&cap(&f.controls.join(", "), 200)))
     };
     let text = format!(
-        "*[{}] {}*\n{}\nRule `{}`{}\n<{}|Open in glassbox>",
+        "*[{}] {}*\n{}\nRule `{}`{}\n<{}|Open in helmlock>",
         severity_name(f.severity).to_uppercase(),
         slack_escape(&cap(&f.title, 200)),
         slack_escape(&cap(&f.explanation, 500)),
@@ -161,7 +161,7 @@ pub fn slack_body(f: &NewFinding, origin: &str) -> String {
 /// A generic webhook's JSON body.
 pub fn webhook_body(f: &NewFinding, origin: &str) -> String {
     json!({
-        "type": "glassbox.finding",
+        "type": "helmlock.finding",
         "finding": {
             "rule_id": f.rule_id,
             "severity": severity_name(f.severity),
@@ -185,7 +185,7 @@ pub fn webhook_body(f: &NewFinding, origin: &str) -> String {
 /// `sha256=<hex HMAC-SHA256(secret, "<timestamp>.<body>")>`; receivers
 /// should check it and reject old timestamps.
 pub fn signature(secret: &str, timestamp: i64, body: &str) -> String {
-    let mac = glassbox_core::ids::hmac_sha256(
+    let mac = helmlock_core::ids::hmac_sha256(
         secret.as_bytes(),
         format!("{timestamp}.{body}").as_bytes(),
     );
@@ -211,17 +211,17 @@ pub fn otlp_body(findings: &[NewFinding], org: &str) -> String {
         .iter()
         .map(|f| {
             let mut attrs = vec![
-                kv("glassbox.rule_id", json!(f.rule_id)),
-                kv("glassbox.severity", json!(severity_name(f.severity))),
-                kv("glassbox.controls", json!(f.controls)),
-                kv("glassbox.session.id", json!(f.session_id)),
-                kv("glassbox.event.id", json!(f.event_id)),
+                kv("helmlock.rule_id", json!(f.rule_id)),
+                kv("helmlock.severity", json!(severity_name(f.severity))),
+                kv("helmlock.controls", json!(f.controls)),
+                kv("helmlock.session.id", json!(f.session_id)),
+                kv("helmlock.event.id", json!(f.event_id)),
             ];
             if let Some(t) = &f.tool_name {
                 attrs.push(kv("gen_ai.tool.name", json!(t)));
             }
             if let Some(c) = &f.confidence {
-                attrs.push(kv("glassbox.confidence", json!(c)));
+                attrs.push(kv("helmlock.confidence", json!(c)));
             }
             let sev_number = match f.severity {
                 5 => 21, // FATAL
@@ -246,10 +246,10 @@ pub fn otlp_body(findings: &[NewFinding], org: &str) -> String {
     json!({
         "resourceLogs": [{
             "resource": { "attributes": [
-                kv("service.name", json!("glassbox")),
-                kv("glassbox.org", json!(org)),
+                kv("service.name", json!("helmlock")),
+                kv("helmlock.org", json!(org)),
             ]},
-            "scopeLogs": [{ "scope": { "name": "glassbox" }, "logRecords": records }],
+            "scopeLogs": [{ "scope": { "name": "helmlock" }, "logRecords": records }],
         }]
     })
     .to_string()
@@ -299,7 +299,7 @@ pub fn deliver(
         return;
     }
     let _ = std::thread::Builder::new()
-        .name("glassbox-alerts".into())
+        .name("helmlock-alerts".into())
         .spawn(move || {
             let agent = agent();
             for d in &destinations {
@@ -335,8 +335,8 @@ pub fn deliver(
                                 d,
                                 &body,
                                 &[
-                                    ("x-glassbox-timestamp", ts.to_string()),
-                                    ("x-glassbox-signature", sig),
+                                    ("x-helmlock-timestamp", ts.to_string()),
+                                    ("x-helmlock-signature", sig),
                                 ],
                             );
                         }
@@ -376,7 +376,7 @@ mod tests {
         assert!(!text.contains("<https://evil"));
         assert!(text.contains("&amp; more"));
         assert!(
-            text.contains("<https://gb.example.test/sessions/s%201?event=e1|Open in glassbox>")
+            text.contains("<https://gb.example.test/sessions/s%201?event=e1|Open in helmlock>")
         );
         assert!(text.contains("[HIGH]"));
     }
@@ -400,7 +400,7 @@ mod tests {
     fn webhook_signature_is_hmac_of_timestamp_and_body() {
         let body = webhook_body(&finding(), "https://gb.example.test");
         let sig = signature("s3cret", 42, &body);
-        let expect = hex::encode(glassbox_core::ids::hmac_sha256(
+        let expect = hex::encode(helmlock_core::ids::hmac_sha256(
             b"s3cret",
             format!("42.{body}").as_bytes(),
         ));
@@ -456,11 +456,11 @@ mod tests {
 /// linking to the server's Approvals page. Everything from the request is
 /// escaped: the summary is agent-influenced.
 pub fn approval_slack_body(
-    a: &glassbox_store::team::approvals::TeamApproval,
+    a: &helmlock_store::team::approvals::TeamApproval,
     origin: &str,
 ) -> String {
     let text = format!(
-        "*Approval requested* by {} ({})\n{}\n```{}```\n<{}/approvals|Answer in glassbox>",
+        "*Approval requested* by {} ({})\n{}\n```{}```\n<{}/approvals|Answer in helmlock>",
         slack_escape(&cap(&a.requester, 100)),
         slack_escape(&cap(&a.agent, 40)),
         slack_escape(&cap(&a.why, 300)),
@@ -474,7 +474,7 @@ pub fn approval_slack_body(
 /// request, in the background.
 pub fn notify_approval(
     destinations: Vec<Destination>,
-    approval: glassbox_store::team::approvals::TeamApproval,
+    approval: helmlock_store::team::approvals::TeamApproval,
     origin: String,
     allow_private: bool,
 ) {
@@ -486,7 +486,7 @@ pub fn notify_approval(
         return;
     }
     let _ = std::thread::Builder::new()
-        .name("glassbox-approval-alert".into())
+        .name("helmlock-approval-alert".into())
         .spawn(move || {
             let agent = agent();
             let body = approval_slack_body(&approval, &origin);
@@ -502,7 +502,7 @@ pub fn notify_approval(
 mod approval_tests {
     #[test]
     fn approval_messages_escape_agent_text() {
-        let a = glassbox_store::team::approvals::TeamApproval {
+        let a = helmlock_store::team::approvals::TeamApproval {
             id: "apr_1".into(),
             requester_id: "u_1".into(),
             requester: "Dev <!channel>".into(),
@@ -519,9 +519,9 @@ mod approval_tests {
             expires: 1,
             status: "pending".into(),
         };
-        let body = super::approval_slack_body(&a, "https://glassbox.example.test");
+        let body = super::approval_slack_body(&a, "https://helmlock.example.test");
         assert!(!body.contains("<!channel>") && !body.contains("<https://evil"));
         assert!(body.contains("&lt;!channel&gt;") && body.contains("&amp;"));
-        assert!(body.contains("<https://glassbox.example.test/approvals|Answer in glassbox>"));
+        assert!(body.contains("<https://helmlock.example.test/approvals|Answer in helmlock>"));
     }
 }

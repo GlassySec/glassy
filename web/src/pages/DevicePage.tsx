@@ -1,4 +1,4 @@
-// Team server: approve a laptop's `glassbox login` (RFC 8628 device flow).
+// Team server: approve a laptop's `helmlock login` (RFC 8628 device flow).
 // Standalone (no app shell): sign in if needed, choose the organization,
 // check the code and device name, then approve or deny.
 
@@ -39,7 +39,7 @@ export function DevicePage() {
     const ok = await decideDevice(code, approve);
     setResult(
       !ok
-        ? "That code is unknown or expired. Run `glassbox login` again."
+        ? "That code is unknown or expired. Run `helmlock login` again."
         : approve
           ? "Approved. The computer is now connected; you can close this page."
           : "Denied. The computer was not connected.",
@@ -53,7 +53,7 @@ export function DevicePage() {
       </div>
       {me.isPending ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
       {me.isError ? (
-        <p className="text-sm text-destructive">This page only works on a glassbox team server.</p>
+        <p className="text-sm text-destructive">This page only works on a helmlock team server.</p>
       ) : null}
       {result ? <p className="text-sm">{result}</p> : null}
       {me.isSuccess && me.data === null ? (

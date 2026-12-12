@@ -1,6 +1,6 @@
 # Prompt-injection detection
 
-glassbox looks for prompt injection in **content the agent read**: web pages, files, command output, and MCP and other tool results. That is where indirect prompt injection (OWASP Agentic Top 10 ASI01, Agent Goal Hijack) enters an agent's context. Findings appear as the rule `injection.instructions-in-output`. They link into the [causal chain](api.md) of any later event: the chain highlights the flagged input and the request it came from.
+helmlock looks for prompt injection in **content the agent read**: web pages, files, command output, and MCP and other tool results. That is where indirect prompt injection (OWASP Agentic Top 10 ASI01, Agent Goal Hijack) enters an agent's context. Findings appear as the rule `injection.instructions-in-output`. They link into the [causal chain](api.md) of any later event: the chain highlights the flagged input and the request it came from.
 
 **This is a heuristic.** It matches patterns; it doesn't understand intent. It can miss attacks and it can misfire. Every finding is labeled *heuristic* and carries a confidence (low, medium or high), and the finding's severity follows that confidence.
 

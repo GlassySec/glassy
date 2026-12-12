@@ -1,3 +1,5 @@
+-- The glassbox.* settings below are storage identifiers from before the rename
+-- to helmlock: existing schemas use them. Never rename (docs/RENAMING.md).
 -- Who can see what, enforced by Postgres (V1 B2, DECISIONS #104 decision 3).
 -- Run inside an org's schema after 0001_org.sql.
 --

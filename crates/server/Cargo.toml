@@ -1,19 +1,21 @@
 [package]
-name = "glassbox-server"
-description = "HTTP API, live updates and embedded web UI for glassbox (local and team server)."
+name = "helmlock-server"
+description = "HTTP API, live updates and embedded web UI for helmlock (local and team server)."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
 publish.workspace = true
 build = "build.rs"
 
 [dependencies]
-glassbox-core.workspace = true
-glassbox-store.workspace = true
-glassbox-ingest.workspace = true
-glassbox-hooks.workspace = true
+helmlock-core.workspace = true
+helmlock-store.workspace = true
+helmlock-ingest.workspace = true
+helmlock-hooks.workspace = true
 axum.workspace = true
 tokio.workspace = true
 futures-util.workspace = true

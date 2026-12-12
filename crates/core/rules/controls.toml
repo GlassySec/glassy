@@ -1,7 +1,7 @@
 # Control frameworks that risk rules can reference in `controls`, as
 # "FRAMEWORK:ID" (for example "SOC2:CC8.1" or "OWASP-ASI:ASI02").
 #
-# glassbox provides EVIDENCE that may be relevant to these controls. It never
+# helmlock provides EVIDENCE that may be relevant to these controls. It never
 # claims compliance; whether a control is met is determined by an auditor.
 #
 # Every entry was checked against the official source on `verified`. Titles

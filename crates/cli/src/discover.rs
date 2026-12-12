@@ -1,9 +1,9 @@
-//! `glassbox discover` (Phase C, C5): which AI agents are on this machine,
+//! `helmlock discover` (Phase C, C5): which AI agents are on this machine,
 //! which are running, which MCP servers they're configured with, and
-//! whether glassbox's hooks are in place. Read-only, no network.
+//! whether helmlock's hooks are in place. Read-only, no network.
 //!
-//! It flags an installed or running agent without glassbox's hooks, hooks
-//! switched off, agents glassbox can't hook yet, and MCP servers configured
+//! It flags an installed or running agent without helmlock's hooks, hooks
+//! switched off, agents helmlock can't hook yet, and MCP servers configured
 //! but never seen in use.
 
 use std::collections::BTreeSet;
@@ -16,7 +16,7 @@ use serde_json::Value;
 use crate::install::{self, Target};
 use crate::integrity::{self, HookState};
 
-/// An agent glassbox knows how to find.
+/// An agent helmlock knows how to find.
 struct Known {
     id: &'static str,
     label: &'static str,
@@ -240,12 +240,12 @@ fn mcp_from_codex(dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// MCP servers glassbox has seen in use (from the store, read-only).
+/// MCP servers helmlock has seen in use (from the store, read-only).
 fn seen_servers() -> BTreeSet<String> {
-    let Ok(dir) = glassbox_store::DataDir::resolve() else {
+    let Ok(dir) = helmlock_store::DataDir::resolve() else {
         return BTreeSet::new();
     };
-    let Ok(store) = glassbox_store::Store::open_read_only(&dir.db_path()) else {
+    let Ok(store) = helmlock_store::Store::open_read_only(&dir.db_path()) else {
         return BTreeSet::new();
     };
     store
@@ -290,7 +290,7 @@ pub fn discover(home: &Path, cwd: Option<&Path>) -> Vec<Found> {
             match k.target {
                 None => {
                     flags.push(format!(
-                        "glassbox can't hook {} yet: it isn't recorded or enforced",
+                        "helmlock can't hook {} yet: it isn't recorded or enforced",
                         k.label
                     ));
                     "not supported".to_owned()
@@ -307,7 +307,7 @@ pub fn discover(home: &Path, cwd: Option<&Path>) -> Vec<Found> {
                         ) {
                             HookState::NotInstalled => {
                                 flags.push(format!(
-                            "{} {} without glassbox's hooks: run `glassbox install --agent {}`",
+                            "{} {} without helmlock's hooks: run `helmlock install --agent {}`",
                             k.label,
                             if is_running { "is running" } else { "is installed" },
                             t.name()
@@ -364,7 +364,7 @@ pub fn discover(home: &Path, cwd: Option<&Path>) -> Vec<Found> {
                 hooks: "not supported".into(),
                 mcp_servers: Vec::new(),
                 flags: vec![format!(
-                    "{label} (VS Code) isn't recorded or enforced by glassbox"
+                    "{label} (VS Code) isn't recorded or enforced by helmlock"
                 )],
             });
         }
@@ -372,7 +372,7 @@ pub fn discover(home: &Path, cwd: Option<&Path>) -> Vec<Found> {
     out
 }
 
-/// `glassbox discover [--json]`.
+/// `helmlock discover [--json]`.
 pub fn run(json: bool) -> anyhow::Result<ExitCode> {
     let home = home().ok_or_else(|| anyhow::anyhow!("can't find your home directory"))?;
     let cwd = std::env::current_dir().ok();

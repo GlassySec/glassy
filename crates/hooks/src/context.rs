@@ -21,12 +21,12 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-use glassbox_core::context::{ContactKind, ContextEvent, ContextView, Reference, SessionContext};
-use glassbox_core::ids::{hmac_sha256, sha256_hex};
-use glassbox_core::model::EventKind;
-use glassbox_core::policy::{Phase, Receipt};
-use glassbox_core::secrets::{SecretFlow, SecretSource};
-use glassbox_store::facts::HookFacts;
+use helmlock_core::context::{ContactKind, ContextEvent, ContextView, Reference, SessionContext};
+use helmlock_core::ids::{hmac_sha256, sha256_hex};
+use helmlock_core::model::EventKind;
+use helmlock_core::policy::{Phase, Receipt};
+use helmlock_core::secrets::{SecretFlow, SecretSource};
+use helmlock_store::facts::HookFacts;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -58,6 +58,7 @@ fn mac_of(key: &[u8; 32], s: &State) -> String {
     let mut unsigned = s.clone();
     unsigned.mac.clear();
     let body = serde_json::to_vec(&unsigned).unwrap_or_default();
+    // Storage identifier from before the rename to helmlock: existing data depends on it. Never rename (docs/RENAMING.md).
     let mut msg = b"glassbox-context\0".to_vec();
     msg.extend_from_slice(&body);
     hex::encode(hmac_sha256(key, &msg))
@@ -85,12 +86,12 @@ fn edges(f: &mut File, len: u64) -> std::io::Result<(String, String)> {
 }
 
 /// The kind of the call a payload is about (a result's call kind).
-fn call_kind(agent: AgentKind, e: &glassbox_core::model::Event) -> EventKind {
+fn call_kind(agent: AgentKind, e: &helmlock_core::model::Event) -> EventKind {
     match (e.kind, agent) {
         (EventKind::ToolResult, _) => e
             .tool_name
             .as_deref()
-            .map(glassbox_ingest::tool_kind)
+            .map(helmlock_ingest::tool_kind)
             .unwrap_or(EventKind::ToolCall),
         (k, _) => k,
     }
@@ -113,7 +114,7 @@ pub fn fold_line(ctx: &mut SessionContext, line: &[u8], agent: AgentKind, key: O
             return;
         };
         // The call carries the right kind; the result only `tool_result`.
-        let call = glassbox_ingest::adapters::claude_hook::parse_line("hook", 0, line)
+        let call = helmlock_ingest::adapters::claude_hook::parse_line("hook", 0, line)
             .and_then(|o| o.events.into_iter().next());
         let mut e = a.event;
         if let Some(call) = call
@@ -134,7 +135,7 @@ pub fn fold_line(ctx: &mut SessionContext, line: &[u8], agent: AgentKind, key: O
         ["tool_response", "tool_output", "output", "result"]
             .iter()
             .find_map(|k| payload.get(*k))
-            .map(|v| glassbox_ingest::adapters::claude_hook::response_text(Some(v)))
+            .map(|v| helmlock_ingest::adapters::claude_hook::response_text(Some(v)))
             .or_else(|| event.output.as_ref().map(|o| o.preview.clone()))
             .unwrap_or_default()
     });
@@ -308,10 +309,10 @@ pub fn load(
 /// decision thread starts (the environment lookup isn't `Send`).
 pub fn resolve_vars(action: &Action, env: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
     let e = &action.event;
-    glassbox_core::context::references(e.kind, e.input.as_ref())
+    helmlock_core::context::references(e.kind, e.input.as_ref())
         .into_iter()
         .filter_map(|r| match r {
-            Reference::Var(name) => env(&name).map(|v| glassbox_core::context::var_text(&name, &v)),
+            Reference::Var(name) => env(&name).map(|v| helmlock_core::context::var_text(&name, &v)),
             Reference::File(_) => None,
         })
         .collect()
@@ -335,7 +336,7 @@ fn read_reference(path: &str, project: Option<&str>) -> Option<String> {
 /// The key for secret fingerprints within a session's context.
 fn session_key(root: &Path) -> Option<Vec<u8>> {
     let state = crate::pause::state_key(root, true).ok().flatten()?;
-    Some(hmac_sha256(&state, b"glassbox-context-secrets").to_vec())
+    Some(hmac_sha256(&state, b"glassbox-context-secrets" /* storage identifier from before the rename: never rename */).to_vec())
 }
 
 /// Everything a provenance rule needs about one action.
@@ -355,7 +356,7 @@ pub fn provenance(
     vars: &[String],
     now: i64,
 ) -> Provenance {
-    let facts = HookFacts::open(&glassbox_store::DataDir::at(root.to_path_buf()).db_path());
+    let facts = HookFacts::open(&helmlock_store::DataDir::at(root.to_path_buf()).db_path());
     // Fingerprints within the session use a key derived from the hook's
     // private state key (available from the first call); earlier sessions
     // are looked up under the store's key.
@@ -364,7 +365,7 @@ pub fn provenance(
     let loaded = load(root, spool_file, agent, upto, key.as_deref(), now);
     let e = &action.event;
     let mut extra: Vec<String> = vars.to_vec();
-    for r in glassbox_core::context::references(e.kind, e.input.as_ref()) {
+    for r in helmlock_core::context::references(e.kind, e.input.as_ref()) {
         if let Reference::File(p) = r
             && let Some(text) = read_reference(&p, action.project.as_deref())
         {
@@ -387,7 +388,7 @@ pub fn provenance(
         &extra,
         &|value| {
             let (f, k) = (facts.as_ref()?, store_key.as_deref()?);
-            f.secret_seen(&glassbox_core::secrets::fingerprint(k, value))
+            f.secret_seen(&helmlock_core::secrets::fingerprint(k, value))
         },
         &|kind, value| {
             facts.as_ref().is_some_and(|f| {
@@ -404,7 +405,7 @@ pub fn provenance(
     view.unknown |= loaded.unknown;
     // Secrets this action sends that the agent saw earlier. With an
     // unknown history every secret it sends counts as seen.
-    let flow = glassbox_core::secrets::outbound(e.kind, e.tool_name.as_deref(), e.input.as_ref())
+    let flow = helmlock_core::secrets::outbound(e.kind, e.tool_name.as_deref(), e.input.as_ref())
         .map(|(channel, _)| SecretFlow {
             channel,
             sources: view

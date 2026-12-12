@@ -2,8 +2,8 @@
 
 use std::path::Path;
 
-use glassbox_ingest::ClaudeCodeAdapter;
-use glassbox_store::{DataDir, Error, IngestWriter, Store, read};
+use helmlock_ingest::ClaudeCodeAdapter;
+use helmlock_store::{DataDir, Error, IngestWriter, Store, read};
 use serde_json::{Value, json};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -288,7 +288,7 @@ fn findings_carry_controls_and_filter_by_control() -> R {
 
     // Search filter.
     let hits = store.search(
-        &glassbox_store::search::parse("control:OWASP-ASI:ASI03")?,
+        &helmlock_store::search::parse("control:OWASP-ASI:ASI03")?,
         100,
         0,
     )?;
@@ -302,9 +302,9 @@ fn files_carry_their_most_severe_finding() -> R {
     let files = read::files(store.conn(), None, false, 500, 0)?;
     let find = |p: &str| files.iter().find(|f| f.path == p);
     let key = find("/home/dev/.ssh/id_rsa").ok_or("ssh key file")?;
-    assert_ne!(key.risk_max, glassbox_core::Severity::None, "{files:?}");
+    assert_ne!(key.risk_max, helmlock_core::Severity::None, "{files:?}");
     let ci = find("/tmp/demo/.github/workflows/ci.yml").ok_or("ci file")?;
-    assert_ne!(ci.risk_max, glassbox_core::Severity::None, "{files:?}");
+    assert_ne!(ci.risk_max, helmlock_core::Severity::None, "{files:?}");
     // Several findings on one event still count as one touch.
     assert_eq!(key.touches, 1, "{files:?}");
     Ok(())

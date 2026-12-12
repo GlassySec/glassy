@@ -4,8 +4,8 @@
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
-use glassbox_ingest::otlp::OtlpSpoolAdapter;
-use glassbox_store::{DataDir, IngestWriter, Store, read};
+use helmlock_ingest::otlp::OtlpSpoolAdapter;
+use helmlock_store::{DataDir, IngestWriter, Store, read};
 use serde_json::json;
 use tower::ServiceExt as _;
 
@@ -80,7 +80,7 @@ fn post(path: &str, ct: &str, body: Vec<u8>) -> Request<Body> {
 async fn sdk_traces_show_up_like_any_session() -> R {
     let tmp = tempfile::tempdir()?;
     let spool = tmp.path().join("spool/otlp");
-    let app = glassbox_server::otlp::router(spool.clone());
+    let app = helmlock_server::otlp::router(spool.clone());
 
     // Protobuf (the SDK default) and JSON.
     let r = app
@@ -143,7 +143,7 @@ async fn sdk_traces_show_up_like_any_session() -> R {
         StatusCode::OK
     );
 
-    // Import the spool like `glassbox up` does.
+    // Import the spool like `helmlock up` does.
     let mut store = Store::open_data_dir(&DataDir::at(tmp.path().join("data")))?;
     {
         let mut w = IngestWriter::new(&mut store);

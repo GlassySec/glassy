@@ -1,4 +1,4 @@
-//! `glassbox install --managed` and `glassbox doctor --managed` (Phase C,
+//! `helmlock install --managed` and `helmlock doctor --managed` (Phase C,
 //! C8b): a system-wide install an MDM (Jamf, Kandji, Intune, a shell
 //! script) runs as root or administrator.
 //!
@@ -7,7 +7,7 @@
 //!   from a root-owned copy of the binary;
 //! - `managed.toml` (team server, organization, pinned policy key,
 //!   whether pausing is allowed) and, if given, a signed copy of the
-//!   organization's policy (`glassbox_store::managed`).
+//!   organization's policy (`helmlock_store::managed`).
 //!
 //! `--system-root DIR` puts every system path under `DIR` instead of `/`
 //! (tests and staging an image). See docs/managed-install.md.
@@ -58,7 +58,7 @@ pub fn agent_file(t: Target) -> PathBuf {
             Target::ClaudeCode => program_files()
                 .join("ClaudeCode")
                 .join("managed-settings.d")
-                .join("glassbox.json"),
+                .join("helmlock.json"),
             Target::Codex => program_data()
                 .join("OpenAI")
                 .join("Codex")
@@ -71,29 +71,29 @@ pub fn agent_file(t: Target) -> PathBuf {
                 .join("GitHub")
                 .join("Copilot")
                 .join("policy.d")
-                .join("glassbox.json"),
+                .join("helmlock.json"),
         };
     }
     PathBuf::from(match t {
         Target::ClaudeCode if mac => {
-            "/Library/Application Support/ClaudeCode/managed-settings.d/glassbox.json"
+            "/Library/Application Support/ClaudeCode/managed-settings.d/helmlock.json"
         }
-        Target::ClaudeCode => "/etc/claude-code/managed-settings.d/glassbox.json",
+        Target::ClaudeCode => "/etc/claude-code/managed-settings.d/helmlock.json",
         Target::Codex => "/etc/codex/hooks.json",
         Target::Cursor if mac => "/Library/Application Support/Cursor/hooks.json",
         Target::Cursor => "/etc/cursor/hooks.json",
         Target::Gemini if mac => "/Library/Application Support/GeminiCli/system-settings.json",
         Target::Gemini => "/etc/gemini-cli/system-settings.json",
-        Target::Copilot => "/etc/github-copilot/policy.d/glassbox.json",
+        Target::Copilot => "/etc/github-copilot/policy.d/helmlock.json",
     })
 }
 
 /// Where the root-owned binary goes.
 pub fn binary_path() -> PathBuf {
     if cfg!(windows) {
-        program_files().join("glassbox").join("glassbox.exe")
+        program_files().join("helmlock").join("helmlock.exe")
     } else {
-        PathBuf::from("/usr/local/bin/glassbox")
+        PathBuf::from("/usr/local/bin/helmlock")
     }
 }
 
@@ -112,26 +112,26 @@ pub fn reroot(root: Option<&Path>, p: &Path) -> PathBuf {
 }
 
 fn managed_dir(root: Option<&Path>) -> anyhow::Result<PathBuf> {
-    let d = glassbox_store::managed::system_dir().context("no managed directory on this OS")?;
+    let d = helmlock_store::managed::system_dir().context("no managed directory on this OS")?;
     Ok(reroot(root, &d))
 }
 
 /// Hook options for a managed install: from the organization's policy if
 /// given; otherwise fail closed with room for team approvals.
-fn options(policy: Option<&glassbox_core::org_policy::OrgPolicy>) -> HookOptions {
+fn options(policy: Option<&helmlock_core::org_policy::OrgPolicy>) -> HookOptions {
     let rules = policy.and_then(|p| {
-        glassbox_core::risk::RuleSet::load_layers(Some(p.policy.as_str()), None).ok()
+        helmlock_core::risk::RuleSet::load_layers(Some(p.policy.as_str()), None).ok()
     });
     match rules {
         Some(r) => HookOptions {
             fail_closed: r.policies().any(|(_, p, _)| p.decision.prevents()),
-            sync_context: r.needs_context(glassbox_core::policy::Phase::Pre),
+            sync_context: r.needs_context(helmlock_core::policy::Phase::Pre),
             pre_timeout: r.asks().then(|| r.approvals().hook_timeout_secs()),
         },
         None => HookOptions {
             fail_closed: true,
             sync_context: false,
-            pre_timeout: Some(glassbox_core::approval::Settings::default().hook_timeout_secs()),
+            pre_timeout: Some(helmlock_core::approval::Settings::default().hook_timeout_secs()),
         },
     }
 }
@@ -155,7 +155,7 @@ fn write_admin_file(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir).with_context(|| format!("creating {}", dir.display()))?;
     }
-    let tmp = path.with_extension("glassbox-tmp");
+    let tmp = path.with_extension("helmlock-tmp");
     std::fs::write(&tmp, bytes).with_context(|| format!("writing {}", tmp.display()))?;
     #[cfg(unix)]
     {
@@ -167,7 +167,7 @@ fn write_admin_file(path: &Path, bytes: &[u8]) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// `glassbox install --managed`.
+/// `helmlock install --managed`.
 pub fn install(a: Args) -> anyhow::Result<ExitCode> {
     let root = a.system_root.as_deref();
     let dir = managed_dir(root)?;
@@ -179,7 +179,7 @@ pub fn install(a: Args) -> anyhow::Result<ExitCode> {
     let policy = match &a.policy_file {
         None => None,
         Some(f) => {
-            let doc: glassbox_core::org_policy::OrgPolicy = serde_json::from_slice(
+            let doc: helmlock_core::org_policy::OrgPolicy = serde_json::from_slice(
                 &std::fs::read(f).with_context(|| format!("reading {}", f.display()))?,
             )
             .context("the policy file isn't a signed organization policy")?;
@@ -196,7 +196,7 @@ pub fn install(a: Args) -> anyhow::Result<ExitCode> {
         }
     };
     if let Some(k) = &a.policy_key
-        && glassbox_core::ledger::verifying_key_from_hex(k).is_none()
+        && helmlock_core::ledger::verifying_key_from_hex(k).is_none()
     {
         bail!("--policy-key isn't a valid key (64 hex digits)");
     }
@@ -215,7 +215,7 @@ pub fn install(a: Args) -> anyhow::Result<ExitCode> {
     };
     let opts = options(policy.as_ref());
     let command = hook_command(&bin, pinned_dir);
-    let stamp = glassbox_core::time::format_rfc3339_utc(now_ms()).replace(['-', ':'], "");
+    let stamp = helmlock_core::time::format_rfc3339_utc(now_ms()).replace(['-', ':'], "");
     let say = |what: String| {
         if a.dry_run {
             println!("would {what}");
@@ -233,7 +233,7 @@ pub fn install(a: Args) -> anyhow::Result<ExitCode> {
                 if let Some(d) = bin.parent() {
                     std::fs::create_dir_all(d)?;
                 }
-                let tmp = bin.with_extension("glassbox-tmp");
+                let tmp = bin.with_extension("helmlock-tmp");
                 std::fs::copy(&exe, &tmp)
                     .with_context(|| format!("copying to {}", bin.display()))?;
                 #[cfg(unix)]
@@ -249,6 +249,16 @@ pub fn install(a: Args) -> anyhow::Result<ExitCode> {
     // 2. Each agent's managed configuration.
     for t in &targets {
         let path = reroot(root, &agent_file(*t));
+        // Claude Code's drop-in and Copilot's policy file are named after the
+        // product: retire an earlier name's file next to it (docs/RENAMING.md).
+        if matches!(t, Target::ClaudeCode | Target::Copilot) {
+            for n in helmlock_core::product::LEGACY_NAMES {
+                let old = path.with_file_name(format!("{n}.json"));
+                if let Some(done) = crate::install::retire_legacy(*t, &old, a.dry_run, &stamp)? {
+                    println!("{}: {done}.", t.label());
+                }
+            }
+        }
         let mut value = if path.exists() {
             crate::setup::read_settings(&path).map_err(anyhow::Error::msg)?
         } else {
@@ -275,7 +285,7 @@ pub fn install(a: Args) -> anyhow::Result<ExitCode> {
             continue;
         }
         say(format!(
-            "{} glassbox's managed hooks for {} in {}",
+            "{} helmlock's managed hooks for {} in {}",
             if a.remove { "remove" } else { "write" },
             t.label(),
             path.display()
@@ -301,8 +311,8 @@ pub fn install(a: Args) -> anyhow::Result<ExitCode> {
     }
 
     // 3. managed.toml and the policy copy.
-    let toml_path = dir.join(glassbox_store::managed::FILE);
-    let policy_path = dir.join(glassbox_store::org::FILE);
+    let toml_path = dir.join(helmlock_store::managed::FILE);
+    let policy_path = dir.join(helmlock_store::org::FILE);
     if a.remove {
         for p in [&toml_path, &policy_path] {
             if p.exists() {
@@ -315,7 +325,7 @@ pub fn install(a: Args) -> anyhow::Result<ExitCode> {
     } else {
         let q = |s: &str| format!("\"{}\"", s.replace('\\', "\\\\").replace('"', "\\\""));
         let mut text = String::from(
-            "# Written by `glassbox install --managed`. Only an administrator can change it.\n",
+            "# Written by `helmlock install --managed`. Only an administrator can change it.\n",
         );
         for (k, v) in [
             ("server", &a.server),
@@ -347,7 +357,7 @@ pub fn install(a: Args) -> anyhow::Result<ExitCode> {
     }
     if !a.remove && !a.dry_run {
         println!(
-            "Managed install done. Check it with `glassbox doctor --managed`{}.",
+            "Managed install done. Check it with `helmlock doctor --managed`{}.",
             if root.is_some() {
                 format!(" --managed-dir \"{}\"", dir.display())
             } else {
@@ -398,7 +408,7 @@ pub fn user_writable(path: &Path) -> Option<String> {
     None
 }
 
-/// `glassbox doctor --managed`: is the managed install complete, intact,
+/// `helmlock doctor --managed`: is the managed install complete, intact,
 /// and out of users' reach?
 pub fn check() -> Vec<Finding> {
     let mut out = Vec::new();
@@ -409,18 +419,18 @@ pub fn check() -> Vec<Finding> {
             what,
         })
     };
-    let Some(dir) = glassbox_store::managed::dir() else {
+    let Some(dir) = helmlock_store::managed::dir() else {
         push(false, "no managed directory on this OS".into());
         return out;
     };
-    let m = match glassbox_store::managed::load_from(&dir) {
+    let m = match helmlock_store::managed::load_from(&dir) {
         Ok(Some(m)) => m,
         Ok(None) => {
             push(
                 false,
                 format!(
                     "not a managed install: no {}",
-                    dir.join(glassbox_store::managed::FILE).display()
+                    dir.join(helmlock_store::managed::FILE).display()
                 ),
             );
             return out;
@@ -434,7 +444,7 @@ pub fn check() -> Vec<Finding> {
         true,
         format!(
             "{} is valid",
-            dir.join(glassbox_store::managed::FILE).display()
+            dir.join(helmlock_store::managed::FILE).display()
         ),
     );
     match &m.policy_key {
@@ -442,16 +452,16 @@ pub fn check() -> Vec<Finding> {
             true,
             format!(
                 "policy key pinned ({})",
-                glassbox_core::org_policy::key_fingerprint(k).unwrap_or_default()
+                helmlock_core::org_policy::key_fingerprint(k).unwrap_or_default()
             ),
         ),
         None => push(false, "no policy key pinned in managed.toml".into()),
     }
-    let policy_path = dir.join(glassbox_store::org::FILE);
+    let policy_path = dir.join(helmlock_store::org::FILE);
     if policy_path.exists() {
         let doc = std::fs::read(&policy_path)
             .ok()
-            .and_then(|b| serde_json::from_slice::<glassbox_core::org_policy::OrgPolicy>(&b).ok());
+            .and_then(|b| serde_json::from_slice::<helmlock_core::org_policy::OrgPolicy>(&b).ok());
         match (doc, &m.policy_key) {
             (Some(d), Some(k)) if d.verify(k) && m.org.as_ref().is_none_or(|o| *o == d.org) => {
                 push(
@@ -468,8 +478,8 @@ pub fn check() -> Vec<Finding> {
             ),
         }
     }
-    // The hooks: present and calling glassbox.
-    let mut paths = vec![dir.join(glassbox_store::managed::FILE)];
+    // The hooks: present and calling helmlock.
+    let mut paths = vec![dir.join(helmlock_store::managed::FILE)];
     if policy_path.exists() {
         paths.push(policy_path);
     }
@@ -477,7 +487,7 @@ pub fn check() -> Vec<Finding> {
     for t in Target::ALL {
         let p = reroot(staged_root.as_deref(), &agent_file(t));
         match std::fs::read_to_string(&p) {
-            Ok(text) if text.contains("glassbox") && text.contains(" hook") => {
+            Ok(text) if text.contains("helmlock") && text.contains(" hook") => {
                 push(
                     true,
                     format!("{}: managed hooks in {}", t.label(), p.display()),
@@ -486,7 +496,7 @@ pub fn check() -> Vec<Finding> {
             }
             Ok(_) => push(
                 false,
-                format!("{}: {} has no glassbox hooks", t.label(), p.display()),
+                format!("{}: {} has no helmlock hooks", t.label(), p.display()),
             ),
             Err(_) => push(
                 false,
@@ -521,7 +531,7 @@ pub fn check() -> Vec<Finding> {
 /// The `--system-root` a staged managed directory implies, if it isn't
 /// the system one.
 fn staged_root(dir: &Path) -> Option<PathBuf> {
-    let sys = glassbox_store::managed::system_dir()?;
+    let sys = helmlock_store::managed::system_dir()?;
     if dir == sys {
         return None;
     }
@@ -559,7 +569,7 @@ pub fn doctor() -> anyhow::Result<ExitCode> {
 
 /// `login` on a managed computer: the server and key must be the pinned ones.
 pub fn check_login(server: &str, policy_key: &str) -> anyhow::Result<()> {
-    let m = glassbox_store::managed::current();
+    let m = helmlock_store::managed::current();
     if let Some(s) = &m.server
         && s.trim_end_matches('/') != server
     {

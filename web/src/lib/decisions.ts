@@ -1,4 +1,4 @@
-// glassbox's own decisions about a session's actions, for the replay: what
+// helmlock's own decisions about a session's actions, for the replay: what
 // the hook did (blocked, asked and how it ended, warned, guided) and why.
 // Found in a hands-on test: blocked calls looked like ordinary tool errors.
 
@@ -37,21 +37,21 @@ function askLabel(d: Decision): string {
   }
 }
 
-/** One line saying what glassbox did about an action; `null` when it only observed. */
+/** One line saying what helmlock did about an action; `null` when it only observed. */
 export function describeDecision(d: Decision): DecisionView | null {
-  if (d.fail_mode === "closed") return { tone: "block", label: "glassbox failed, so it denied the action (fail closed)" };
-  if (d.fail_mode === "open") return { tone: "warn", label: "glassbox failed, so it let the action run (fail open)" };
+  if (d.fail_mode === "closed") return { tone: "block", label: "helmlock failed, so it denied the action (fail closed)" };
+  if (d.fail_mode === "open") return { tone: "warn", label: "helmlock failed, so it let the action run (fail open)" };
   if (d.decision === "observe") return null;
   if (d.paused && !d.enforced) return { tone: "info", label: `Enforcement paused: would have ${WOULD[d.decision]}` };
   switch (d.decision) {
     case "block":
-      return { tone: "block", label: "Blocked by glassbox" };
+      return { tone: "block", label: "Blocked by helmlock" };
     case "ask":
       return { tone: "ask", label: askLabel(d) };
     case "guide":
-      return { tone: "info", label: d.phase === "pre" ? "glassbox guided the agent" : "glassbox guided the agent after the action" };
+      return { tone: "info", label: d.phase === "pre" ? "helmlock guided the agent" : "helmlock guided the agent after the action" };
     case "warn":
-      return { tone: "warn", label: d.enforced ? "glassbox warned" : "Detected after the action, not prevented" };
+      return { tone: "warn", label: d.enforced ? "helmlock warned" : "Detected after the action, not prevented" };
   }
 }
 
@@ -72,7 +72,7 @@ export function decisionCounts(decisions: Decision[]): string {
     n.warned ? `${n.warned} warned` : "",
     n.guided ? `${n.guided} guided` : "",
     n.paused ? `${n.paused} while paused` : "",
-    n.failed ? `${n.failed} where glassbox failed` : "",
+    n.failed ? `${n.failed} where helmlock failed` : "",
   ];
   return parts.filter(Boolean).join(" · ");
 }
@@ -80,8 +80,8 @@ export function decisionCounts(decisions: Decision[]): string {
 const INTEGRITY: Record<string, string> = {
   pause: "Enforcement paused",
   resume: "Enforcement resumed",
-  hook_removed: "glassbox's hook removed",
-  hook_restored: "glassbox's hook restored",
+  hook_removed: "helmlock's hook removed",
+  hook_restored: "helmlock's hook restored",
   policy_fallback: "Policy fell back to the last good one",
   session_context_reset: "Session history changed or reset",
 };

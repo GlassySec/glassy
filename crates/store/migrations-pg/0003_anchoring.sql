@@ -1,3 +1,5 @@
+-- The glassbox.* settings below are storage identifiers from before the rename
+-- to helmlock: existing schemas use them. Never rename (docs/RENAMING.md).
 -- Phase C (C8a): receipts, device keys and anchored checkpoints. Applied to
 -- every org schema, new or existing; idempotent.
 

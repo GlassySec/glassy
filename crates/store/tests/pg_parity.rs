@@ -3,19 +3,19 @@
 //! method; ledger verification passes on Postgres; organizations are
 //! separate.
 //!
-//! Needs Postgres: `GLASSBOX_TEST_PG_URL` (CI service), or the dev
+//! Needs Postgres: `HELMLOCK_TEST_PG_URL` (CI service), or the dev
 //! container's binaries (a throwaway server in a temp dir). Without either
-//! the test is skipped, unless `GLASSBOX_REQUIRE_PG=1` (CI), then it fails.
+//! the test is skipped, unless `HELMLOCK_REQUIRE_PG=1` (CI), then it fails.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use glassbox_ingest::{ClaudeCodeAdapter, CodexAdapter, GeminiAdapter};
-use glassbox_store::blobs;
-use glassbox_store::db::Db;
-use glassbox_store::pg::{self, PgDb, PostgresBackend};
-use glassbox_store::{Backend, DataDir, IngestWriter, ReadStore, Store, search};
+use helmlock_ingest::{ClaudeCodeAdapter, CodexAdapter, GeminiAdapter};
+use helmlock_store::blobs;
+use helmlock_store::db::Db;
+use helmlock_store::pg::{self, PgDb, PostgresBackend};
+use helmlock_store::{Backend, DataDir, IngestWriter, ReadStore, Store, search};
 use serde_json::{Value, json};
 
 /// An in-memory blob store, to test the Postgres backend's blob fallback.
@@ -26,7 +26,7 @@ impl blobs::BlobStore for MemBlobs {
     fn kind(&self) -> &'static str {
         "memory"
     }
-    fn get(&self, hash: &str) -> Result<Option<Vec<u8>>, glassbox_store::Error> {
+    fn get(&self, hash: &str) -> Result<Option<Vec<u8>>, helmlock_store::Error> {
         Ok(self
             .0
             .lock()
@@ -34,7 +34,7 @@ impl blobs::BlobStore for MemBlobs {
             .get(hash)
             .cloned())
     }
-    fn put(&self, hash: &str, bytes: &[u8]) -> Result<(), glassbox_store::Error> {
+    fn put(&self, hash: &str, bytes: &[u8]) -> Result<(), helmlock_store::Error> {
         self.0
             .lock()
             .unwrap_or_else(|e| e.into_inner())
@@ -178,7 +178,7 @@ fn postgres_returns_what_sqlite_returns() -> R {
     for (rule, min, control) in [
         (None, None, None),
         (Some("secret-"), None, None),
-        (None, Some(glassbox_core::Severity::High), None),
+        (None, Some(helmlock_core::Severity::High), None),
         (None, None, Some("SOC2")),
         (None, None, Some("SOC2:CC8.1")),
         (Some("injection."), None, Some("OWASP-ASI")),
@@ -453,12 +453,12 @@ fn postgres_enforces_who_sees_what() -> R {
 /// append-only access log, and organization deletion.
 #[test]
 fn control_plane_accounts_roles_and_access_log() -> R {
-    use glassbox_store::team::{Auth, Control, Role};
+    use helmlock_store::team::{Auth, Control, Role};
     let Some(pg) = start_pg()? else {
         return Ok(());
     };
-    let ctl = Control::open(&pg.url)?.with_master_key(glassbox_store::crypto::MasterKey::from_hex(
-        &glassbox_store::crypto::MasterKey::generate_hex()?,
+    let ctl = Control::open(&pg.url)?.with_master_key(helmlock_store::crypto::MasterKey::from_hex(
+        &helmlock_store::crypto::MasterKey::generate_hex()?,
     )?);
     let ctl = Control::open(&pg.url).map(|_| ctl)?; // opening twice is fine
     let tag = std::process::id();
@@ -559,8 +559,8 @@ fn control_plane_accounts_roles_and_access_log() -> R {
 /// another org's key, and deleting the org destroys its key.
 #[test]
 fn blobs_are_encrypted_at_rest_and_shredded_with_the_org() -> R {
-    use glassbox_store::crypto::MasterKey;
-    use glassbox_store::team::Control;
+    use helmlock_store::crypto::MasterKey;
+    use helmlock_store::team::Control;
     let Some(pg) = start_pg()? else {
         return Ok(());
     };
@@ -638,8 +638,8 @@ fn blobs_are_encrypted_at_rest_and_shredded_with_the_org() -> R {
 /// a second pass is a no-op.
 #[test]
 fn retention_deletes_old_sessions_and_keeps_the_chain_verifiable() -> R {
-    use glassbox_store::crypto::MasterKey;
-    use glassbox_store::team::Control;
+    use helmlock_store::crypto::MasterKey;
+    use helmlock_store::team::Control;
     let Some(pg) = start_pg()? else {
         return Ok(());
     };
@@ -730,8 +730,8 @@ fn retention_deletes_old_sessions_and_keeps_the_chain_verifiable() -> R {
 /// user is disabled or leaves the organization.
 #[test]
 fn device_login_issues_one_revocable_token() -> R {
-    use glassbox_store::crypto::MasterKey;
-    use glassbox_store::team::{Control, DevicePoll, Role};
+    use helmlock_store::crypto::MasterKey;
+    use helmlock_store::team::{Control, DevicePoll, Role};
     let Some(pg) = start_pg()? else {
         return Ok(());
     };
@@ -821,9 +821,9 @@ fn device_login_issues_one_revocable_token() -> R {
 /// are harmless; one user can't write into another's sessions.
 #[test]
 fn sync_uploads_redacted_data_idempotently_and_owned() -> R {
-    use glassbox_store::crypto::MasterKey;
-    use glassbox_store::sync::{self, Batch, Cursor};
-    use glassbox_store::team::{Control, Role};
+    use helmlock_store::crypto::MasterKey;
+    use helmlock_store::sync::{self, Batch, Cursor};
+    use helmlock_store::team::{Control, Role};
     let Some(pg) = start_pg()? else {
         return Ok(());
     };
@@ -886,14 +886,14 @@ fn sync_uploads_redacted_data_idempotently_and_owned() -> R {
         .with_cipher(cipher.clone())
         .reader()?;
     let s: &dyn ReadStore = &sqlite;
-    let ids = |v: Vec<glassbox_store::read::SessionSummary>| {
+    let ids = |v: Vec<helmlock_store::read::SessionSummary>| {
         v.into_iter().map(|x| x.id).collect::<Vec<_>>()
     };
     assert_eq!(
         ids(server.list_sessions(1000, 0)?),
         ids(s.list_sessions(1000, 0)?)
     );
-    let feed = |v: Vec<glassbox_store::read::RiskItem>| {
+    let feed = |v: Vec<helmlock_store::read::RiskItem>| {
         v.into_iter()
             .map(|x| (x.event_id, x.risk.rule_id))
             .collect::<Vec<_>>()
@@ -907,7 +907,7 @@ fn sync_uploads_redacted_data_idempotently_and_owned() -> R {
         let b = server
             .session_events(&sess.id, 10_000, 0)?
             .ok_or("server")?;
-        let prev = |p: &glassbox_store::read::EventPage| {
+        let prev = |p: &helmlock_store::read::EventPage| {
             p.events
                 .iter()
                 .map(|e| (e.id.clone(), e.output.as_ref().map(|o| o.preview.clone())))
@@ -915,7 +915,7 @@ fn sync_uploads_redacted_data_idempotently_and_owned() -> R {
         };
         assert_eq!(prev(&a), prev(&b), "{}", sess.id);
     }
-    let hits = |r: glassbox_store::search::Results| {
+    let hits = |r: helmlock_store::search::Results| {
         r.hits.into_iter().map(|h| h.event_id).collect::<Vec<_>>()
     };
     assert_eq!(
@@ -1006,7 +1006,7 @@ fn sync_uploads_redacted_data_idempotently_and_owned() -> R {
     );
     let mut bad = Batch::default();
     bad.blobs
-        .insert(glassbox_core::ids::sha256_hex(b"a"), "b".into());
+        .insert(helmlock_core::ids::sha256_hex(b"a"), "b".into());
     assert!(
         sync::ingest(&db, &bad, &alice.id, "d_alice").is_err(),
         "blob hash mismatch"
@@ -1028,10 +1028,10 @@ fn sync_uploads_redacted_data_idempotently_and_owned() -> R {
 /// edits in the server's database are all reported.
 #[test]
 fn device_chains_are_verified_per_device() -> R {
-    use glassbox_store::crypto::MasterKey;
-    use glassbox_store::ledger::Problem;
-    use glassbox_store::sync::{self, Batch, Cursor};
-    use glassbox_store::team::Control;
+    use helmlock_store::crypto::MasterKey;
+    use helmlock_store::ledger::Problem;
+    use helmlock_store::sync::{self, Batch, Cursor};
+    use helmlock_store::team::Control;
     let Some(pg) = start_pg()? else {
         return Ok(());
     };
@@ -1091,13 +1091,13 @@ fn device_chains_are_verified_per_device() -> R {
     // A rewritten record (consistent hash, different content) and a forged hash.
     let mut rewritten = ledger[1].clone();
     rewritten.record = rewritten.record.replace("\"source\"", "\"Source\"");
-    rewritten.hash = glassbox_core::ledger::chain_hash(&rewritten.record, &rewritten.prev_hash);
+    rewritten.hash = helmlock_core::ledger::chain_hash(&rewritten.record, &rewritten.prev_hash);
     assert_eq!(
         sync::ingest(&db, &only(&[rewritten]), "u_a", "d_a")?.chain_problems,
         2
     );
     let mut forged = ledger[0].clone();
-    forged.hash = glassbox_core::ids::sha256_hex(b"forged");
+    forged.hash = helmlock_core::ids::sha256_hex(b"forged");
     assert_eq!(
         sync::ingest(&db, &only(&[forged]), "u_c", "d_c")?.chain_problems,
         1
@@ -1134,8 +1134,8 @@ fn device_chains_are_verified_per_device() -> R {
 /// granting one publishes a new signed version.
 #[test]
 fn team_policy_is_signed_and_exemptions_are_granted() -> R {
-    use glassbox_store::crypto::MasterKey;
-    use glassbox_store::team::Control;
+    use helmlock_store::crypto::MasterKey;
+    use helmlock_store::team::Control;
     let Some(pg) = start_pg()? else {
         return Ok(());
     };
@@ -1228,9 +1228,9 @@ fn team_policy_is_signed_and_exemptions_are_granted() -> R {
 /// rewritten below an anchored head, a forged checkpoint and a key change.
 #[test]
 fn checkpoints_are_anchored_and_truncation_is_detected() -> R {
-    use glassbox_store::crypto::MasterKey;
-    use glassbox_store::sync::{self, Batch, Cursor, ReceiptRow};
-    use glassbox_store::team::Control;
+    use helmlock_store::crypto::MasterKey;
+    use helmlock_store::sync::{self, Batch, Cursor, ReceiptRow};
+    use helmlock_store::team::Control;
     let Some(pg) = start_pg()? else {
         return Ok(());
     };
@@ -1280,7 +1280,7 @@ fn checkpoints_are_anchored_and_truncation_is_detected() -> R {
     // The device cuts its chain back and rewrites it below the signed head.
     let mut rewritten = ledger[2].clone();
     rewritten.record = rewritten.record.replace("\"source\"", "\"Source\"");
-    rewritten.hash = glassbox_core::ledger::chain_hash(&rewritten.record, &rewritten.prev_hash);
+    rewritten.hash = helmlock_core::ledger::chain_hash(&rewritten.record, &rewritten.prev_hash);
     let batch = Batch {
         ledger: vec![rewritten],
         ..Default::default()
@@ -1289,7 +1289,7 @@ fn checkpoints_are_anchored_and_truncation_is_detected() -> R {
 
     // A checkpoint whose head was edited no longer verifies.
     let mut forged: serde_json::Value = serde_json::from_str(&checkpoints[0])?;
-    forged["head_hash"] = json!(glassbox_core::ids::sha256_hex(b"elsewhere"));
+    forged["head_hash"] = json!(helmlock_core::ids::sha256_hex(b"elsewhere"));
     let batch = Batch {
         checkpoints: vec![forged.to_string()],
         ..Default::default()
@@ -1297,7 +1297,7 @@ fn checkpoints_are_anchored_and_truncation_is_detected() -> R {
     assert_eq!(sync::ingest(&db, &batch, "u_a", "d_a")?.chain_problems, 1);
 
     // A different key for the same device is reported, not accepted.
-    let other = glassbox_core::ledger::signing_key_from_seed(&[9u8; 32]);
+    let other = helmlock_core::ledger::signing_key_from_seed(&[9u8; 32]);
     let batch = Batch {
         public_key: Some(hex::encode(other.verifying_key().as_bytes())),
         ..Default::default()

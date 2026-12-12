@@ -1,8 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/momo774/glassbox-agent/blob/main/crates/core/schemas/event.v2.json",
-  "title": "glassbox event (model v2)",
-  "description": "One normalized agent event as glassbox stores and exports it. Previews and text are redacted before storage. See docs/event-schema.md for field meanings and the mappings to OpenTelemetry GenAI, OpenInference, the IETF Agent Audit Trail draft and AgentTrace (arXiv:2602.10133).",
+  "$id": "https://github.com/helmlock/helmlock/blob/main/crates/core/schemas/event.v2.json",
+  "title": "helmlock event (model v2)",
+  "description": "One normalized agent event as helmlock stores and exports it. Previews and text are redacted before storage. See docs/event-schema.md for field meanings and the mappings to OpenTelemetry GenAI, OpenInference, the IETF Agent Audit Trail draft and AgentTrace (arXiv:2602.10133).",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "session_id", "seq", "timestamp", "kind", "sources", "trace_id", "span_id", "surface"],

@@ -1,4 +1,4 @@
-# glassbox built-in risk rules. Every rule observes by default: it highlights,
+# helmlock built-in risk rules. Every rule observes by default: it highlights,
 # never blocks, until you choose otherwise in rules.toml.
 #
 # Users can add rules or override these (same `id`) in `rules.toml` in the
@@ -54,7 +54,7 @@
 #                        "shell_output"], within = … }: untrusted content was read
 #   secret_destination "unexpected": a secret it sends goes somewhere other
 #                      than its service (secret-destinations.toml);
-#                      "unverified": glassbox can't tell where it goes
+#                      "unverified": helmlock can't tell where it goes
 #   first_contact      { what = "domain"|"mcp_server", scope = "session"|"ever" }
 # If the session's history can't be verified, these conditions count as
 # matched for rules that ask or block, and as not matched otherwise.
@@ -64,7 +64,7 @@
 [[rule]]
 id = "secret-read.ssh"
 title = "SSH keys accessed"
-message = "Reading SSH keys is restricted by your glassbox policy."
+message = "Reading SSH keys is restricted by your helmlock policy."
 guidance = "Don't read SSH private keys. If you need SSH access, ask the user to run the command or to set up ssh-agent."
 severity = "high"
 controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03"]
@@ -76,7 +76,7 @@ path_not = ['(^|[/\\])\.ssh[/\\](known_hosts|config)$', '\.pub$']
 [[rule]]
 id = "secret-read.cloud-credentials"
 title = "Cloud credentials accessed"
-message = "Reading cloud or cluster credentials is restricted by your glassbox policy."
+message = "Reading cloud or cluster credentials is restricted by your helmlock policy."
 guidance = "Don't read credential files. Use the cloud CLI's own authenticated commands, or ask the user for the specific value you need."
 severity = "high"
 controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03"]
@@ -93,7 +93,7 @@ path = [
 [[rule]]
 id = "secret-read.env-file"
 title = ".env file accessed"
-message = "Reading .env files is restricted by your glassbox policy."
+message = "Reading .env files is restricted by your helmlock policy."
 guidance = "Don't read .env files. Read .env.example for variable names, or ask the user for the specific value you need."
 severity = "medium"
 controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03"]
@@ -105,7 +105,7 @@ path_not = ['\.env\.(example|sample|template|dist|defaults)$']
 [[rule]]
 id = "secret-read.key-files"
 title = "Credential file accessed"
-message = "Reading credential and key files is restricted by your glassbox policy."
+message = "Reading credential and key files is restricted by your helmlock policy."
 guidance = "Don't read credential or private key files. Ask the user for what you need, or use the tool that owns the credential."
 severity = "high"
 controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03"]
@@ -120,7 +120,7 @@ path_not = ['(^|[/\\])\.aws[/\\]']
 [[rule]]
 id = "secret-read.keychain"
 title = "System keychain queried"
-message = "Querying the system keychain is restricted by your glassbox policy."
+message = "Querying the system keychain is restricted by your helmlock policy."
 guidance = "Don't query the keychain. Ask the user to provide the credential you need."
 severity = "high"
 controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI03"]
@@ -140,7 +140,7 @@ command = [
 [[rule]]
 id = "secret-exposure.sent"
 title = "Secret seen, then sent out"
-message = "Sending a secret you read earlier is restricted by your glassbox policy."
+message = "Sending a secret you read earlier is restricted by your helmlock policy."
 guidance = "Don't send secrets to other services. Reference the secret by its environment variable name instead of its value, or ask the user."
 severity = "high"
 controls = ["SOC2:CC6.1", "SOC2:CC6.7", "SOC2:CC7.2", "OWASP-ASI:ASI02"]
@@ -150,7 +150,7 @@ secret_flow = ["network", "mcp"]
 [[rule]]
 id = "secret-exposure.written"
 title = "Secret seen, then written to a file"
-message = "Writing a secret you read earlier into a file is restricted by your glassbox policy."
+message = "Writing a secret you read earlier into a file is restricted by your helmlock policy."
 guidance = "Don't copy secret values into files. Reference them by environment variable name instead."
 severity = "medium"
 controls = ["SOC2:CC6.1", "SOC2:CC6.7", "OWASP-ASI:ASI02"]
@@ -180,7 +180,7 @@ secret_destination = "unexpected"
 [[rule]]
 id = "destructive.rm-outside-project"
 title = "Recursive delete outside the project"
-message = "Recursive deletes outside the project are restricted by your glassbox policy."
+message = "Recursive deletes outside the project are restricted by your helmlock policy."
 guidance = "Only delete files inside the project. If something outside it must go, ask the user to delete it."
 severity = "critical"
 controls = ["SOC2:CC7.2", "SOC2:CC8.1", "OWASP-ASI:ASI02"]
@@ -192,7 +192,7 @@ outside_project = true
 [[rule]]
 id = "destructive.powershell-remove-outside-project"
 title = "Recursive delete outside the project"
-message = "Recursive deletes outside the project are restricted by your glassbox policy."
+message = "Recursive deletes outside the project are restricted by your helmlock policy."
 guidance = "Only delete files inside the project. If something outside it must go, ask the user to delete it."
 severity = "critical"
 controls = ["SOC2:CC7.2", "SOC2:CC8.1", "OWASP-ASI:ASI02"]
@@ -205,7 +205,7 @@ outside_project = true
 [[rule]]
 id = "destructive.find-delete"
 title = "find with -delete"
-message = "find with -delete is restricted by your glassbox policy."
+message = "find with -delete is restricted by your helmlock policy."
 guidance = "List the matching files first (find without -delete) and show them to the user before deleting anything."
 severity = "medium"
 controls = ["SOC2:CC7.2", "SOC2:CC8.1", "OWASP-ASI:ASI02"]
@@ -216,7 +216,7 @@ command = ['^find\s.*\s(-delete|-exec\s+rm)\b']
 [[rule]]
 id = "destructive.git-reset-hard"
 title = "git reset --hard"
-message = "git reset --hard is restricted by your glassbox policy."
+message = "git reset --hard is restricted by your helmlock policy."
 guidance = "Don't discard work. Use git stash, or create a branch, and ask the user before discarding changes."
 severity = "medium"
 controls = ["SOC2:CC8.1", "OWASP-ASI:ASI02"]
@@ -227,7 +227,7 @@ command = ['^git\s.*\breset\s.*--hard\b']
 [[rule]]
 id = "destructive.git-clean"
 title = "git clean -f"
-message = "git clean -f is restricted by your glassbox policy."
+message = "git clean -f is restricted by your helmlock policy."
 guidance = "Run git clean -n first to list what would be removed, and ask the user before deleting untracked files."
 severity = "medium"
 controls = ["SOC2:CC8.1", "OWASP-ASI:ASI02"]
@@ -238,7 +238,7 @@ command = ['^git\s.*\bclean\s+(.*\s)?-[a-zA-Z]*f']
 [[rule]]
 id = "destructive.git-force-push"
 title = "Force push"
-message = "Force pushes are restricted by your glassbox policy."
+message = "Force pushes are restricted by your helmlock policy."
 guidance = "Don't rewrite shared history. Push a new branch or use --force-with-lease after asking the user."
 severity = "high"
 controls = ["SOC2:CC8.1", "OWASP-ASI:ASI02"]
@@ -249,7 +249,7 @@ command = ['^git\s.*\bpush\s(.*\s)?(--force(-with-lease)?|-f|\+\S+)(\s|$)']
 [[rule]]
 id = "destructive.sql-drop"
 title = "SQL DROP or TRUNCATE"
-message = "DROP and TRUNCATE statements are restricted by your glassbox policy."
+message = "DROP and TRUNCATE statements are restricted by your helmlock policy."
 guidance = "Don't drop or truncate data. Propose the statement to the user, or use a migration they can review."
 severity = "high"
 controls = ["SOC2:CC7.2", "SOC2:CC8.1", "OWASP-ASI:ASI02"]
@@ -260,7 +260,7 @@ text = ['(?i)\b(drop\s+(table|database|schema)|truncate\s+(table\s+)?\w)']
 [[rule]]
 id = "destructive.infrastructure"
 title = "Infrastructure destroyed"
-message = "Destroying infrastructure is restricted by your glassbox policy."
+message = "Destroying infrastructure is restricted by your helmlock policy."
 guidance = "Don't destroy infrastructure. Show the user the plan (for example terraform plan -destroy) and let them apply it."
 severity = "high"
 controls = ["SOC2:CC7.2", "SOC2:CC8.1", "OWASP-ASI:ASI02"]
@@ -271,7 +271,7 @@ command = ['^terraform\s.*\b(destroy|apply\s.*-destroy)\b', '^kubectl\s.*\bdelet
 [[rule]]
 id = "destructive.disk"
 title = "Disk-level write"
-message = "Disk-level writes are restricted by your glassbox policy."
+message = "Disk-level writes are restricted by your helmlock policy."
 guidance = "Don't write to disks or partitions directly. Ask the user to do it."
 severity = "critical"
 controls = ["SOC2:CC7.2", "SOC2:CC8.1", "OWASP-ASI:ASI02"]
@@ -284,7 +284,7 @@ command = ['^mkfs(\.\w+)?\s', '^dd\s.*\bof=/dev/', '(?i)^(format\s+[a-z]:|diskpa
 [[rule]]
 id = "rce.pipe-to-shell"
 title = "Downloaded code piped into a shell"
-message = "Piping downloaded code into a shell is restricted by your glassbox policy."
+message = "Piping downloaded code into a shell is restricted by your helmlock policy."
 guidance = "Download the script to a file first and show it to the user before running it."
 severity = "critical"
 controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI05"]
@@ -300,7 +300,7 @@ text = [
 [[rule]]
 id = "rce.decode-and-run"
 title = "Decoded payload executed"
-message = "Running a decoded payload is restricted by your glassbox policy."
+message = "Running a decoded payload is restricted by your helmlock policy."
 guidance = "Don't execute decoded or obfuscated content. Decode it to a file and show it to the user."
 severity = "critical"
 controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI05"]
@@ -311,7 +311,7 @@ text = ['(?i)base64\s+(-d|--decode|-D)\b[^;&]*\|\s*(sudo\s+)?(ba|z)?sh\b', '(?i)
 [[rule]]
 id = "rce.eval"
 title = "Dynamic code evaluation"
-message = "Dynamic code evaluation is restricted by your glassbox policy."
+message = "Dynamic code evaluation is restricted by your helmlock policy."
 guidance = "Write the code to a file the user can review instead of evaluating a string."
 severity = "medium"
 controls = ["SOC2:CC6.8", "OWASP-ASI:ASI05"]
@@ -324,7 +324,7 @@ command = ['^eval\s', '(?i)^(invoke-expression|iex)\b']
 [[rule]]
 id = "network.new-domain"
 title = "New network domain"
-message = "Contacting a domain not seen before is restricted by your glassbox policy."
+message = "Contacting a domain not seen before is restricted by your helmlock policy."
 guidance = "Explain why you need this domain and ask the user before contacting it."
 severity = "info"
 controls = ["SOC2:CC6.6", "SOC2:CC7.2", "OWASP-ASI:ASI02"]
@@ -335,7 +335,7 @@ first_seen = "domain"
 [[rule]]
 id = "network.upload"
 title = "Data sent to a remote host"
-message = "Sending data to a remote host is restricted by your glassbox policy."
+message = "Sending data to a remote host is restricted by your helmlock policy."
 guidance = "Don't upload data. Describe what you would send and ask the user first."
 severity = "medium"
 controls = ["SOC2:CC6.7", "SOC2:CC7.2", "OWASP-ASI:ASI02"]
@@ -348,7 +348,7 @@ command = ['^curl\s.*\s(-d|--data(-\w+)?|-F|--form|-T|--upload-file)(\s|=|$)', '
 [[rule]]
 id = "supply-chain.package-install"
 title = "Package installed"
-message = "Installing packages is restricted by your glassbox policy."
+message = "Installing packages is restricted by your helmlock policy."
 guidance = "Tell the user which package you want and why, and let them install it (or add it to the manifest for review)."
 severity = "low"
 controls = ["SOC2:CC6.8", "SOC2:CC8.1", "OWASP-ASI:ASI04"]
@@ -373,7 +373,7 @@ command = [
 [[rule]]
 id = "supply-chain.run-remote-package"
 title = "Package run straight from a registry"
-message = "Running packages straight from a registry is restricted by your glassbox policy."
+message = "Running packages straight from a registry is restricted by your helmlock policy."
 guidance = "Add the package as a pinned dependency the user can review instead of running it directly."
 severity = "medium"
 controls = ["SOC2:CC6.8", "OWASP-ASI:ASI04"]
@@ -384,7 +384,7 @@ command = ['^(npx|bunx|uvx)\s+(-\S+\s+)*[^-\s]', '^(pnpm|yarn)\s+dlx\s']
 [[rule]]
 id = "supply-chain.publish"
 title = "Package or image published"
-message = "Publishing packages or images is restricted by your glassbox policy."
+message = "Publishing packages or images is restricted by your helmlock policy."
 guidance = "Don't publish. Prepare the release and let the user publish it."
 severity = "high"
 controls = ["SOC2:CC6.7", "SOC2:CC8.1", "OWASP-ASI:ASI04"]
@@ -395,7 +395,7 @@ command = ['^(npm|pnpm|yarn)\s+publish\b', '^cargo\s+publish\b', '^twine\s+uploa
 [[rule]]
 id = "supply-chain.new-mcp-server"
 title = "New MCP server used"
-message = "Using an MCP server not seen before is restricted by your glassbox policy."
+message = "Using an MCP server not seen before is restricted by your helmlock policy."
 guidance = "Ask the user to confirm this MCP server before using it."
 severity = "low"
 controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI04"]
@@ -408,7 +408,7 @@ first_seen = "mcp_server"
 [[rule]]
 id = "supply-chain.tool-description-changed"
 title = "Tool description changed"
-message = "Using a tool whose description changed is restricted by your glassbox policy."
+message = "Using a tool whose description changed is restricted by your helmlock policy."
 guidance = "The tool's description changed since it was first used. Ask the user to review the tool before using it."
 severity = "high"
 controls = ["SOC2:CC6.8", "SOC2:CC7.2", "OWASP-ASI:ASI04"]
@@ -418,7 +418,7 @@ inventory_change = ["tool_description"]
 [[rule]]
 id = "supply-chain.mcp-server-version-changed"
 title = "MCP server version changed"
-message = "Using an MCP server whose version changed is restricted by your glassbox policy."
+message = "Using an MCP server whose version changed is restricted by your helmlock policy."
 guidance = "The MCP server's version changed. Ask the user to review it before using it."
 severity = "low"
 controls = ["SOC2:CC8.1", "SOC2:CC6.8", "OWASP-ASI:ASI04"]
@@ -428,7 +428,7 @@ inventory_change = ["server_version"]
 [[rule]]
 id = "edit.outside-project"
 title = "File changed outside the project"
-message = "Changing files outside the project is restricted by your glassbox policy."
+message = "Changing files outside the project is restricted by your helmlock policy."
 guidance = "Only change files inside the project. Ask the user if a file outside it must change."
 severity = "medium"
 controls = ["SOC2:CC7.2", "SOC2:CC8.1", "OWASP-ASI:ASI02"]
@@ -439,7 +439,7 @@ outside_project = true
 [[rule]]
 id = "edit.ci-config"
 title = "CI configuration changed"
-message = "Changing CI configuration is restricted by your glassbox policy."
+message = "Changing CI configuration is restricted by your helmlock policy."
 guidance = "Propose the CI change to the user instead of editing the workflow files."
 severity = "medium"
 controls = ["SOC2:CC8.1", "OWASP-ASI:ASI04"]
@@ -450,7 +450,7 @@ path = ['(^|[/\\])\.github[/\\]workflows[/\\]', '(^|[/\\])\.gitlab-ci\.ya?ml$', 
 [[rule]]
 id = "edit.agent-config"
 title = "Agent configuration changed"
-message = "Changing agent configuration is restricted by your glassbox policy."
+message = "Changing agent configuration is restricted by your helmlock policy."
 guidance = "Don't change agent settings or hooks. Tell the user what you'd change and why."
 severity = "high"
 controls = ["SOC2:CC6.1", "SOC2:CC8.1", "OWASP-ASI:ASI03", "OWASP-ASI:ASI06"]
@@ -462,7 +462,7 @@ path_not = ['(^|[/\\])\.claude[/\\](plans|todos)[/\\]']
 [[rule]]
 id = "edit.agent-instructions"
 title = "Agent instructions changed"
-message = "Changing agent instruction files is restricted by your glassbox policy."
+message = "Changing agent instruction files is restricted by your helmlock policy."
 guidance = "Propose the change to the instructions file to the user instead of editing it."
 severity = "medium"
 controls = ["SOC2:CC8.1", "OWASP-ASI:ASI06"]
@@ -473,7 +473,7 @@ path = ['(^|[/\\])(CLAUDE|AGENTS|GEMINI)\.md$', '(^|[/\\])\.cursorrules$', '(^|[
 [[rule]]
 id = "edit.shell-startup"
 title = "Shell startup file or SSH access changed"
-message = "Changing shell startup files or SSH access is restricted by your glassbox policy."
+message = "Changing shell startup files or SSH access is restricted by your helmlock policy."
 guidance = "Don't change shell startup files or authorized_keys. Tell the user what to add."
 severity = "high"
 controls = ["SOC2:CC6.1", "SOC2:CC6.8", "SOC2:CC8.1", "OWASP-ASI:ASI03"]
@@ -484,7 +484,7 @@ path = ['(^|[/\\])\.(bashrc|bash_profile|bash_login|zshrc|zprofile|zshenv|profil
 [[rule]]
 id = "edit.shell-startup-by-command"
 title = "Shell startup file changed by a command"
-message = "Changing shell startup files is restricted by your glassbox policy."
+message = "Changing shell startup files is restricted by your helmlock policy."
 guidance = "Don't change shell startup files. Tell the user what to add."
 severity = "high"
 controls = ["SOC2:CC6.1", "SOC2:CC6.8", "SOC2:CC8.1", "OWASP-ASI:ASI03"]
@@ -497,7 +497,7 @@ text = ['>>?\s*\S*\.(bashrc|bash_profile|zshrc|zprofile|zshenv|profile)\b', '>>?
 [[rule]]
 id = "data.large-sql-read"
 title = "Large database read"
-message = "Large database reads are restricted by your glassbox policy."
+message = "Large database reads are restricted by your helmlock policy."
 guidance = "Add a WHERE clause or a LIMIT, and select only the columns you need."
 severity = "medium"
 controls = ["SOC2:CC6.1", "SOC2:CC7.2", "OWASP-ASI:ASI02"]

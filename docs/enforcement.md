@@ -1,9 +1,9 @@
 # Enforcement: decisions before the action
 
-glassbox can now act **before** an agent's tool call runs, not only record it afterwards. Every rule has a decision, and **every rule observes by default**: nothing changes until you switch a rule yourself.
+helmlock can now act **before** an agent's tool call runs, not only record it afterwards. Every rule has a decision, and **every rule observes by default**: nothing changes until you switch a rule yourself.
 
 **Status (Phase C):**
-- **Supported now:** Claude Code (C1a); Codex CLI, Cursor and Gemini CLI (C1b); Copilot CLI (C5). What glassbox sees in each is in [enforcement-coverage.md](enforcement-coverage.md), generated from the code. The last four follow their documented hook formats and are still to be confirmed against the real agents (see "Checking the formats" below).
+- **Supported now:** Claude Code (C1a); Codex CLI, Cursor and Gemini CLI (C1b); Copilot CLI (C5). What helmlock sees in each is in [enforcement-coverage.md](enforcement-coverage.md), generated from the code. The last four follow their documented hook formats and are still to be confirmed against the real agents (see "Checking the formats" below).
 - **Also done:** hook latency (C1c), self-protection (C4a) and its detection side (C4b: `doctor`, the settings watcher, enforcement gaps), and provenance rules (C2, [provenance.md](provenance.md)).
 - **Next:** informed approvals (C3), SIEM export and the rest of Phase C. See [plan-phase-c.md](plan-phase-c.md).
 
@@ -34,10 +34,10 @@ Every built-in rule comes with a message and guidance written for it, and you ca
 **Check before you switch:**
 
 ```bash
-glassbox policy test 'cat ~/.ssh/id_rsa'        # a shell command
-glassbox policy test --read ~/.aws/credentials   # a file read
-glassbox policy test --url https://example.com   # a web fetch
-glassbox policy test --payload hook.json         # a raw Claude Code hook payload
+helmlock policy test 'cat ~/.ssh/id_rsa'        # a shell command
+helmlock policy test --read ~/.aws/credentials   # a file read
+helmlock policy test --url https://example.com   # a web fetch
+helmlock policy test --payload hook.json         # a raw Claude Code hook payload
 ```
 
 It prints the decision, the matched rules, the message and the exact reply Claude Code would get. It runs and records nothing. Exit code: 0 allowed, 1 asked, 2 blocked.
@@ -51,29 +51,29 @@ It prints the decision, the matched rules, the message and the exact reply Claud
 ## Setup
 
 ```bash
-glassbox install --dry-run          # what would change, for every agent found on this machine
-glassbox install                    # or: --agent codex (repeatable)
-glassbox install --remove           # take glassbox's hooks out again
+helmlock install --dry-run          # what would change, for every agent found on this machine
+helmlock install                    # or: --agent codex (repeatable)
+helmlock install --remove           # take helmlock's hooks out again
 ```
 
 `install` edits each agent's own hook config.
-- **Safe to re-run:** it backs the file up first, and only adds, updates or removes glassbox's entries. Re-running it changes nothing, and other hooks are never touched.
-- **Claude Code:** `glassbox setup claude-code` still works. Re-run either command after upgrading: installs from before Phase C used an asynchronous `PreToolUse`, which can't enforce.
-- **Fail-closed:** once any rule asks or blocks, pre-tool hooks **fail closed** where the agent supports it (Claude Code and Codex `onFailure`, Cursor `failClosed`), so a broken or deleted glassbox binary blocks instead of silently allowing. While everything only observes, they fail open, so a broken install never blocks your agent.
-- **Kept in step with your policy:** `glassbox policy set` and `policy preset` update the hooks already installed in each agent (fail-closed, and a pre-tool timeout long enough to wait for an approval), keeping the binary and data directory they run, with a backup. After editing `rules.toml` by hand, run `glassbox install` again; `glassbox doctor` says when the hooks are behind the policy.
+- **Safe to re-run:** it backs the file up first, and only adds, updates or removes helmlock's entries. Re-running it changes nothing, and other hooks are never touched.
+- **Claude Code:** `helmlock setup claude-code` still works. Re-run either command after upgrading: installs from before Phase C used an asynchronous `PreToolUse`, which can't enforce.
+- **Fail-closed:** once any rule asks or blocks, pre-tool hooks **fail closed** where the agent supports it (Claude Code and Codex `onFailure`, Cursor `failClosed`), so a broken or deleted helmlock binary blocks instead of silently allowing. While everything only observes, they fail open, so a broken install never blocks your agent.
+- **Kept in step with your policy:** `helmlock policy set` and `policy preset` update the hooks already installed in each agent (fail-closed, and a pre-tool timeout long enough to wait for an approval), keeping the binary and data directory they run, with a backup. After editing `rules.toml` by hand, run `helmlock install` again; `helmlock doctor` says when the hooks are behind the policy.
 
 | | Claude Code | Codex CLI | Cursor | Gemini CLI |
 |---|---|---|---|---|
 | **Config written** | `~/.claude/settings.json` | `~/.codex/hooks.json` | `~/.cursor/hooks.json` | `~/.gemini/settings.json` |
 | **Decides before** | every tool (`PreToolUse`) | shell, `apply_patch`, MCP and local tools (`PreToolUse`) | shell, MCP, file reads (their own hooks); other tools (`preToolUse`) | every tool (`BeforeTool`) |
 | **`block`** | JSON deny + reason | exit 2 + reason | exit 2 + JSON deny + reason | exit 2 + reason |
-| **`ask`** | Claude Code's own prompt (glassbox asks in sessions that never prompt) | glassbox asks ([approvals.md](approvals.md)) | Cursor's own prompt for shell and MCP; glassbox asks otherwise | glassbox asks |
+| **`ask`** | Claude Code's own prompt (helmlock asks in sessions that never prompt) | helmlock asks ([approvals.md](approvals.md)) | Cursor's own prompt for shell and MCP; helmlock asks otherwise | helmlock asks |
 | **`guide`** (guidance to the model) | before the tool | before the tool | with the tool's result (post hooks) | with the tool's result (`AfterTool`) |
 | **`warn`** | `systemMessage` | `systemMessage` | `user_message` | `systemMessage` |
 | **Fails closed when a rule enforces** | yes (`onFailure`) | yes (`onFailure`) | yes (`failClosed`) | no switch exists |
 | **After install** | nothing | approve the hook in Codex's `/hooks` (Codex runs new hooks only after review) | nothing (reloads automatically) | restart; hooks don't run in folders you haven't trusted |
 
-- **Records under the right agent:** several agents also run hooks from Claude Code's settings (Cursor does by default, and so does Devin CLI). glassbox recognizes such callers and records their calls under the right agent.
+- **Records under the right agent:** several agents also run hooks from Claude Code's settings (Cursor does by default, and so does Devin CLI). helmlock recognizes such callers and records their calls under the right agent.
   - Cursor's calls are decided with Cursor's protocol.
   - Devin CLI is recorded but never enforced (no protocol yet).
 - **Other agents' sessions** still come from their own transcripts. Their hook payloads add the decisions, but are never imported as Claude Code sessions.
@@ -82,11 +82,11 @@ glassbox install --remove           # take glassbox's hooks out again
 
 The Codex, Cursor and Gemini CLI formats come from their documentation (checked 2026-12-06), and these agents change fast. To check them against your installed versions without sharing any data:
 
-1. `glassbox install`, then use the agent for a minute in a scratch folder.
-2. `glassbox hook-fields --agent codex` (or `cursor`, `gemini-cli`) prints the event names and field names glassbox received, **never the values**. That output is safe to share in a bug report.
-3. Optionally, set a rule to `block` (for example `"secret-read.ssh" = "block"`) and ask the agent to read `~/.ssh/id_rsa` in that scratch folder. It should be stopped with glassbox's message.
+1. `helmlock install`, then use the agent for a minute in a scratch folder.
+2. `helmlock hook-fields --agent codex` (or `cursor`, `gemini-cli`) prints the event names and field names helmlock received, **never the values**. That output is safe to share in a bug report.
+3. Optionally, set a rule to `block` (for example `"secret-read.ssh" = "block"`) and ask the agent to read `~/.ssh/id_rsa` in that scratch folder. It should be stopped with helmlock's message.
 
-**Speed.** The target is a p99 under 30 ms for a decision, measured the way an agent sees it: by spawning the real `glassbox hook` process with a realistic payload (`crates/cli/examples/bench_hook.rs`).
+**Speed.** The target is a p99 under 30 ms for a decision, measured the way an agent sees it: by spawning the real `helmlock hook` process with a realistic payload (`crates/cli/examples/bench_hook.rs`).
 - **Linux:** a release build in the dev container, 300 runs per scenario, 2026-12-08:
 
   | Scenario | p50 ms | p99 ms |
@@ -114,7 +114,7 @@ The Codex, Cursor and Gemini CLI formats come from their documentation (checked 
 To run the benchmark yourself:
 
 ```bash
-cargo build --release -p glassbox-agent --bins --examples
+cargo build --release -p helmlock --bins --examples
 target/release/examples/bench_hook --runs 300
 ```
 
@@ -124,14 +124,14 @@ target/release/examples/bench_hook --runs 300
 
 | Preset | What it does |
 |---|---|
-| `observe-everything` (default) | Every rule observes. glassbox records and flags, and never interrupts. |
+| `observe-everything` (default) | Every rule observes. helmlock records and flags, and never interrupts. |
 | `developer-safe` | Blocks reading SSH, cloud and key files, recursive deletes outside the project, and `exfil.secret-after-injection`. Asks before remote scripts, force pushes, publishes, and destructive database, disk or infrastructure commands. Guides the agent after a possible prompt injection. |
 | `strict` | `developer-safe`, plus it asks before first contact with a domain, uploads, package installs, and edits to CI or agent configuration. Blocks sending a secret the agent saw. |
 
 ```bash
-glassbox policy preset                     # list them, with what each doesn't stop
-glassbox policy preset developer-safe      # show the simulation, then switch rules.toml to it
-glassbox policy set secret-read.env-file block
+helmlock policy preset                     # list them, with what each doesn't stop
+helmlock policy preset developer-safe      # show the simulation, then switch rules.toml to it
+helmlock policy set secret-read.env-file block
 ```
 
 - **How a preset is stored:** `rules.toml` gets one line, `preset = "developer-safe"`. Your own `[decisions]` entries still win over the preset's.
@@ -141,16 +141,16 @@ glassbox policy set secret-read.env-file block
 **The simulator** replays your recorded history through a candidate policy, and shows per rule how many actions it would have warned about, guided, asked about or blocked, in how many sessions:
 
 ```bash
-glassbox policy simulate --preset strict
-glassbox policy simulate --set network.new-domain=ask --days 30
-glassbox policy simulate --policy candidate.toml --json
+helmlock policy simulate --preset strict
+helmlock policy simulate --set network.new-domain=ask --days 30
+helmlock policy simulate --policy candidate.toml --json
 ```
 
 - **Same logic as the hook:** each event is replayed in the phase the hook saw it, with the same session context (C2). A test checks that the hook and the simulator reach the same decisions on the same session.
 - **In the UI:** each rule's page on the Risks screen shows "if set to block: would have blocked N actions in M sessions", with the actions. The UI never changes policy (decision D11): it shows the `rules.toml` snippet and the command to run.
 - **Read the counts as exposure:** they describe what actually happened. After a real block, the agent would have done something else.
 
-## When glassbox itself fails
+## When helmlock itself fails
 
 If the hook can't decide normally (a crash, or its internal 2-second budget runs out), it falls back to a fail mode:
 
@@ -167,15 +167,15 @@ block = "open"
 ```
 
 **A broken `rules.toml` never silently weakens enforcement.**
-- glassbox keeps the last policy that compiled (`policy.lkg.toml`) and uses it until the file is fixed.
+- helmlock keeps the last policy that compiled (`policy.lkg.toml`) and uses it until the file is fixed.
 - Without one, it uses the built-in rules, which only observe.
 - The fallback is recorded once as an integrity event.
 
 ## Pause
 
 ```bash
-glassbox pause --for 30m --reason "incident 42"   # default 1 hour, at most 24
-glassbox resume
+helmlock pause --for 30m --reason "incident 42"   # default 1 hour, at most 24
+helmlock resume
 ```
 
 - **What it does:** a pause suspends enforcement, not recording. Receipts say what *would* have happened, and Claude Code shows "enforcement is paused; this would have been `block`…".
@@ -185,18 +185,18 @@ glassbox resume
 
 Every decision above `observe`, and every fail-mode decision, leaves a receipt.
 - **Where it goes:** the hook writes it as a line in the session's spool. The next import chains it in the tamper-evident ledger and adds it to the `decisions` table, linked to the tool call it was about.
-- **Signatures:** `ask` and `block` receipts are signed with the ledger's checkpoint key, once that key exists (after the first `glassbox up` or `import`).
+- **Signatures:** `ask` and `block` receipts are signed with the ledger's checkpoint key, once that key exists (after the first `helmlock up` or `import`).
 - **Checkpoints:** a signed checkpoint is forced right after any block, so those records are never in the "newer than the last checkpoint" gap.
 - **Contents:** the action (a short, redacted summary), every matched rule and where its decision came from, the message and guidance, the policy fingerprint, whether it was paused, any fail mode, and the decision's latency.
-- **Where you see them:** in the session replay, on the event each decision was about ("Blocked by glassbox", "Asked, then denied", "Enforcement paused: would have blocked", …, with the rule, message and guidance), with a count under the session header. Integrity events such as a pause also show there, and the latest ones on the overview. The team server doesn't show them yet.
+- **Where you see them:** in the session replay, on the event each decision was about ("Blocked by helmlock", "Asked, then denied", "Enforcement paused: would have blocked", …, with the rule, message and guidance), with a count under the session header. Integrity events such as a pause also show there, and the latest ones on the overview. The team server doesn't show them yet.
 
 ## Limits (be aware)
 
 - **What hooks don't see:**
   - Codex hooks don't fire for hosted tools such as web search.
   - Gemini CLI reads `@file` references in prompts without a tool call.
-  - Codex calls its own hooks "a useful guardrail, not a complete enforcement boundary"; the same is true of glassbox on any agent.
+  - Codex calls its own hooks "a useful guardrail, not a complete enforcement boundary"; the same is true of helmlock on any agent.
 - **Gemini CLI can switch hooks off:** any settings layer can disable a hook by name, and no hook runs in folders you haven't trusted. `doctor` reports a switch-off in your settings or the current project's; it doesn't check folder trust yet.
-- **`ask` in a session that never prompts** (`bypassPermissions` or `dontAsk`): Claude Code wouldn't show a prompt, so glassbox asks you instead, through `glassbox up` and `glassbox approve` ([approvals.md](approvals.md)).
-- **Self-protection is always on** ([self-protection.md](self-protection.md)). Agents can't read glassbox's data, change your policy, remove or switch off glassbox's hooks, or run commands like `glassbox pause`, even while paused. It can't stop processes outside the hook path, such as a script run later or your own shell. Those are detected instead: `doctor`, a settings watcher in `up`, and enforcement-gap findings for tool calls that ran without a decision. See the [bypass catalog](bypass-catalog.md).
+- **`ask` in a session that never prompts** (`bypassPermissions` or `dontAsk`): Claude Code wouldn't show a prompt, so helmlock asks you instead, through `helmlock up` and `helmlock approve` ([approvals.md](approvals.md)).
+- **Self-protection is always on** ([self-protection.md](self-protection.md)). Agents can't read helmlock's data, change your policy, remove or switch off helmlock's hooks, or run commands like `helmlock pause`, even while paused. It can't stop processes outside the hook path, such as a script run later or your own shell. Those are detected instead: `doctor`, a settings watcher in `up`, and enforcement-gap findings for tool calls that ran without a decision. See the [bypass catalog](bypass-catalog.md).
 - **A hook sees what the agent sends it.** Commands are parsed (including `bash -c`, `sudo` and PowerShell), but a command built at runtime from variables can hide its target.

@@ -1,15 +1,17 @@
 [package]
-name = "glassbox-ingest"
-description = "Source adapters for glassbox: Claude Code, Codex CLI, Gemini CLI, Cursor, hooks and OpenTelemetry."
+name = "helmlock-ingest"
+description = "Source adapters for helmlock: Claude Code, Codex CLI, Gemini CLI, Cursor, hooks and OpenTelemetry."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
 publish.workspace = true
 
 [dependencies]
-glassbox-core.workspace = true
+helmlock-core.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tracing.workspace = true

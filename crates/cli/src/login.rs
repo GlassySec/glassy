@@ -1,4 +1,4 @@
-//! `glassbox login` / `logout` (V1 B3): connect this laptop to a team server
+//! `helmlock login` / `logout` (V1 B3): connect this laptop to a team server
 //! with the device authorization flow (RFC 8628).
 //!
 //! The device token is stored in `<data dir>/team.json`, readable only by
@@ -10,7 +10,7 @@ use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, bail};
-use glassbox_store::DataDir;
+use helmlock_store::DataDir;
 use serde_json::{Value, json};
 
 /// Saved login. Kept out of logs and `Debug`.
@@ -65,7 +65,7 @@ fn save(saved: &Saved) -> anyhow::Result<()> {
         opts.mode(0o600);
     }
     let mut f = opts.open(&path)?;
-    glassbox_store::paths::restrict_file(&path)?;
+    helmlock_store::paths::restrict_file(&path)?;
     std::io::Write::write_all(&mut f, format!("{body:#}\n").as_bytes())?;
     Ok(())
 }
@@ -151,7 +151,7 @@ fn fetch_policy_key(agent: &ureq::Agent, saved: &Saved) -> anyhow::Result<String
     match status {
         200 => {
             let key = v["public_key"].as_str().unwrap_or_default();
-            if glassbox_core::ledger::verifying_key_from_hex(key).is_none() {
+            if helmlock_core::ledger::verifying_key_from_hex(key).is_none() {
                 bail!("the server sent an invalid policy key");
             }
             Ok(key.to_owned())
@@ -180,14 +180,14 @@ fn fetch_policy(agent: &ureq::Agent, saved: &Saved) -> anyhow::Result<Option<u64
         s => bail!("couldn't fetch the organization's policy (HTTP {s})"),
     }
     let now = crate::now_ms();
-    let doc: Option<glassbox_core::org_policy::OrgPolicy> = serde_json::from_value(v).ok();
+    let doc: Option<helmlock_core::org_policy::OrgPolicy> = serde_json::from_value(v).ok();
     match doc {
         Some(doc) if doc.org == saved.org && doc.verify(&saved.policy_key) => {
-            glassbox_store::org::save(&root, &doc)?;
+            helmlock_store::org::save(&root, &doc)?;
             Ok(Some(doc.version))
         }
         _ => {
-            let _ = glassbox_hooks::record_integrity(
+            let _ = helmlock_hooks::record_integrity(
                 &root,
                 "org_policy_invalid",
                 None,
@@ -202,7 +202,7 @@ fn fetch_policy(agent: &ureq::Agent, saved: &Saved) -> anyhow::Result<Option<u64
 pub fn login(server: &str, name: Option<String>) -> anyhow::Result<ExitCode> {
     if let Some(s) = load()? {
         bail!(
-            "already logged in to {} (organization {}); run `glassbox logout` first",
+            "already logged in to {} (organization {}); run `helmlock logout` first",
             s.server,
             s.org
         );
@@ -211,7 +211,7 @@ pub fn login(server: &str, name: Option<String>) -> anyhow::Result<ExitCode> {
     let agent = agent();
     crate::managed::check_login(&server, "")?;
     // The name is shown to the approver; don't reveal the hostname by default.
-    let name = name.unwrap_or_else(|| format!("glassbox on {}", std::env::consts::OS));
+    let name = name.unwrap_or_else(|| format!("helmlock on {}", std::env::consts::OS));
     let (status, start) = post(
         &agent,
         &format!("{server}/api/v1/device/code"),
@@ -236,7 +236,7 @@ pub fn login(server: &str, name: Option<String>) -> anyhow::Result<ExitCode> {
     );
     loop {
         if Instant::now() >= expires {
-            bail!("the code expired; run `glassbox login` again");
+            bail!("the code expired; run `helmlock login` again");
         }
         std::thread::sleep(Duration::from_secs(interval));
         let (status, v) = post(
@@ -261,9 +261,9 @@ pub fn login(server: &str, name: Option<String>) -> anyhow::Result<ExitCode> {
                 crate::managed::check_login(&server, &saved.policy_key)?;
                 save(&saved)?;
                 println!("Logged in to {server} (organization {}).", saved.org);
-                if let Some(fp) = glassbox_core::org_policy::key_fingerprint(&saved.policy_key) {
+                if let Some(fp) = helmlock_core::org_policy::key_fingerprint(&saved.policy_key) {
                     println!(
-                        "Pinned the organization's policy key {fp}. Compare it with your admin's (`glassbox server policy key`)."
+                        "Pinned the organization's policy key {fp}. Compare it with your admin's (`helmlock server policy key`)."
                     );
                 }
                 return Ok(ExitCode::SUCCESS);
@@ -271,7 +271,7 @@ pub fn login(server: &str, name: Option<String>) -> anyhow::Result<ExitCode> {
             (_, Some("authorization_pending")) => {}
             (_, Some("slow_down")) | (429, _) => interval = (interval + 5).min(60),
             (_, Some("access_denied")) => bail!("the login was denied"),
-            (_, Some("expired_token")) => bail!("the code expired; run `glassbox login` again"),
+            (_, Some("expired_token")) => bail!("the code expired; run `helmlock login` again"),
             (s, _) => bail!("unexpected answer from the server (HTTP {s})"),
         }
     }
@@ -299,7 +299,7 @@ pub fn logout() -> anyhow::Result<ExitCode> {
     }
     std::fs::remove_file(file()?)?;
     // The policy came from that organization.
-    let _ = std::fs::remove_file(DataDir::resolve()?.root().join(glassbox_store::org::FILE));
+    let _ = std::fs::remove_file(DataDir::resolve()?.root().join(helmlock_store::org::FILE));
     // A later login (maybe as someone else) starts its sync from scratch.
     let _ = std::fs::remove_file(cursor_file()?);
     println!("Logged out.");
@@ -308,7 +308,7 @@ pub fn logout() -> anyhow::Result<ExitCode> {
 
 // ---- sync (V1 B4) ------------------------------------------------------------
 
-use glassbox_store::sync::{self, Cursor};
+use helmlock_store::sync::{self, Cursor};
 
 /// Where this laptop's sync stopped, per server and organization.
 fn cursor_file() -> anyhow::Result<PathBuf> {
@@ -360,7 +360,7 @@ pub fn sync_once(db_path: &std::path::Path) -> anyhow::Result<Option<SyncTotals>
             ..SyncTotals::default()
         }));
     }
-    let store = glassbox_store::Store::open_read_only(db_path)?;
+    let store = helmlock_store::Store::open_read_only(db_path)?;
     let mut cursor = load_cursor(&saved);
     let mut totals = SyncTotals::default();
     loop {
@@ -381,7 +381,7 @@ pub fn sync_once(db_path: &std::path::Path) -> anyhow::Result<Option<SyncTotals>
         match status {
             200 => {}
             401 => bail!(
-                "this computer's access was revoked; run `glassbox logout`, then `glassbox login`"
+                "this computer's access was revoked; run `helmlock logout`, then `helmlock login`"
             ),
             400 => bail!(
                 "the server refused a batch: {}",
@@ -400,7 +400,7 @@ pub fn sync_once(db_path: &std::path::Path) -> anyhow::Result<Option<SyncTotals>
 pub fn sync_cmd() -> anyhow::Result<ExitCode> {
     let dir = DataDir::resolve()?;
     match sync_once(&dir.db_path())? {
-        None => bail!("not logged in to a team server; run `glassbox login <server>` first"),
+        None => bail!("not logged in to a team server; run `helmlock login <server>` first"),
         Some(t) => {
             println!(
                 "Synced {} rows and {} full outputs in {} batches (redacted; raw records stay on this computer).",
@@ -411,12 +411,12 @@ pub fn sync_cmd() -> anyhow::Result<ExitCode> {
     }
 }
 
-/// While `glassbox up` runs: sync every 30 s, backing off after failures.
+/// While `helmlock up` runs: sync every 30 s, backing off after failures.
 pub fn spawn_background_sync(db_path: PathBuf) -> Option<String> {
     let saved = load().ok().flatten()?;
     let server = saved.server.clone();
     let _ = std::thread::Builder::new()
-        .name("glassbox-sync".into())
+        .name("helmlock-sync".into())
         .spawn(move || {
             let mut wait = Duration::from_secs(30);
             loop {
@@ -466,7 +466,7 @@ pub fn exempt(cmd: ExemptCmd) -> anyhow::Result<ExitCode> {
             reason,
         } => {
             let Some(saved) = load()? else {
-                bail!("not logged in to a team server; run `glassbox login <server>` first");
+                bail!("not logged in to a team server; run `helmlock login <server>` first");
             };
             let project = match scope.as_str() {
                 "project" => Some(std::env::current_dir()?.display().to_string()),
@@ -508,7 +508,7 @@ pub fn exempt(cmd: ExemptCmd) -> anyhow::Result<ExitCode> {
         }
         ExemptCmd::List => {
             let root = DataDir::resolve()?.root().to_path_buf();
-            match glassbox_store::org::load(&root) {
+            match helmlock_store::org::load(&root) {
                 Err(why) => bail!("the cached organization policy is invalid: {why}"),
                 Ok(None) => println!("No organization policy on this computer."),
                 Ok(Some(doc)) => {
@@ -524,7 +524,7 @@ pub fn exempt(cmd: ExemptCmd) -> anyhow::Result<ExitCode> {
                             e.id,
                             e.rule,
                             e.project.as_deref().unwrap_or("all projects"),
-                            glassbox_core::time::format_rfc3339_utc(e.until)
+                            helmlock_core::time::format_rfc3339_utc(e.until)
                         );
                     }
                 }
@@ -544,7 +544,7 @@ pub fn team_approvals_once(
     saved: &Saved,
     forwarded: &mut std::collections::HashSet<String>,
 ) -> anyhow::Result<usize> {
-    use glassbox_hooks::approval;
+    use helmlock_hooks::approval;
     let Some(key) = approval::key(root, false)? else {
         return Ok(0);
     };
@@ -587,7 +587,7 @@ pub fn team_approvals_once(
         if status != 200 {
             continue;
         }
-        match serde_json::from_value::<glassbox_core::approval::TeamAnswer>(v) {
+        match serde_json::from_value::<helmlock_core::approval::TeamAnswer>(v) {
             Ok(t) => match approval::record_team_answer(root, t, crate::now_ms()) {
                 Ok(a) => {
                     eprintln!(
@@ -600,7 +600,7 @@ pub fn team_approvals_once(
                 }
                 Err(e) => {
                     tracing::warn!(id = %r.id, error = %e, "a team answer was rejected");
-                    let _ = glassbox_hooks::record_integrity(
+                    let _ = helmlock_hooks::record_integrity(
                         root,
                         "team_answer_invalid",
                         None,
@@ -620,11 +620,11 @@ fn printable(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
 }
 
-/// While `glassbox up` runs and this computer is logged in: forward team
+/// While `helmlock up` runs and this computer is logged in: forward team
 /// approval requests every 2 s.
 pub fn spawn_team_approvals(root: PathBuf) {
     let _ = std::thread::Builder::new()
-        .name("glassbox-team-approvals".into())
+        .name("helmlock-team-approvals".into())
         .spawn(move || {
             let agent = agent();
             let mut forwarded = std::collections::HashSet::new();

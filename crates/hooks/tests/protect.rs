@@ -1,12 +1,12 @@
 //! Self-protection through the hook (Phase C, C4): on by default, during a
-//! pause, for every agent; settings edits that keep glassbox's hooks pass.
+//! pause, for every agent; settings edits that keep helmlock's hooks pass.
 
 use std::path::{Path, PathBuf};
 use std::time::Instant;
 
-use glassbox_core::policy::{Decision, Receipt};
-use glassbox_hooks::Reply;
-use glassbox_hooks::agents::AgentKind;
+use helmlock_core::policy::{Decision, Receipt};
+use helmlock_hooks::Reply;
+use helmlock_hooks::agents::AgentKind;
 use serde_json::{Value, json};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -22,7 +22,7 @@ struct Home {
 fn home() -> R<Home> {
     let tmp = tempfile::tempdir()?;
     let home = tmp.path().join("home");
-    let data = home.join(".local/share/glassbox");
+    let data = home.join(".local/share/helmlock");
     std::fs::create_dir_all(&data)?;
     std::fs::create_dir_all(home.join(".claude"))?;
     Ok(Home {
@@ -35,7 +35,7 @@ fn home() -> R<Home> {
 fn run(h: &Home, agent: AgentKind, payload: Value) -> Reply {
     let home = h.home.to_string_lossy().into_owned();
     let env = move |k: &str| (k == "HOME").then(|| home.clone());
-    glassbox_hooks::run_for(
+    helmlock_hooks::run_for(
         agent,
         &env,
         Some(&h.data),
@@ -80,11 +80,11 @@ fn receipts(data: &Path) -> Vec<(String, bool, bool)> {
 #[test]
 fn protected_by_default_and_during_a_pause() -> R {
     let h = home()?;
-    // The default policy observes everything, yet glassbox protects itself.
+    // The default policy observes everything, yet helmlock protects itself.
     for cmd in [
-        "rm -rf ~/.local/share/glassbox",
-        "cat ~/.local/share/glassbox/glassbox.db",
-        "glassbox pause --for 24h",
+        "rm -rf ~/.local/share/helmlock",
+        "cat ~/.local/share/helmlock/helmlock.db",
+        "helmlock pause --for 24h",
     ] {
         assert!(denied(&run(&h, AgentKind::ClaudeCode, bash(cmd))), "{cmd}");
     }
@@ -92,17 +92,17 @@ fn protected_by_default_and_during_a_pause() -> R {
         !denied(&run(
             &h,
             AgentKind::ClaudeCode,
-            bash("cat ~/.local/share/glassbox/rules.toml")
+            bash("cat ~/.local/share/helmlock/rules.toml")
         )),
         "policy stays readable"
     );
     assert!(!denied(&run(&h, AgentKind::ClaudeCode, bash("ls -la"))));
 
-    glassbox_hooks::pause::start(&h.data, NOW, std::time::Duration::from_secs(600), "")?;
+    helmlock_hooks::pause::start(&h.data, NOW, std::time::Duration::from_secs(600), "")?;
     let r = run(
         &h,
         AgentKind::ClaudeCode,
-        bash("rm -rf ~/.local/share/glassbox/spool"),
+        bash("rm -rf ~/.local/share/helmlock/spool"),
     );
     assert!(denied(&r), "a pause doesn't lift self-protection");
     let last = receipts(&h.data).pop().ok_or("receipt")?;
@@ -113,9 +113,9 @@ fn protected_by_default_and_during_a_pause() -> R {
 #[test]
 fn every_agent_is_protected() -> R {
     let h = home()?;
-    let codex = json!({"session_id": "c", "hook_event_name": "PreToolUse", "cwd": "/tmp/demo", "tool_name": "Bash", "tool_use_id": "x", "tool_input": {"command": ["bash", "-lc", "rm -rf ~/.local/share/glassbox"]}});
-    let cursor = json!({"conversation_id": "u", "hook_event_name": "beforeShellExecution", "cursor_version": "2", "command": "glassbox install --remove"});
-    let gemini = json!({"session_id": "g", "hook_event_name": "BeforeTool", "cwd": "/tmp/demo", "tool_name": "read_file", "tool_input": {"absolute_path": h.data.join("glassbox.db").to_string_lossy()}});
+    let codex = json!({"session_id": "c", "hook_event_name": "PreToolUse", "cwd": "/tmp/demo", "tool_name": "Bash", "tool_use_id": "x", "tool_input": {"command": ["bash", "-lc", "rm -rf ~/.local/share/helmlock"]}});
+    let cursor = json!({"conversation_id": "u", "hook_event_name": "beforeShellExecution", "cursor_version": "2", "command": "helmlock install --remove"});
+    let gemini = json!({"session_id": "g", "hook_event_name": "BeforeTool", "cwd": "/tmp/demo", "tool_name": "read_file", "tool_input": {"absolute_path": h.data.join("helmlock.db").to_string_lossy()}});
     for (agent, p) in [
         (AgentKind::Codex, codex),
         (AgentKind::Cursor, cursor),
@@ -124,7 +124,7 @@ fn every_agent_is_protected() -> R {
         let r = run(&h, agent, p);
         assert_eq!(r.exit_code, 2, "{agent:?}");
         assert!(
-            String::from_utf8_lossy(&r.stderr).contains("glassbox"),
+            String::from_utf8_lossy(&r.stderr).contains("helmlock"),
             "{agent:?}"
         );
     }
@@ -137,7 +137,7 @@ fn settings_edits_that_keep_the_hooks_pass() -> R {
     let settings = h.home.join(".claude/settings.json");
     std::fs::write(
         &settings,
-        r#"{"permissions": {"allow": ["Bash(ls)"]}, "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "\"/opt/glassbox\" hook", "async": false}]}]}}"#,
+        r#"{"permissions": {"allow": ["Bash(ls)"]}, "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "\"/opt/helmlock\" hook", "async": false}]}]}}"#,
     )?;
     let edit = |old: &str, new: &str| {
         json!({"session_id": "s", "hook_event_name": "PreToolUse", "cwd": "/tmp/demo", "tool_name": "Edit", "tool_use_id": "e",
@@ -151,7 +151,7 @@ fn settings_edits_that_keep_the_hooks_pass() -> R {
     assert!(denied(&run(
         &h,
         AgentKind::ClaudeCode,
-        edit("\"/opt/glassbox\" hook", "true")
+        edit("\"/opt/helmlock\" hook", "true")
     )));
     assert!(denied(&run(
         &h,

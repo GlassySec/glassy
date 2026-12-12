@@ -5,9 +5,9 @@
 use std::time::Instant;
 
 use ed25519_dalek::Signer;
-use glassbox_hooks::agents::AgentKind;
-use glassbox_store::evidence::Scope;
-use glassbox_store::{DataDir, IngestWriter, Store};
+use helmlock_hooks::agents::AgentKind;
+use helmlock_store::evidence::Scope;
+use helmlock_store::{DataDir, IngestWriter, Store};
 use serde_json::{Value, json};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -34,7 +34,7 @@ fn recorded() -> R<Data> {
     ] {
         let p = json!({"session_id": "ev-1", "hook_event_name": "PreToolUse", "cwd": "/tmp/demo",
             "tool_name": "Bash", "tool_use_id": id, "tool_input": {"command": cmd}, "permission_mode": "default"});
-        glassbox_hooks::run_for(
+        helmlock_hooks::run_for(
             AgentKind::ClaudeCode,
             &|_| None,
             Some(dir.root()),
@@ -46,7 +46,7 @@ fn recorded() -> R<Data> {
     let mut store = Store::open_data_dir(&dir)?;
     {
         let mut w = IngestWriter::new(&mut store);
-        glassbox_ingest::HookSpoolAdapter::new(dir.spool_dir()).poll(&mut w)?;
+        helmlock_ingest::HookSpoolAdapter::new(dir.spool_dir()).poll(&mut w)?;
     }
     Ok(Data { _tmp: tmp, dir })
 }
@@ -59,12 +59,12 @@ fn export(d: &Data) -> R<Value> {
 /// What a forger with the device key could do: recompute every section
 /// hash and re-sign the manifest.
 fn resign(d: &Data, b: &mut Value) -> R {
-    let key = glassbox_store::ledger::read_signing_key(&d.dir.signing_key_path()).ok_or("key")?;
+    let key = helmlock_store::ledger::read_signing_key(&d.dir.signing_key_path()).ok_or("key")?;
     for name in ["ledger", "checkpoints", "receipts", "policies", "events"] {
-        let c = glassbox_core::jcs::canonicalize(&b[name])?;
-        b["manifest"]["sections"][name] = json!(glassbox_core::ids::sha256_hex(c.as_bytes()));
+        let c = helmlock_core::jcs::canonicalize(&b[name])?;
+        b["manifest"]["sections"][name] = json!(helmlock_core::ids::sha256_hex(c.as_bytes()));
     }
-    let signed = glassbox_core::jcs::canonicalize(&b["manifest"])?;
+    let signed = helmlock_core::jcs::canonicalize(&b["manifest"])?;
     b["signature"]["ed25519"] = json!(hex::encode(key.sign(signed.as_bytes()).to_bytes()));
     Ok(())
 }
@@ -73,7 +73,7 @@ fn resign(d: &Data, b: &mut Value) -> R {
 fn an_exported_bundle_verifies() -> R {
     let d = recorded()?;
     let b = export(&d)?;
-    let r = glassbox_verify::verify(&b).map_err(|e| e.to_string())?;
+    let r = helmlock_verify::verify(&b).map_err(|e| e.to_string())?;
     assert!(r.records >= 3, "{r:?}");
     assert!(r.receipts >= 2 && r.signed_receipts >= 2, "{r:?}");
     assert!(r.checkpoints >= 1);
@@ -85,7 +85,7 @@ fn an_exported_bundle_verifies() -> R {
 fn tampering_is_caught() -> R {
     let d = recorded()?;
     let good = export(&d)?;
-    let fails = |b: &Value| glassbox_verify::verify(b).err().unwrap_or_default();
+    let fails = |b: &Value| helmlock_verify::verify(b).err().unwrap_or_default();
 
     // Edited after signing, without re-signing.
     let mut b = good.clone();
@@ -152,7 +152,7 @@ const FIXTURE: &str = concat!(
 );
 
 /// Regenerate the committed fixture (synthetic): `cargo test -p
-/// glassbox-verify -- --ignored write_fixture`.
+/// helmlock-verify -- --ignored write_fixture`.
 #[test]
 #[ignore]
 fn write_fixture() -> R {
@@ -167,7 +167,21 @@ fn write_fixture() -> R {
 #[test]
 fn the_committed_fixture_verifies() -> R {
     let b: Value = serde_json::from_str(&std::fs::read_to_string(FIXTURE)?)?;
-    glassbox_verify::verify(&b).map_err(|e| e.to_string())?;
+    helmlock_verify::verify(&b).map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+/// A bundle exported before the rename (format `glassbox-evidence`) still
+/// verifies (docs/RENAMING.md); `verify.html` is checked against it too.
+#[test]
+fn bundles_from_before_the_rename_verify() -> R {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/legacy-glassbox-bundle.json"
+    );
+    let b: Value = serde_json::from_str(&std::fs::read_to_string(path)?)?;
+    assert_eq!(b["manifest"]["format"], "glassbox-evidence");
+    helmlock_verify::verify(&b).map_err(|e| e.to_string())?;
     Ok(())
 }
 

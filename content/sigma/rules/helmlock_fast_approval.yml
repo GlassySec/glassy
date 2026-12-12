@@ -2,13 +2,13 @@ title: Approval answered suspiciously fast
 id: a11a5e00-0000-4000-8000-000000000012
 status: experimental
 description: An approval was answered within two seconds of being shown, which may not have been a person.
-author: glassbox
+author: helmlock
 date: 2026-12-08
 license: Apache-2.0
 tags:
     - attack.defense-evasion
 logsource:
-    product: glassbox
+    product: helmlock
 detection:
     selection:
         type: approval

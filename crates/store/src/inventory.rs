@@ -1,8 +1,8 @@
-//! MCP server and tool inventory (V1 A7). See `glassbox_core::inventory`.
+//! MCP server and tool inventory (V1 A7). See `helmlock_core::inventory`.
 
-use glassbox_core::inventory::{InventoryChange, mcp_server, normalize};
-use glassbox_core::{Event, EventKind};
-use glassbox_ingest::ToolInfo;
+use helmlock_core::inventory::{InventoryChange, mcp_server, normalize};
+use helmlock_core::{Event, EventKind};
+use helmlock_ingest::ToolInfo;
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::Error;
@@ -10,7 +10,7 @@ use crate::Error;
 const MAX_DESCRIPTION: usize = 2_000;
 
 fn clean(text: &str) -> String {
-    let r = glassbox_core::redact::redact(text);
+    let r = helmlock_core::redact::redact(text);
     let mut s: String = r.chars().take(MAX_DESCRIPTION).collect();
     if r.chars().count() > MAX_DESCRIPTION {
         s.push('…');
@@ -113,7 +113,7 @@ pub(crate) fn record_info(
         .execute(params![agent, server, clean(version), info.timestamp])?;
     }
     if let (Some(tool), Some(desc)) = (info.tool.as_deref(), info.description.as_deref()) {
-        let hash = glassbox_core::ids::sha256_hex(normalize(desc).as_bytes());
+        let hash = helmlock_core::ids::sha256_hex(normalize(desc).as_bytes());
         let old: Option<(Option<String>, Option<String>)> = conn
             .prepare_cached(
                 "SELECT description_hash, description FROM tools WHERE agent = ?1 AND server = ?2 AND name = ?3",

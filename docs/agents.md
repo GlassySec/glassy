@@ -1,14 +1,14 @@
 # Supported agents
 
-glassbox reads each agent's own local history. Nothing has to be installed into the agent, and **nothing is ever written to an agent's files**. `glassbox` (`up`) and `glassbox import` read every agent found on the machine. `import --path` reads one Claude Code location.
+helmlock reads each agent's own local history. Nothing has to be installed into the agent, and **nothing is ever written to an agent's files**. `helmlock` (`up`) and `helmlock import` read every agent found on the machine. `import --path` reads one Claude Code location.
 
-| Agent | Where glassbox reads | Live updates | What's recorded |
+| Agent | Where helmlock reads | Live updates | What's recorded |
 |---|---|---|---|
-| **Claude Code** | `~/.claude/projects/**` (`GLASSBOX_CLAUDE_DIR` overrides) | file watching, plus the optional hook (`glassbox setup claude-code`) | prompts, replies, thinking, tool calls **and results**, exit codes (best-effort), diffs, subagents, token usage |
+| **Claude Code** | `~/.claude/projects/**` (`HELMLOCK_CLAUDE_DIR` overrides) | file watching, plus the optional hook (`helmlock setup claude-code`) | prompts, replies, thinking, tool calls **and results**, exit codes (best-effort), diffs, subagents, token usage |
 | **OpenAI Codex CLI** | `$CODEX_HOME/sessions/**/rollout-*.jsonl` (default `~/.codex`) | file watching | prompts, replies, reasoning summaries, shell commands and patches **with results**, reported exit codes and durations |
 | **Gemini CLI** | `$GEMINI_CLI_HOME/.gemini/tmp/*/chats/` (default `~/.gemini`), `session-*.jsonl` and legacy `session-*.json` | file watching | prompts, replies, thoughts, tool calls **with results** and status, token usage, subagent sessions |
 | **Cursor (CLI)** | `${CURSOR_CONFIG_DIR:-~/.cursor}/projects/*/agent-transcripts/**` | file watching | prompts, replies, tool calls, subagents. **Tool results aren't in these transcripts.** |
-| **Cursor (IDE)** | `<config>/Cursor/User/globalStorage/state.vscdb` (`GLASSBOX_CURSOR_USER_DIR` overrides the `User` folder) | re-read when the database changes | chats (titles, prompts, replies, thinking, tool calls with results) |
+| **Cursor (IDE)** | `<config>/Cursor/User/globalStorage/state.vscdb` (`HELMLOCK_CURSOR_USER_DIR` overrides the `User` folder) | re-read when the database changes | chats (titles, prompts, replies, thinking, tool calls with results) |
 
 Every source goes through the same pipeline: redaction, risk rules, controls, secret tracking, causal chains, search and the tamper-evident ledger.
 
@@ -32,5 +32,5 @@ None of these formats is a documented API. The parsers are tolerant: unknown rec
   - Bubbles are read from `bubbleId:<chat>:<bubble>` rows (2026+) or the older inline `conversation` field.
   - The whole history is re-read when the database or its WAL changes. Repeats merge by id.
 - **Not done yet:**
-  - `glassbox setup` for the Codex, Gemini CLI and Cursor *hooks*; transcript import works without them.
+  - `helmlock setup` for the Codex, Gemini CLI and Cursor *hooks*; transcript import works without them.
   - Codex token usage.

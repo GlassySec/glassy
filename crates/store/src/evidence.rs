@@ -1,6 +1,6 @@
 //! Evidence bundles (Phase C, C9): one signed JSON file that proves what
-//! glassbox recorded for a session or a time range, verifiable offline by
-//! `glassbox-verify` or `verify.html` without a glassbox install. The format
+//! helmlock recorded for a session or a time range, verifiable offline by
+//! `helmlock-verify` or `verify.html` without a helmlock install. The format
 //! is `docs/evidence-format.md`.
 //!
 //! A bundle carries a **contiguous** run of ledger records, from the first
@@ -10,14 +10,14 @@
 //! run, and `ask`/`block`/approval receipts also carry their own signature.
 
 use ed25519_dalek::{Signer, SigningKey};
-use glassbox_core::ids::sha256_hex;
-use glassbox_core::jcs;
+use helmlock_core::ids::sha256_hex;
+use helmlock_core::jcs;
 use rusqlite::{Connection, params};
 use serde_json::{Value, json};
 
 use crate::Error;
 
-pub const FORMAT: &str = "glassbox-evidence";
+pub const FORMAT: &str = "helmlock-evidence";
 pub const VERSION: u64 = 1;
 
 /// What a bundle covers.
@@ -111,7 +111,7 @@ pub fn build(conn: &Connection, key: &SigningKey, scope: &Scope, now: i64) -> Re
     for raw in &raws {
         if let Some(bytes) = crate::ingest::read_blob(conn, raw)?
             && let Ok(text) = String::from_utf8(bytes)
-            && glassbox_core::policy::Receipt::from_line(text.as_bytes()).is_some()
+            && helmlock_core::policy::Receipt::from_line(text.as_bytes()).is_some()
         {
             receipts.push(Value::String(text));
         }
@@ -168,7 +168,7 @@ pub fn build(conn: &Connection, key: &SigningKey, scope: &Scope, now: i64) -> Re
             Scope::Session(id) => json!({ "session": id }),
             Scope::Range { from, to } => json!({ "from": from, "to": to }),
         },
-        "product_version": glassbox_core::product::VERSION,
+        "product_version": helmlock_core::product::VERSION,
         "device_key": public,
         "chain": { "first_seq": lo, "last_seq": end, "first_prev_hash": first_prev },
         "sessions": sessions.into_iter().collect::<Vec<_>>(),
@@ -191,7 +191,7 @@ pub fn build(conn: &Connection, key: &SigningKey, scope: &Scope, now: i64) -> Re
     Ok(json!({
         "manifest": manifest,
         "signature": {
-            "key_id": glassbox_core::ledger::key_id(&key.verifying_key()),
+            "key_id": helmlock_core::ledger::key_id(&key.verifying_key()),
             "ed25519": hex::encode(sig.to_bytes()),
         },
         "ledger": ledger,

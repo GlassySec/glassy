@@ -78,9 +78,9 @@ function Gate({ client }: { client: QueryClient }) {
     return (
       <div className="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-6 p-6">
         <div className="flex items-center gap-2 text-lg font-semibold">
-          <Logo className="size-7" /> glassbox
+          <Logo className="size-7" /> helmlock
         </div>
-        <SignInForm hint="Sign in to your team's glassbox." onSignedIn={refresh} />
+        <SignInForm hint="Sign in to your team's helmlock." onSignedIn={refresh} />
       </div>
     );
   }
@@ -126,7 +126,7 @@ function Shell({ client, team }: { client: QueryClient; team: TeamMe | null }) {
   // tab title, and announced on every page but Approvals (local mode).
   const pending = usePendingApprovals(!team);
   useEffect(() => {
-    document.title = titleWith("glassbox", pending.length);
+    document.title = titleWith("helmlock", pending.length);
   }, [pending.length]);
 
   useEffect(() => {

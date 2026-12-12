@@ -1,11 +1,13 @@
 [package]
-name = "glassbox-verify"
-description = "Standalone verifier for glassbox evidence bundles: no glassbox install needed."
+name = "helmlock-verify"
+description = "Standalone verifier for helmlock evidence bundles: no helmlock install needed."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
 publish.workspace = true
 
 # Deliberately tiny: an auditor should be able to read every dependency.
@@ -18,15 +20,15 @@ serde_json.workspace = true
 sha2.workspace = true
 hex.workspace = true
 ed25519-dalek.workspace = true
-glassbox-core.workspace = true
-glassbox-ingest.workspace = true
-glassbox-store.workspace = true
-glassbox-hooks.workspace = true
+helmlock-core.workspace = true
+helmlock-ingest.workspace = true
+helmlock-store.workspace = true
+helmlock-hooks.workspace = true
 tempfile.workspace = true
 
 [lints]
 workspace = true
 
 [[bin]]
-name = "glassbox-verify"
+name = "helmlock-verify"
 path = "src/main.rs"

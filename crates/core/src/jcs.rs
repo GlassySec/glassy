@@ -1,4 +1,4 @@
-//! JSON Canonicalization Scheme (RFC 8785) for the values glassbox hashes.
+//! JSON Canonicalization Scheme (RFC 8785) for the values helmlock hashes.
 //!
 //! Hand-rolled (DECISIONS.md) and deliberately restricted. Ledger records and
 //! checkpoints contain only strings, integers, booleans, null, arrays and

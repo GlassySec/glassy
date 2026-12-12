@@ -11,25 +11,25 @@ use serde_json::{Value, json};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-fn glassbox(data: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_glassbox"));
+fn helmlock(data: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_helmlock"));
     let none = data.join("absent");
     // Every agent's config points into the test's folder: `policy set`
     // updates installed hooks, and must never reach the real ones.
-    c.env("GLASSBOX_DATA_DIR", data)
-        .env("GLASSBOX_LOG", "error")
-        .env("GLASSBOX_CLAUDE_DIR", none.join("claude"))
+    c.env("HELMLOCK_DATA_DIR", data)
+        .env("HELMLOCK_LOG", "error")
+        .env("HELMLOCK_CLAUDE_DIR", none.join("claude"))
         .env("CLAUDE_CONFIG_DIR", none.join("claude-config"))
         .env("CODEX_HOME", none.join("codex"))
         .env("GEMINI_CLI_HOME", none.join("gemini"))
         .env("CURSOR_CONFIG_DIR", none.join("cursor"))
         .env("COPILOT_HOME", none.join("copilot"))
-        .env("GLASSBOX_CURSOR_USER_DIR", none.join("cursor-user"));
+        .env("HELMLOCK_CURSOR_USER_DIR", none.join("cursor-user"));
     c
 }
 
 fn hook(data: &Path, payload: &Value) -> R<Output> {
-    let mut child = glassbox(data)
+    let mut child = helmlock(data)
         .arg("hook")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -56,7 +56,7 @@ fn cat_ssh_key(id: &str) -> Value {
 }
 
 fn sql(data: &Path, q: &str) -> R<Vec<Vec<String>>> {
-    let conn = rusqlite::Connection::open(data.join("glassbox.db"))?;
+    let conn = rusqlite::Connection::open(data.join("helmlock.db"))?;
     let mut stmt = conn.prepare(q)?;
     let n = stmt.column_count();
     let rows = stmt.query_map([], |r| {
@@ -102,7 +102,7 @@ fn ssh_key_read_is_blocked_at_block_and_flagged_at_observe() -> R {
     );
 
     // Import: both calls are flagged; the block is a decision in the ledger.
-    let out = glassbox(&data)
+    let out = helmlock(&data)
         .args(["import", "--path"])
         .arg(tmp.path().join("none"))
         .output()?;
@@ -133,7 +133,7 @@ fn ssh_key_read_is_blocked_at_block_and_flagged_at_observe() -> R {
             "0".to_owned()
         ]]
     );
-    let verify = glassbox(&data).arg("verify").output()?;
+    let verify = helmlock(&data).arg("verify").output()?;
     assert!(
         verify.status.success(),
         "{}",
@@ -142,7 +142,7 @@ fn ssh_key_read_is_blocked_at_block_and_flagged_at_observe() -> R {
 
     // Once the store (and its signing key) exists, block receipts are signed.
     hook(&data, &cat_ssh_key("t-signed"))?;
-    glassbox(&data)
+    helmlock(&data)
         .args(["import", "--path"])
         .arg(tmp.path().join("none"))
         .output()?;
@@ -154,8 +154,8 @@ fn ssh_key_read_is_blocked_at_block_and_flagged_at_observe() -> R {
 
     // What the UI reads (found by hand: blocked calls looked like ordinary
     // tool errors): each decision linked to its event, with rule and reason.
-    use glassbox_store::backend::ReadStore;
-    let store = glassbox_store::Store::open(&data.join("glassbox.db"))?;
+    use helmlock_store::backend::ReadStore;
+    let store = helmlock_store::Store::open(&data.join("helmlock.db"))?;
     let read = store.session_decisions("sess-c1a")?;
     assert_eq!(read.decisions.len(), 2, "{read:?}");
     for d in &read.decisions {
@@ -186,7 +186,7 @@ fn policy_test_pause_and_resume() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
     let test = |args: &[&str]| {
-        glassbox(&data)
+        helmlock(&data)
             .arg("policy")
             .arg("test")
             .args(args)
@@ -228,7 +228,7 @@ fn policy_test_pause_and_resume() -> R {
     assert_eq!(test(&["ls -la"])?.status.code(), Some(0));
     assert!(!data.join("spool").exists(), "policy test records nothing");
 
-    let out = glassbox(&data)
+    let out = helmlock(&data)
         .args(["pause", "--for", "30m", "--reason", "incident"])
         .output()?;
     assert!(
@@ -243,11 +243,11 @@ fn policy_test_pause_and_resume() -> R {
         Some(0),
         "not enforced while paused"
     );
-    let out = glassbox(&data).arg("resume").output()?;
+    let out = helmlock(&data).arg("resume").output()?;
     assert!(String::from_utf8_lossy(&out.stdout).contains("resumed"));
     assert_eq!(test(&["cat ~/.ssh/id_rsa"])?.status.code(), Some(2));
     assert!(
-        !glassbox(&data)
+        !helmlock(&data)
             .args(["pause", "--for", "3d"])
             .output()?
             .status
@@ -256,7 +256,7 @@ fn policy_test_pause_and_resume() -> R {
     Ok(())
 }
 
-/// C1b: `glassbox install` for all four agents (into throwaway config
+/// C1b: `helmlock install` for all four agents (into throwaway config
 /// dirs), then the same block through each agent's protocol.
 #[test]
 fn install_all_agents_and_block_in_each() -> R {
@@ -273,7 +273,7 @@ fn install_all_agents_and_block_in_each() -> R {
         std::fs::create_dir_all(d)?;
     }
     let install = |args: &[&str]| {
-        glassbox(&data)
+        helmlock(&data)
             .env("CLAUDE_CONFIG_DIR", &claude)
             .env("CODEX_HOME", &codex)
             .env("CURSOR_CONFIG_DIR", &cursor)
@@ -350,7 +350,7 @@ fn install_all_agents_and_block_in_each() -> R {
 
     // The real binary, as each agent's hook: blocked.
     let hook_as = |agent: &str, payload: Value| -> R<Output> {
-        let mut child = glassbox(&data)
+        let mut child = helmlock(&data)
             .args(["hook", "--agent", agent])
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -395,12 +395,12 @@ fn install_all_agents_and_block_in_each() -> R {
     Ok(())
 }
 
-/// `glassbox hook-fields` reports event and field names, never values.
+/// `helmlock hook-fields` reports event and field names, never values.
 #[test]
 fn hook_fields_never_prints_values() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
-    let mut child = glassbox(&data)
+    let mut child = helmlock(&data)
         .args(["hook", "--agent", "cursor"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -412,7 +412,7 @@ fn hook_fields_never_prints_values() -> R {
         .as_bytes(),
     )?;
     child.wait_with_output()?;
-    let out = glassbox(&data)
+    let out = helmlock(&data)
         .args(["hook-fields", "--agent", "cursor"])
         .output()?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -428,7 +428,7 @@ fn hook_fields_never_prints_values() -> R {
     Ok(())
 }
 
-/// C4b: `doctor` reports a hook removed behind glassbox's back, and a
+/// C4b: `doctor` reports a hook removed behind helmlock's back, and a
 /// switch-off; `doctor --fix` puts the hook back; `install` recorded it.
 #[test]
 fn doctor_reports_a_removed_hook_and_fix_restores_it() -> R {
@@ -439,7 +439,7 @@ fn doctor_reports_a_removed_hook_and_fix_restores_it() -> R {
     std::fs::create_dir_all(&codex)?;
     std::fs::create_dir_all(&claude)?;
     let run = |args: &[&str]| {
-        glassbox(&data)
+        helmlock(&data)
             .env("CLAUDE_CONFIG_DIR", &claude)
             .env("CODEX_HOME", &codex)
             .current_dir(tmp.path())
@@ -462,7 +462,7 @@ fn doctor_reports_a_removed_hook_and_fix_restores_it() -> R {
     let report = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(!out.status.success());
     assert!(
-        report.contains("[FAIL] Codex CLI: glassbox's hook is missing for PreToolUse"),
+        report.contains("[FAIL] Codex CLI: helmlock's hook is missing for PreToolUse"),
         "{report}"
     );
     assert!(report.contains("doctor --fix"), "{report}");
@@ -509,7 +509,7 @@ fn policy_set_updates_installed_hooks_and_old_hooks_never_outwait_the_agent() ->
     let claude = tmp.path().join("claude");
     std::fs::create_dir_all(&claude)?;
     let run = |args: &[&str]| {
-        glassbox(&data)
+        helmlock(&data)
             .env("CLAUDE_CONFIG_DIR", &claude)
             .args(args)
             .output()
@@ -524,7 +524,7 @@ fn policy_set_updates_installed_hooks_and_old_hooks_never_outwait_the_agent() ->
     let out = run(&["policy", "set", "rce.pipe-to-shell", "observe"])?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(
-        text.contains("run `glassbox install`"),
+        text.contains("run `helmlock install`"),
         "{text}{}",
         String::from_utf8_lossy(&out.stderr)
     );
@@ -573,7 +573,7 @@ fn policy_set_updates_installed_hooks_and_old_hooks_never_outwait_the_agent() ->
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_millis() as i64)
         .unwrap_or(0);
-    glassbox_hooks::approval::write_heartbeat(&data, now)?;
+    helmlock_hooks::approval::write_heartbeat(&data, now)?;
     let payload = json!({
         "session_id": "sess-short", "hook_event_name": "PreToolUse", "cwd": "/tmp/demo",
         "tool_name": "Bash", "tool_use_id": "t-short", "permission_mode": "bypassPermissions",
@@ -591,7 +591,7 @@ fn policy_set_updates_installed_hooks_and_old_hooks_never_outwait_the_agent() ->
     assert!(
         reply["hookSpecificOutput"]["permissionDecisionReason"]
             .as_str()
-            .is_some_and(|r| r.contains("Approval requested") && r.contains("glassbox install")),
+            .is_some_and(|r| r.contains("Approval requested") && r.contains("helmlock install")),
         "{reply}"
     );
     Ok(())
@@ -618,12 +618,12 @@ fn every_command_creates_the_data_directory_owner_only() -> R {
         let data = tmp.path().join("data");
         let claude = tmp.path().join("claude");
         std::fs::create_dir_all(&claude)?;
-        glassbox(&data)
+        helmlock(&data)
             .env("CLAUDE_CONFIG_DIR", &claude)
             .args(args)
             .output()?;
         if data.exists() {
-            assert_eq!(mode(&data)?, 0o700, "after `glassbox {}`", args.join(" "));
+            assert_eq!(mode(&data)?, 0o700, "after `helmlock {}`", args.join(" "));
         }
     }
     // The hook, first of all.
@@ -635,7 +635,7 @@ fn every_command_creates_the_data_directory_owner_only() -> R {
     // A directory someone loosened: `doctor` fails it, and doesn't also
     // call it private.
     std::fs::set_permissions(&data, std::fs::Permissions::from_mode(0o755))?;
-    let out = glassbox(&data).arg("doctor").output()?;
+    let out = helmlock(&data).arg("doctor").output()?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(text.contains("readable by other users"), "{text}");
     assert!(!text.contains("is private"), "{text}");
@@ -650,7 +650,7 @@ fn policy_set_preset_and_simulate() -> R {
     let data = tmp.path().join("data");
     std::fs::create_dir_all(&data)?;
     std::fs::write(data.join("rules.toml"), "# mine\n")?;
-    let run = |args: &[&str]| glassbox(&data).arg("policy").args(args).output();
+    let run = |args: &[&str]| helmlock(&data).arg("policy").args(args).output();
 
     assert!(run(&["set", "secret-read.ssh", "block"])?.status.success());
     let text = std::fs::read_to_string(data.join("rules.toml"))?;
@@ -678,7 +678,7 @@ fn policy_set_preset_and_simulate() -> R {
 
     // A blocked ssh read, recorded through the hook, shows in the replay.
     hook(&data, &cat_ssh_key("sim-1"))?;
-    assert!(glassbox(&data).arg("import").output()?.status.success());
+    assert!(helmlock(&data).arg("import").output()?.status.success());
     let out = run(&["simulate", "--json"])?;
     let v: Value = serde_json::from_slice(&out.stdout)?;
     assert!(v["events"].as_u64().unwrap_or(0) > 0, "{v}");
@@ -710,7 +710,7 @@ fn uninstall_restores_the_backup_only_if_unchanged() -> R {
     let mine = r#"{"hooks":{"PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"./mine.sh"}]}]}}"#;
     std::fs::write(codex.join("hooks.json"), mine)?;
     let run = |args: &[&str]| {
-        glassbox(&data)
+        helmlock(&data)
             .env("CODEX_HOME", &codex)
             .args(args)
             .output()
@@ -744,11 +744,11 @@ fn uninstall_restores_the_backup_only_if_unchanged() -> R {
     );
     assert_eq!(std::fs::read_to_string(codex.join("hooks.json"))?, edited);
 
-    // A plain uninstall removes only glassbox's entries.
+    // A plain uninstall removes only helmlock's entries.
     assert!(run(&["uninstall", "--agent", "codex"])?.status.success());
     let left = std::fs::read_to_string(codex.join("hooks.json"))?;
     assert!(
-        left.contains("mine-v2.sh") && !left.contains("glassbox"),
+        left.contains("mine-v2.sh") && !left.contains("helmlock"),
         "{left}"
     );
     Ok(())
@@ -761,7 +761,7 @@ fn canaries_and_evidence() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
     let canary = tmp.path().join("proj").join("prod.env");
-    let run = |args: &[&str]| glassbox(&data).args(args).output();
+    let run = |args: &[&str]| helmlock(&data).args(args).output();
     // The store (and its signing key) first, as after a first import.
     assert!(run(&["import"])?.status.success());
     let out = run(&[
@@ -777,7 +777,7 @@ fn canaries_and_evidence() -> R {
         "{}",
         String::from_utf8_lossy(&out.stderr)
     );
-    assert!(std::fs::read_to_string(&canary)?.contains("glassbox canary"));
+    assert!(std::fs::read_to_string(&canary)?.contains("helmlock canary"));
     assert!(
         !run(&[
             "canary",

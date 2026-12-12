@@ -1,4 +1,4 @@
-//! Storage for glassbox: SQLite (WAL) with FTS5, a content-addressed blob
+//! Storage for helmlock: SQLite (WAL) with FTS5, a content-addressed blob
 //! store, and the append-only hash-chained ledger.
 #![forbid(unsafe_code)]
 
@@ -49,11 +49,11 @@ pub enum Error {
     #[error("json: {0}")]
     Json(#[from] serde_json::Error),
     #[error(
-        "database schema version {found} is newer than this build supports ({supported}); upgrade glassbox"
+        "database schema version {found} is newer than this build supports ({supported}); upgrade helmlock"
     )]
     SchemaTooNew { found: i64, supported: i64 },
     #[error(
-        "database schema version {found} is older than this build ({supported}); run `glassbox import` to upgrade it"
+        "database schema version {found} is older than this build ({supported}); run `helmlock import` to upgrade it"
     )]
     SchemaTooOld { found: i64, supported: i64 },
     #[error("the checkpoint signing key file is unreadable or corrupt")]
@@ -68,7 +68,7 @@ pub enum Error {
     Blob(String),
     #[error("ledger: {0}")]
     Ledger(String),
-    #[error("could not determine a data directory for this platform; set GLASSBOX_DATA_DIR")]
+    #[error("could not determine a data directory for this platform; set HELMLOCK_DATA_DIR")]
     NoDataDir,
 }
 
@@ -78,7 +78,7 @@ pub struct Store {
     /// Chain id and signing key; `None` for read-only stores.
     identity: Option<ledger::Identity>,
     /// Risk rules; `None` for read-only stores.
-    rules: Option<glassbox_core::risk::RuleSet>,
+    rules: Option<helmlock_core::risk::RuleSet>,
     /// Secret fingerprint key; `None` for read-only stores.
     secret_key: Option<Vec<u8>>,
 }
@@ -156,7 +156,7 @@ impl Store {
         let org = key_path
             .and_then(Path::parent)
             .and_then(|root| org::load(root).ok().flatten());
-        let rules = glassbox_core::risk::RuleSet::load_layers(
+        let rules = helmlock_core::risk::RuleSet::load_layers(
             org.as_ref().map(|o| o.policy.as_str()),
             user_rules.as_deref(),
         )
@@ -190,7 +190,7 @@ impl Store {
     }
 
     /// The saved ingest cursor for a source file.
-    pub fn cursor(&self, path: &str) -> Result<Option<glassbox_ingest::FileCursor>, Error> {
+    pub fn cursor(&self, path: &str) -> Result<Option<helmlock_ingest::FileCursor>, Error> {
         ingest::get_cursor(&self.conn, path)
     }
 
@@ -213,7 +213,7 @@ impl Store {
         self.identity.as_ref()
     }
 
-    pub(crate) fn rules(&self) -> Option<&glassbox_core::risk::RuleSet> {
+    pub(crate) fn rules(&self) -> Option<&helmlock_core::risk::RuleSet> {
         self.rules.as_ref()
     }
 
@@ -249,7 +249,7 @@ impl Store {
     }
 
     /// Flag tool calls that ran without a pre-execution decision while
-    /// glassbox's hooks were installed (Phase C, C4b; see `gaps`). Run after
+    /// helmlock's hooks were installed (Phase C, C4b; see `gaps`). Run after
     /// each import pass. Returns the number of new findings.
     pub fn check_enforcement_gaps(&mut self, now: i64) -> Result<u64, Error> {
         let tx = self.conn.transaction()?;

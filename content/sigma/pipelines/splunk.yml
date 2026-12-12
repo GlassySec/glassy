@@ -1,14 +1,14 @@
-name: glassbox to Splunk HEC
+name: helmlock to Splunk HEC
 priority: 20
 transformations:
-    - id: glassbox_splunk_fields
+    - id: helmlock_splunk_fields
       type: field_name_mapping
       mapping:
           rules.id: rules{}.id
           approval.step: approval.step
           approval.verdict: approval.verdict
           approval.suspicious: approval.suspicious
-    - id: glassbox_splunk_source
+    - id: helmlock_splunk_source
       type: add_condition
       conditions:
-          source: glassbox
+          source: helmlock

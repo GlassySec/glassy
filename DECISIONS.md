@@ -1073,3 +1073,30 @@ The maintainer installed glassbox into their own Claude Code and tried enforceme
      - **Robustness:** the fetchers treat a missing list as empty, so a server without the endpoint (or the team server, which returns empty lists for now, #168) never breaks the replay. Everything agent-influenced (the action summary) and glassbox's own text are rendered as text.
 171. **Heredoc bodies can trip self-protection (open).** While fixing these findings with glassbox's hooks installed, a shell command that fed Python a heredoc was blocked: the shell lexer doesn't know heredocs, so it read the body as words, and a word holding both a `/**` comment and the text "glassbox" looked like a glob that could match glassbox's files. A false block is the safe side, and writing the file with the agent's edit tool works. A fix would teach the lexer `<<WORD` … `WORD` (and `<<-`, `<<'WORD'`) so the body is one opaque word, without letting a quoted heredoc hide a real command (`bash <<EOF … EOF` must still be read as commands).
 172. **The Playwright search test finds the search box by its label.** It looked the box up by its placeholder ("Search everything…"), which the UI redesign reworded, so it timed out on CI. It now uses the box's accessible label ("Search all sessions"), which says what the box is for and changes less often. Not run locally (it needs Playwright's own Chromium); CI's end-to-end job confirms it.
+
+## Rename to helmlock (2026-12-12)
+
+173. **The product is now helmlock (helmlock.dev). Every user-facing name changes. Every earlier name keeps working where an install left it. Storage and crypto identifiers keep their old strings** (`docs/RENAMING.md`).
+     - **Names:**
+       - command, crate and npm package `helmlock`, with `create-helmlock` and the `@helmlock` npm scope reserved;
+       - the workspace crates `helmlock-*`;
+       - Homebrew `helmlock/homebrew-tap`; image `ghcr.io/helmlock/helmlock`;
+       - repository `github.com/helmlock/helmlock`; site and docs at helmlock.dev; contacts security@ and support@helmlock.dev;
+       - environment variables `HELMLOCK_*`.
+
+       The cargo-dist config keeps the unscoped `helmlock` npm package; per-platform packages are a later change.
+     - **One list of earlier names:** `product::LEGACY_NAMES = ["glassbox", "blackbox"]`, newest first, with `is_product_name` and `mentions_product`. Every compatibility check goes through it, so the next rename is a one-line change there.
+     - **Environment variables:** every `HELMLOCK_*` read falls back to `GLASSBOX_*` (`product::env_var_os`), with one stderr line per variable and process.
+       - The hook stays silent (`quiet_deprecations`), because its stderr can reach the agent.
+       - The team server's `--listen`, `--public-url` and `--allow-private-destinations` lost clap's `env =` attributes, because clap reads only one name. They're resolved by hand with the fallback, with the same defaults.
+     - **Kept, never renamed:** Postgres identifiers (`glassbox_control`, `glassbox_org_*`, the `glassbox.*` settings in row-level security), the AEAD labels for content encrypted at rest, and the MAC and signature labels of approval, pause, session-context and team-answer data.
+       - These strings are part of stored data. Changing them would make existing team databases unreadable and flag existing local state as tampered.
+       - Each is marked in the code and listed in `RENAMING.md`.
+     - **Retiring files named after the product:** Copilot CLI runs every file in its hooks folder. So `install` takes glassbox's entries out of an old `glassbox.json`, and deletes it if nothing else is left; `install --managed` does the same for the drop-in files. Other agents keep hooks in shared files, where recognizing the old command is enough.
+     - **Evidence bundles:** the format becomes `helmlock-evidence`. Both verifiers accept `glassbox-evidence` too. The old committed fixture stays, as `legacy-glassbox-bundle.json`, as the test.
+     - **Self-protection** covers earlier names' default data directories when they exist, a project's `.glassbox` and `.blackbox` folders, and the old commands and processes.
+     - **Not changed:**
+       - the dev container's compose project and workspace path (renaming them orphans the volumes; `RENAMING.md` says how);
+       - this clone's `origin`, which stays until the maintainer transfers the repository;
+       - CODEOWNERS: there was none, and owners need real GitHub handles, which are the maintainer's to choose.
+     - **The safety scanner** allows `security@helmlock.dev` and `support@helmlock.dev` exactly, not the whole domain (its own commit).

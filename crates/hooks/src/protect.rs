@@ -4,12 +4,12 @@
 
 use std::path::Path;
 
-use glassbox_core::guard::{self, GuardInput, Protected};
-use glassbox_core::policy::{Decision, FailInfo, FailMode, MatchedRule, Phase, Verdict};
+use helmlock_core::guard::{self, GuardInput, Protected};
+use helmlock_core::policy::{Decision, FailInfo, FailMode, MatchedRule, Phase, Verdict};
 
 use crate::{Action, Outcome};
 
-/// Agent settings files that hold glassbox's hooks: user level (honoring
+/// Agent settings files that hold helmlock's hooks: user level (honoring
 /// each agent's config-dir variable) and in the action's project.
 fn settings_files(env: &dyn Fn(&str) -> Option<String>, cwd: Option<&str>) -> Vec<String> {
     let home = env("HOME")
@@ -34,6 +34,8 @@ fn settings_files(env: &dyn Fn(&str) -> Option<String>, cwd: Option<&str>) -> Ve
         format!("{codex}/config.toml"),
         format!("{cursor}/hooks.json"),
         format!("{gemini_home}/.gemini/settings.json"),
+        format!("{copilot}/hooks/helmlock.json"),
+        // An install from before the rename to helmlock.
         format!("{copilot}/hooks/glassbox.json"),
         format!("{copilot}/config.json"),
     ];
@@ -64,10 +66,22 @@ pub fn protected(
     let resolved = std::fs::canonicalize(root)
         .map(|p| norm(&p.to_string_lossy()))
         .unwrap_or_else(|_| lexical.clone());
+    // The project folder under the current and earlier names, and the old
+    // default data directories if they still exist (docs/RENAMING.md).
     let mut extra: Vec<String> = cwd
-        .map(|c| norm(&format!("{c}/.glassbox")))
         .into_iter()
+        .flat_map(|c| {
+            std::iter::once(helmlock_core::product::NAME)
+                .chain(helmlock_core::product::LEGACY_NAMES.iter().copied())
+                .map(move |n| format!("{c}/.{n}"))
+        })
+        .map(|p| norm(&p))
         .collect();
+    extra.extend(
+        helmlock_store::DataDir::legacy_dirs()
+            .iter()
+            .map(|p| norm(&p.to_string_lossy())),
+    );
     if resolved != lexical {
         extra.push(resolved);
     }
@@ -142,9 +156,9 @@ pub fn check(
         // Self-protection fails closed.
         Err(_) => Some(block(
             "self-protection.error",
-            "glassbox couldn't check this action against its self-protection, so it was stopped."
+            "helmlock couldn't check this action against its self-protection, so it was stopped."
                 .into(),
-            "Ask the user to run it, or to run `glassbox doctor`.",
+            "Ask the user to run it, or to run `helmlock doctor`.",
             paused,
             Some(FailInfo {
                 mode: FailMode::Closed,

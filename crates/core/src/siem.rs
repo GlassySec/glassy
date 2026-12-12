@@ -106,7 +106,7 @@ pub struct SecurityEvent {
     pub enforced: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub action: Option<ActionRef>,
-    /// One sentence, from glassbox's own facts.
+    /// One sentence, from helmlock's own facts.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub why: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -149,7 +149,7 @@ pub fn cap(s: &str) -> String {
 /// The webhook body: `{type, timestamp, data}` (Standard Webhooks shape).
 pub fn webhook_body(e: &SecurityEvent) -> String {
     json!({
-        "type": format!("glassbox.{}", e.kind),
+        "type": format!("helmlock.{}", e.kind),
         "timestamp": crate::time::format_rfc3339_utc(e.time),
         "data": e,
     })
@@ -158,7 +158,7 @@ pub fn webhook_body(e: &SecurityEvent) -> String {
 
 // ---- OCSF -------------------------------------------------------------------------
 
-/// OCSF versions glassbox emits (D13).
+/// OCSF versions helmlock emits (D13).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 pub enum OcsfVersion {
     #[default]
@@ -206,11 +206,11 @@ pub fn ocsf(e: &SecurityEvent, v: OcsfVersion) -> Value {
     let metadata = json!({
         "version": v.as_str(),
         "uid": e.id,
-        "product": { "name": "glassbox", "vendor_name": "glassbox", "version": e.product_version },
+        "product": { "name": "helmlock", "vendor_name": "helmlock", "version": e.product_version },
         "profiles": ["security_control", "ai_operation"],
         "log_name": e.kind,
     });
-    let unmapped = json!({ "glassbox": e });
+    let unmapped = json!({ "helmlock": e });
     let sev = severity_id(&e.severity);
     let message = if e.why.is_empty() {
         e.rules.first().map(|r| r.title.clone()).unwrap_or_default()
@@ -230,7 +230,7 @@ pub fn ocsf(e: &SecurityEvent, v: OcsfVersion) -> Value {
                     }
                 })
                 .or_else(|| e.integrity_kind.clone())
-                .unwrap_or_else(|| "glassbox finding".into());
+                .unwrap_or_else(|| "helmlock finding".into());
             json!({
                 "class_uid": 2004, "class_name": "Detection Finding",
                 "category_uid": 2, "category_name": "Findings",
@@ -302,9 +302,9 @@ pub fn otlp_logs(events: &[SecurityEvent]) -> String {
         .iter()
         .map(|e| {
             let mut attrs = vec![
-                kv("glassbox.event.id", &e.id),
-                kv("glassbox.event.type", &e.kind),
-                kv("glassbox.session.id", &e.session_id),
+                kv("helmlock.event.id", &e.id),
+                kv("helmlock.event.type", &e.kind),
+                kv("helmlock.session.id", &e.session_id),
                 kv("gen_ai.agent.name", &e.agent),
             ];
             if let Some(r) = e.rules.first() {
@@ -314,13 +314,13 @@ pub fn otlp_logs(events: &[SecurityEvent]) -> String {
                 }
             }
             if let Some(d) = &e.decision {
-                attrs.push(kv("glassbox.decision", d));
+                attrs.push(kv("helmlock.decision", d));
             }
             if let Some(en) = e.enforced {
-                attrs.push(kv("glassbox.enforced", if en { "true" } else { "false" }));
+                attrs.push(kv("helmlock.enforced", if en { "true" } else { "false" }));
             }
             if let Some(a) = &e.approval {
-                attrs.push(kv("glassbox.approval.step", &a.step));
+                attrs.push(kv("helmlock.approval.step", &a.step));
             }
             let sev_number = match severity_rank(&e.severity) {
                 4 => 21,
@@ -331,7 +331,7 @@ pub fn otlp_logs(events: &[SecurityEvent]) -> String {
             let mut rec = json!({
                 "timeUnixNano": (e.time.max(0) as u128 * 1_000_000).to_string(),
                 "observedTimeUnixNano": (e.time.max(0) as u128 * 1_000_000).to_string(),
-                "eventName": format!("glassbox.{}", e.kind),
+                "eventName": format!("helmlock.{}", e.kind),
                 "severityNumber": sev_number,
                 "severityText": e.severity,
                 "body": { "stringValue": cap(if e.why.is_empty() { &e.kind } else { &e.why }) },
@@ -346,8 +346,8 @@ pub fn otlp_logs(events: &[SecurityEvent]) -> String {
         .collect();
     json!({
         "resourceLogs": [{
-            "resource": { "attributes": [kv("service.name", "glassbox")] },
-            "scopeLogs": [{ "scope": { "name": "glassbox.security" }, "logRecords": records }],
+            "resource": { "attributes": [kv("service.name", "helmlock")] },
+            "scopeLogs": [{ "scope": { "name": "helmlock.security" }, "logRecords": records }],
         }]
     })
     .to_string()
@@ -449,14 +449,14 @@ mod tests {
     fn otlp_and_webhook_shapes() -> Result<(), serde_json::Error> {
         let v: Value = serde_json::from_str(&otlp_logs(&[sample("decision")]))?;
         let rec = &v["resourceLogs"][0]["scopeLogs"][0]["logRecords"][0];
-        assert_eq!(rec["eventName"], "glassbox.decision");
+        assert_eq!(rec["eventName"], "helmlock.decision");
         assert!(
             rec["attributes"]
                 .as_array()
                 .is_some_and(|a| a.iter().any(|kv| kv["key"] == "security_rule.uuid"))
         );
         let w: Value = serde_json::from_str(&webhook_body(&sample("finding")))?;
-        assert_eq!(w["type"], "glassbox.finding");
+        assert_eq!(w["type"], "helmlock.finding");
         assert_eq!(w["data"]["id"], "sev_1");
         Ok(())
     }
@@ -550,9 +550,9 @@ mod schema_tests {
 /// Splunk sourcetype per event type (CIM-style data in the `event`).
 fn splunk_sourcetype(e: &SecurityEvent) -> &'static str {
     match e.kind.as_str() {
-        "action" => "glassbox:agent:action",
-        "finding" => "glassbox:agent:finding",
-        _ => "glassbox:agent:audit",
+        "action" => "helmlock:agent:action",
+        "finding" => "helmlock:agent:finding",
+        _ => "helmlock:agent:audit",
     }
 }
 
@@ -576,7 +576,7 @@ pub fn splunk_hec(events: &[SecurityEvent], index: Option<&str>) -> String {
     for e in events {
         let mut ev = serde_json::to_value(e).unwrap_or(Value::Null);
         if let Value::Object(m) = &mut ev {
-            m.insert("vendor_product".into(), json!("glassbox"));
+            m.insert("vendor_product".into(), json!("helmlock"));
             m.insert("action".into(), json!(outcome_word(e)));
             if let Some(r) = e.rules.first() {
                 m.insert("signature_id".into(), json!(r.id));
@@ -588,7 +588,7 @@ pub fn splunk_hec(events: &[SecurityEvent], index: Option<&str>) -> String {
         }
         let mut obj = json!({
             "time": e.time as f64 / 1000.0,
-            "source": "glassbox",
+            "source": "helmlock",
             "sourcetype": splunk_sourcetype(e),
             "event": ev,
         });
@@ -601,14 +601,14 @@ pub fn splunk_hec(events: &[SecurityEvent], index: Option<&str>) -> String {
     out
 }
 
-/// The Elastic data stream for an event: `logs-glassbox.<dataset>-<namespace>`.
+/// The Elastic data stream for an event: `logs-helmlock.<dataset>-<namespace>`.
 pub fn elastic_index(e: &SecurityEvent, namespace: &str) -> String {
     let dataset = match e.kind.as_str() {
         "action" => "action",
         "finding" => "finding",
         _ => "audit",
     };
-    format!("logs-glassbox.{dataset}-{namespace}")
+    format!("logs-helmlock.{dataset}-{namespace}")
 }
 
 /// An ECS document for an event.
@@ -623,15 +623,15 @@ pub fn ecs(e: &SecurityEvent) -> Value {
             "action": e.kind,
             "outcome": match outcome_word(e) { "blocked" | "delayed" => "failure", _ => "success" },
             "severity": severity_rank(&e.severity) * 25,
-            "dataset": format!("glassbox.{}", if e.kind == "action" || e.kind == "finding" { e.kind.as_str() } else { "audit" }),
-            "module": "glassbox",
+            "dataset": format!("helmlock.{}", if e.kind == "action" || e.kind == "finding" { e.kind.as_str() } else { "audit" }),
+            "module": "helmlock",
             "reason": e.why,
         },
         "message": if e.why.is_empty() { e.kind.clone() } else { e.why.clone() },
-        "glassbox": e,
+        "helmlock": e,
     });
     if let Some(r) = e.rules.first() {
-        doc["rule"] = json!({ "id": r.id, "name": if r.title.is_empty() { &r.id } else { &r.title }, "ruleset": "glassbox" });
+        doc["rule"] = json!({ "id": r.id, "name": if r.title.is_empty() { &r.id } else { &r.title }, "ruleset": "helmlock" });
     }
     if let (Some(t), Some(s)) = (&e.trace_id, &e.span_id) {
         doc["trace"] = json!({ "id": t });
@@ -675,7 +675,7 @@ pub const DATADOG_MAX_AGE_MS: i64 = 18 * 3_600_000;
 
 /// Datadog logs intake v2: a JSON array. Events older than 18 hours are
 /// sent with `now` as their time and the real time in
-/// `glassbox.original_time`.
+/// `helmlock.original_time`.
 pub fn datadog(events: &[SecurityEvent], service: &str, now: i64) -> String {
     let logs: Vec<Value> = events
         .iter()
@@ -699,13 +699,13 @@ pub fn datadog(events: &[SecurityEvent], service: &str, now: i64) -> String {
                 tags.push(format!("decision:{d}"));
             }
             json!({
-                "ddsource": "glassbox",
+                "ddsource": "helmlock",
                 "service": service,
                 "ddtags": tags.join(","),
                 "status": status,
                 "message": if e.why.is_empty() { e.kind.clone() } else { cap(&e.why) },
                 "timestamp": if stale { now } else { e.time },
-                "glassbox": e,
+                "helmlock": e,
                 "original_time": stale.then_some(e.time),
             })
         })
@@ -739,8 +739,8 @@ pub fn asim(e: &SecurityEvent) -> Value {
             _ => "Informational",
         },
         "EventOriginalUid": e.id,
-        "EventProduct": "glassbox",
-        "EventVendor": "glassbox",
+        "EventProduct": "helmlock",
+        "EventVendor": "helmlock",
         "EventMessage": cap(&e.why),
         "RuleName": e.rules.first().map(|r| r.id.clone()),
         "ActingAppName": e.agent,
@@ -765,7 +765,7 @@ fn cef_value(s: &str) -> String {
         .replace('\n', "\\n")
 }
 
-/// `CEF:0|glassbox|glassbox|<version>|<signature id>|<name>|<severity>|<extension>`.
+/// `CEF:0|helmlock|helmlock|<version>|<signature id>|<name>|<severity>|<extension>`.
 pub fn cef(e: &SecurityEvent) -> String {
     let sig = e
         .rules
@@ -783,7 +783,7 @@ pub fn cef(e: &SecurityEvent) -> String {
                 r.title.clone()
             }
         })
-        .unwrap_or_else(|| format!("glassbox {}", e.kind));
+        .unwrap_or_else(|| format!("helmlock {}", e.kind));
     let severity = match e.severity.as_str() {
         "critical" => 10,
         "high" => 8,
@@ -811,7 +811,7 @@ pub fn cef(e: &SecurityEvent) -> String {
         ext.push(format!("msg={}", cef_value(&cap(&e.why))));
     }
     format!(
-        "CEF:0|glassbox|glassbox|{}|{}|{}|{severity}|{}",
+        "CEF:0|helmlock|helmlock|{}|{}|{}|{severity}|{}",
         cef_header(&e.product_version),
         cef_header(&sig),
         cef_header(&name),
@@ -854,7 +854,7 @@ pub fn syslog_5424(
         serde_json::to_string(e).unwrap_or_default()
     };
     format!(
-        "<{pri}>1 {} {} glassbox - {} [origin software=\"glassbox\" swVersion=\"{}\"][meta sequenceId=\"{}\"] {msg}",
+        "<{pri}>1 {} {} helmlock - {} [origin software=\"helmlock\" swVersion=\"{}\"][meta sequenceId=\"{}\"] {msg}",
         crate::time::format_rfc3339_utc(e.time),
         if host.is_empty() { "-".into() } else { host },
         if as_cef { "cef" } else { &e.kind },
@@ -907,7 +907,7 @@ mod destination_tests {
                 .next()
                 .unwrap_or(""),
         )?;
-        assert_eq!(hec["sourcetype"], "glassbox:agent:audit");
+        assert_eq!(hec["sourcetype"], "helmlock:agent:audit");
         assert_eq!(hec["index"], "sec");
         assert_eq!(hec["event"]["action"], "blocked");
         assert_eq!(hec["time"], 1_790_000_000.0);
@@ -915,7 +915,7 @@ mod destination_tests {
         let bulk = elastic_bulk(&[ev("finding")], "default");
         let mut lines = bulk.lines();
         let head: Value = serde_json::from_str(lines.next().unwrap_or(""))?;
-        assert_eq!(head["create"]["_index"], "logs-glassbox.finding-default");
+        assert_eq!(head["create"]["_index"], "logs-helmlock.finding-default");
         assert_eq!(head["create"]["_id"], "gbf_1");
         let doc: Value = serde_json::from_str(lines.next().unwrap_or(""))?;
         assert_eq!(doc["event"]["kind"], "alert");
@@ -923,7 +923,7 @@ mod destination_tests {
         assert_eq!(doc["process"]["command_line"], "curl a=b | sh\nx");
 
         let now = 1_790_000_000_000 + 19 * 3_600_000;
-        let dd: Value = serde_json::from_str(&datadog(&[ev("decision")], "glassbox", now))?;
+        let dd: Value = serde_json::from_str(&datadog(&[ev("decision")], "helmlock", now))?;
         assert_eq!(
             dd[0]["timestamp"], now,
             "older than 18 h: sent with the arrival time"
@@ -943,7 +943,7 @@ mod destination_tests {
         let c = cef(&ev("decision"));
         assert!(
             c.starts_with(
-                "CEF:0|glassbox|glassbox|0.2.0|rce.pipe-to-shell|Remote script \\| piped|8|"
+                "CEF:0|helmlock|helmlock|0.2.0|rce.pipe-to-shell|Remote script \\| piped|8|"
             ),
             "{c}"
         );
@@ -952,7 +952,7 @@ mod destination_tests {
         assert!(!c.contains('\n'));
         let s = syslog_5424(&ev("decision"), 16, "host one", 0, true);
         assert!(s.starts_with("<131>1 2026-"), "{s}");
-        assert!(s.contains(" hostone glassbox - cef [origin software=\"glassbox\" swVersion=\"0.2.0\"][meta sequenceId=\"1\"] CEF:0|"), "{s}");
+        assert!(s.contains(" hostone helmlock - cef [origin software=\"helmlock\" swVersion=\"0.2.0\"][meta sequenceId=\"1\"] CEF:0|"), "{s}");
         assert_eq!(octet_frame("abc"), "3 abc");
     }
 }

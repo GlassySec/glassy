@@ -26,7 +26,7 @@ Like every rule, it observes by default. To enforce it:
 | The same command after a harmless page | Allowed |
 | The key sent to `api.stripe.com` after the injected page | Allowed |
 
-`glassbox demo` includes this scenario ("Add Stripe checkout"), so you can see the finding in the UI.
+`helmlock demo` includes this scenario ("Add Stripe checkout"), so you can see the finding in the UI.
 
 ## Writing provenance rules
 
@@ -51,7 +51,7 @@ first_contact = { what = "domain", scope = "ever" }
 | `after_injection = { min_confidence, within }` | Content flagged as possible prompt injection (at least `low`, `medium` or `high` confidence) was read earlier in this `turn` (since the user's last prompt) or `session`. |
 | `untrusted_input = { sources, within }` | Content from these sources was read earlier: `web` (fetches, and downloads through a shell), `mcp`, `outside_project_file`, `shell_output`. |
 | `secret_destination = "unexpected"` | A secret the action sends has a known service, and a destination isn't it. |
-| `secret_destination = "unverified"` | A secret the action sends has no known service, or the action has no destination host glassbox can see. |
+| `secret_destination = "unverified"` | A secret the action sends has no known service, or the action has no destination host helmlock can see. |
 | `first_contact = { what, scope }` | The action contacts a `domain` or `mcp_server` for the first time in this `session`, or `ever` (on this machine). |
 
 The existing `secret_flow = ["network", "mcp", "file"]` condition also works before the action now. It matches when the action sends a secret seen earlier in this session or any earlier one.
@@ -79,7 +79,7 @@ Destinations are the hosts of URLs in the command or input, and bare host names 
 
 ## How it works
 
-- **The session's history** is the hook spool, which only the hook writes, in glassbox's protected data directory. It already holds every payload, including tool outputs.
+- **The session's history** is the hook spool, which only the hook writes, in helmlock's protected data directory. It already holds every payload, including tool outputs.
 - **The context** is a fold of that history:
   - the current turn;
   - prompt-injection findings (confidence and source);
@@ -90,7 +90,7 @@ Destinations are the hosts of URLs in the command or input, and bare host names 
   The hook keeps it in `state/<session>.context.json`, under a MAC with a private key, and folds only the lines added since the last call.
 - **Cost:** the context is built only when a rule that asks or blocks has provenance conditions and its other conditions match. The benchmark's "provenance rule at block, 500-result session" scenario measures it (`docs/enforcement.md`).
 - **At import,** the same fold runs over the stored events, so provenance rules flag imported history too. It's built only for events where a provenance rule's other conditions match. Secrets come from the store's sightings there, since stored previews are redacted.
-- **Prompts and tool results reach the spool first:** once a provenance rule enforces, the hooks must be updated: `glassbox policy set` and `policy preset` do it, and after a hand edit of `rules.toml`, run `glassbox install`. Claude Code's prompt and tool-result hooks then run synchronously, so a result is in the spool before the next tool call is decided (decision D6).
+- **Prompts and tool results reach the spool first:** once a provenance rule enforces, the hooks must be updated: `helmlock policy set` and `policy preset` do it, and after a hand edit of `rules.toml`, run `helmlock install`. Claude Code's prompt and tool-result hooks then run synchronously, so a result is in the spool before the next tool call is decided (decision D6).
 
 ## Tampering: an agent can't reset its history
 
@@ -107,6 +107,6 @@ Destinations are the hosts of URLs in the command or input, and bare host names 
 
 - **A same-user process outside the hook path** (a script the agent wrote and ran later) could rewrite both the spool and the state consistently if it also had the state key, which is in the protected data directory. Managed installs (C8) move the data out of the user's reach.
 - **Secrets in unknown formats** aren't fingerprinted. Neither is anything the detectors don't recognize.
-- **Before the first `glassbox import` or `up`,** "seen in an earlier session" lookups aren't available. Fingerprints within a session work from the first call.
-- **`glassbox policy test`** shows single-action rules only: it has no session to fold.
-- **Codex CLI, Cursor and Gemini CLI:** their tool outputs are read from their documented hook fields, which are still to be confirmed against the real agents (`glassbox hook-fields`).
+- **Before the first `helmlock import` or `up`,** "seen in an earlier session" lookups aren't available. Fingerprints within a session work from the first call.
+- **`helmlock policy test`** shows single-action rules only: it has no session to fold.
+- **Codex CLI, Cursor and Gemini CLI:** their tool outputs are read from their documented hook fields, which are still to be confirmed against the real agents (`helmlock hook-fields`).

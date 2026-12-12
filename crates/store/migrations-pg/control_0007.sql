@@ -1,4 +1,4 @@
--- Phase C (C8b): team approvals. A laptop's `glassbox up` forwards an
+-- Phase C (C8b): team approvals. A laptop's `helmlock up` forwards an
 -- approval request a rule sent to the team; an owner or admin (someone
 -- other than the requester) answers it, and the server signs the answer
 -- with the organization's policy key.

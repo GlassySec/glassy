@@ -6,13 +6,13 @@
 
 [[preset]]
 name = "observe-everything"
-summary = "Every rule observes: glassbox records and flags, and never interrupts. The default."
+summary = "Every rule observes: helmlock records and flags, and never interrupts. The default."
 does_not_stop = "Anything. It records and flags."
 
 [[preset]]
 name = "developer-safe"
 summary = "Blocks reading SSH, cloud and key files, recursive deletes outside the project, and a secret sent after a prompt injection; asks before remote scripts, force pushes, publishes and destructive infrastructure or database commands; guides the agent after possible prompt injection."
-does_not_stop = "Anything that runs inside an allowed program (`npm test` running a malicious script), secrets in formats glassbox doesn't recognize, and attack patterns no rule describes yet."
+does_not_stop = "Anything that runs inside an allowed program (`npm test` running a malicious script), secrets in formats helmlock doesn't recognize, and attack patterns no rule describes yet."
 
 [preset.decisions]
 "secret-read.ssh" = "block"

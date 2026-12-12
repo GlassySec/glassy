@@ -8,9 +8,9 @@
 //! stored previews are redacted. Built only for events where a provenance
 //! rule's other conditions already match ([`RuleSet::wants_context`]).
 
-use glassbox_core::context::{ContactKind, ContextEvent, ContextView, SentSecret, SessionContext};
-use glassbox_core::model::EventKind;
-use glassbox_core::risk::RiskInput;
+use helmlock_core::context::{ContactKind, ContextEvent, ContextView, SentSecret, SessionContext};
+use helmlock_core::model::EventKind;
+use helmlock_core::risk::RiskInput;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 

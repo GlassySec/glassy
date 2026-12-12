@@ -1,4 +1,4 @@
-# Maintainer to-do: everything needed to finalize and release glassbox
+# Maintainer to-do: everything needed to finalize and release helmlock
 
 This is the list of things **only the maintainers can do**: accounts, tokens, repository settings, releases. The coding agent never publishes, never creates tags or releases, and never handles your tokens (`CLAUDE.md` rule 4). Where the agent has a part, it says so.
 
@@ -20,29 +20,29 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 - [x] **Phase B decisions** made 2026-12-04: Apache-2.0, raw records never sync, own+project visibility, Postgres + SQLite (DECISIONS #104).
 - [x] **Phase C plan (enforcement, approvals, SIEM) approved** 2026-12-07, with every recommended decision adopted (DECISIONS #137, `docs/plan-phase-c.md`). To change one, tell the agent before the milestone that depends on it starts.
 - [x] **Merged the `docs/phase-c-plan` branch** into `main` (2026-12-08). The remote branch can be deleted on GitHub (Branches page); it is fully contained in `main`.
-- [ ] **Re-run `glassbox setup claude-code` after upgrading** (anyone using the hook): Phase C makes the `PreToolUse` hook synchronous so policy can act before a tool runs; older installs keep the asynchronous one until setup runs again. Running `glassbox install` (or `setup`) once also starts watching the hooks for removal and tracking enforcement gaps; `glassbox doctor` says when an install predates that.
+- [ ] **Re-run `helmlock setup claude-code` after upgrading** (anyone using the hook): Phase C makes the `PreToolUse` hook synchronous so policy can act before a tool runs; older installs keep the asynchronous one until setup runs again. Running `helmlock install` (or `setup`) once also starts watching the hooks for removal and tracking enforcement gaps; `helmlock doctor` says when an install predates that.
 - [ ] **Confirm the Codex, Cursor, Gemini CLI and Copilot CLI hook formats (You, about 10 minutes per agent you use).** On your machine, in a scratch folder:
-  1. Run `glassbox install`. For Codex, approve the glassbox hook in Codex's `/hooks` screen; for Gemini CLI, restart it and trust the folder; for Copilot CLI, restart it (and try an MCP tool: its MCP coverage is unverified).
+  1. Run `helmlock install`. For Codex, approve the helmlock hook in Codex's `/hooks` screen; for Gemini CLI, restart it and trust the folder; for Copilot CLI, restart it (and try an MCP tool: its MCP coverage is unverified).
   2. Ask the agent to do a few things: run `ls`, read a file, edit a file.
-  3. Run `glassbox hook-fields`, which prints field names only, never values, and paste the output to the agent.
+  3. Run `helmlock hook-fields`, which prints field names only, never values, and paste the output to the agent.
   4. Optional: put `[decisions]` `"secret-read.ssh" = "block"` in `rules.toml` (in the data directory), ask the agent to read `~/.ssh/id_rsa`, and report whether it was stopped.
 
   Never share raw spool files: they can contain personal data (Cursor's include your email address).
-- [ ] **One manual run against each real SIEM (You, C7b is built):** for each of Splunk HEC, Elastic, Datadog, Microsoft Sentinel (deploy `content/sentinel/glassbox-dcr.json` first) and a syslog collector over TLS, add a sink to `sinks.toml` (docs/siem.md), run `glassbox sinks test <id>`, then `glassbox sinks flush`, and confirm the events arrive. Note anything that differs, without sharing any event content.
+- [ ] **One manual run against each real SIEM (You, C7b is built):** for each of Splunk HEC, Elastic, Datadog, Microsoft Sentinel (deploy `content/sentinel/helmlock-dcr.json` first) and a syslog collector over TLS, add a sink to `sinks.toml` (docs/siem.md), run `helmlock sinks test <id>`, then `helmlock sinks flush`, and confirm the events arrive. Note anything that differs, without sharing any event content.
 - [ ] **Generate the SIEM queries from the Sigma rules (You, C7c):** pin `content/sigma/requirements.txt` to exact versions with hashes (`pip-compile --generate-hashes`; it needs PyPI, which the dev container's firewall blocks), switch the workflow to `pip install --require-hashes`, run **Actions → Content → Run workflow**, review the artifact, and commit it under `content/generated/`.
-- [ ] **Ship `glassbox-verify` in releases (You, C9):** set `[package.metadata.dist] dist = true` in `crates/verify/Cargo.toml`, regenerate the release workflow with `dist init` (or `dist generate`), and check `dist plan` lists `glassbox-verify` for every target. Then attach `crates/verify/verify.html` to each release.
-- [ ] **Confirm the managed-install paths on real machines (You, C8b, before any fleet rollout):** in a macOS, Windows and Linux VM, run `sudo glassbox install --managed --org <org> --policy-key <key> --lock` (docs/managed-install.md), then start each agent you use and check its hooks run (Claude Code: `/hooks` shows the managed entries; Codex: `/hooks`; Cursor, Gemini CLI, Copilot CLI: a blocked `cat ~/.ssh/id_rsa` with the org policy at `block`). Report which paths an agent ignored. The paths follow the agents' docs, but the drop-in directory and enterprise hooks file were not verified against running agents.
+- [ ] **Ship `helmlock-verify` in releases (You, C9):** set `[package.metadata.dist] dist = true` in `crates/verify/Cargo.toml`, regenerate the release workflow with `dist init` (or `dist generate`), and check `dist plan` lists `helmlock-verify` for every target. Then attach `crates/verify/verify.html` to each release.
+- [ ] **Confirm the managed-install paths on real machines (You, C8b, before any fleet rollout):** in a macOS, Windows and Linux VM, run `sudo helmlock install --managed --org <org> --policy-key <key> --lock` (docs/managed-install.md), then start each agent you use and check its hooks run (Claude Code: `/hooks` shows the managed entries; Codex: `/hooks`; Cursor, Gemini CLI, Copilot CLI: a blocked `cat ~/.ssh/id_rsa` with the org policy at `block`). Report which paths an agent ignored. The paths follow the agents' docs, but the drop-in directory and enterprise hooks file were not verified against running agents.
 - [ ] **Installer packages for MDM (You, optional):** pkg and MSI builds from the release workflow (cargo-dist can build an MSI; a signed pkg needs an Apple Developer ID). Until then, deploy the binary with your MDM and run the sample script in `docs/mdm/`.
 - [ ] **Optional (You):** an IANA private enterprise number and Microsoft's ASIM vendor registration (D15).
-- [ ] **Confirm the name.** The package is `glassbox-agent` and the command is `glassbox` (DECISIONS #82). If it changes again, tell the agent; `docs/RENAMING.md` describes how.
-- [x] **Copyright holder:** "The glassbox authors" (`LICENSE` and `NOTICE` are in place). Change it only if you want a company name there later.
+- [ ] **Confirm the name.** The package and the command are `helmlock` (DECISIONS #173). Check that `helmlock` is free on crates.io and npm, and that `create-helmlock` and the `@helmlock` scope are free on npm, right before publishing (`docs/RENAMING.md`). If it changes again, tell the agent; `docs/RENAMING.md` describes how.
+- [x] **Copyright holder:** "The helmlock authors" (`LICENSE` and `NOTICE` are in place). Change it only if you want a company name there later.
 - [x] **Security reports:** `SECURITY.md` points reporters to GitHub's private vulnerability reporting. **You still have to switch that on** (section 3).
 - [x] **OWASP and SOC 2 ids** on the risk rules: verified against the official sources on 2026-12-03 (`docs/controls.md`).
 - [ ] **macOS and Windows code signing:** sign, or ship unsigned for the first release? Unsigned binaries work, but macOS Gatekeeper and Windows SmartScreen show warnings. Signing needs an Apple Developer account (about $99/year) and a Windows code-signing certificate. Unsigned is fine for an early release; the npm and Homebrew installs mostly avoid the prompts.
 
 ## 3. GitHub repository settings (You)
 
-- [x] **Rename the repository**: done, it's `momo774/glassbox-agent`. In any **other** clone you have (for example in WSL outside the container), run `git remote set-url origin https://github.com/momo774/glassbox-agent.git`. Old URLs keep working via GitHub's redirect.
+- [ ] **Move the repository to `github.com/helmlock/helmlock` (You):** create the `helmlock` organization on GitHub and transfer the repository to it as `helmlock` (Settings → Transfer). GitHub redirects the old URLs. Then, in this clone and any other (for example in WSL outside the container), run `git remote set-url origin https://github.com/helmlock/helmlock.git`. Until then the code already points at the new URL, and this clone still pushes to the old one.
 - [x] **The repository is public.** Keep running `scripts/check-public-safety.sh --history` before pushes (the pre-push hook does).
 - [ ] *Settings → Code security*:
   - [ ] Private vulnerability reporting: **Enable**. Required: `SECURITY.md` and the issue form send reporters there.
@@ -54,17 +54,17 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 
 ## 4. Registry accounts (You, once)
 
-Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io and npm), and `glassbox-core`, `glassbox-ingest`, `glassbox-store` and `glassbox-server` (crates.io); `glassbox-hooks` (added in Phase C) wasn't checked yet. **They aren't reserved until you publish**, so someone else could take them first.
+Names were checked on 2026-12-03 and were **free**: `helmlock` (crates.io and npm), and `helmlock-core`, `helmlock-ingest`, `helmlock-store` and `helmlock-server` (crates.io); `helmlock-hooks` (added in Phase C) wasn't checked yet. **They aren't reserved until you publish**, so someone else could take them first.
 
 - [ ] **npm**
   1. Create an account at npmjs.com and verify the email.
   2. *Account → Two-factor authentication*: **Enable for authorization and writes**.
-  3. For the first release, create a *granular access token* (Read and write, limited to the `glassbox-agent` package, short expiry) and store it as the GitHub secret `NPM_TOKEN` (section 5). Later, switch to **trusted publishing** from GitHub Actions, which needs no long-lived token.
+  3. For the first release, create a *granular access token* (Read and write, limited to the `helmlock` package, short expiry) and store it as the GitHub secret `NPM_TOKEN` (section 5). Later, switch to **trusted publishing** from GitHub Actions, which needs no long-lived token.
 - [ ] **crates.io**
   1. Log in at crates.io with GitHub, then *Account settings* → **verify your email** (publishing requires it).
-  2. `cargo install glassbox-agent` needs **all six crates** on crates.io (the CLI depends on `glassbox-core`, `-ingest`, `-store`, `-server` and `-hooks`). Either publish all six (section 5), or skip crates.io for the first release and rely on binaries, npm and Homebrew. **Decide which.**
+  2. `cargo install helmlock` needs **all six crates** on crates.io (the CLI depends on `helmlock-core`, `-ingest`, `-store`, `-server` and `-hooks`). Either publish all six (section 5), or skip crates.io for the first release and rely on binaries, npm and Homebrew. **Decide which.**
   3. If publishing: *Account → API tokens* → a token with scopes `publish-new` and `publish-update`, limited to those six crate names. Store it as the GitHub secret `CARGO_REGISTRY_TOKEN`, or use crates.io trusted publishing.
-- [ ] **Homebrew** (optional): create an empty public repo `momo774/homebrew-tap`. The release workflow will put the formula there, and users run `brew install momo774/tap/glassbox`. Create a fine-grained token with **Contents: Read and write on that repo only** and store it as the secret `HOMEBREW_TAP_TOKEN`.
+- [ ] **Homebrew** (optional): create an empty public repo `helmlock/homebrew-tap`. The release workflow will put the formula there, and users run `brew install helmlock/tap/helmlock`. Create a fine-grained token with **Contents: Read and write on that repo only** and store it as the secret `HOMEBREW_TAP_TOKEN`.
 
 ## 5. The first release (v0.2.0)
 
@@ -72,13 +72,13 @@ Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io 
 
 1. **Agent (milestone M9):**
    - Already done: `LICENSE`, `NOTICE`, `SECURITY.md`, `CONTRIBUTING.md`, `MAINTAINERS.md`, `CHANGELOG.md`, issue and PR templates, and the `public-safety` CI check.
-   - done: cargo-dist configuration (release binaries for macOS, Linux and Windows, the npm installer `glassbox-agent`, the Homebrew formula `glassbox`), fuzz targets, the performance check;
-   - done: `glassbox demo`, `purge`, `docs/architecture.md`;
+   - done: cargo-dist configuration (release binaries for macOS, Linux and Windows, the npm installer `helmlock`, the Homebrew formula `helmlock`), fuzz targets, the performance check;
+   - done: `helmlock demo`, `purge`, `docs/architecture.md`;
    - done: V1 Phase A (security overview, causal chains, injection detection, secret tracking, inventory, Codex/Gemini/Cursor, OTLP receiver); the version is `0.2.0` and `CHANGELOG.md` has the release-notes draft;
 
    The agent **doesn't** push the tag.
 2. **You:** add repository secrets under *Settings → Secrets and variables → Actions*: `NPM_TOKEN`, plus `CARGO_REGISTRY_TOKEN` and `HOMEBREW_TAP_TOKEN` if you use them.
-3. **You:** do a dry run first. Ask the agent to run `dist plan` (it shows exactly what will be built and published), and review it. Create the empty public repo `momo774/homebrew-tap` first, or remove `homebrew` from `publish-jobs` in `dist-workspace.toml`; otherwise the Homebrew job fails.
+3. **You:** do a dry run first. Ask the agent to run `dist plan` (it shows exactly what will be built and published), and review it. Create the empty public repo `helmlock/homebrew-tap` first, or remove `homebrew` from `publish-jobs` in `dist-workspace.toml`; otherwise the Homebrew job fails.
 4. **You:** release. In a terminal on your machine (WSL), in your clone, on an up-to-date `main` with green CI:
    ```bash
    git tag v0.2.0
@@ -87,22 +87,22 @@ Names were checked on 2026-12-03 and were **free**: `glassbox-agent` (crates.io 
    The release workflow builds the binaries, creates the GitHub Release, publishes the npm installer and updates the Homebrew tap. Watch it under *Actions*.
 5. **You** (only if publishing to crates.io, and only if the workflow doesn't do it): from your clone, `cargo login` (paste the token, then revoke it afterwards), then publish in dependency order:
    ```bash
-   cargo publish -p glassbox-core
-   cargo publish -p glassbox-ingest
-   cargo publish -p glassbox-store
-   cargo publish -p glassbox-server
-   cargo publish -p glassbox-hooks
-   cargo publish -p glassbox-agent
+   cargo publish -p helmlock-core
+   cargo publish -p helmlock-ingest
+   cargo publish -p helmlock-store
+   cargo publish -p helmlock-server
+   cargo publish -p helmlock-hooks
+   cargo publish -p helmlock
    ```
-   Note: `cargo publish` uploads what's in the crate directories. `glassbox-server` embeds the web UI at build time, so the agent will make sure the published crate includes the built UI (M9).
+   Note: `cargo publish` uploads what's in the crate directories. `helmlock-server` embeds the web UI at build time, so the agent will make sure the published crate includes the built UI (M9).
 6. **You:** verify on a clean machine or in a VM:
-   - `npx glassbox-agent`;
-   - `brew install momo774/tap/glassbox`;
+   - `npx helmlock`;
+   - `brew install helmlock/tap/helmlock`;
    - the Windows and macOS installers from the GitHub Release;
-   - (if published) `cargo install glassbox-agent`.
+   - (if published) `cargo install helmlock`.
 
-   Run `glassbox`, open a session, run `glassbox verify`.
-7. **You:** announce it. **Agent:** README badges, a GIF from `glassbox demo`, and the CHANGELOG.
+   Run `helmlock`, open a session, run `helmlock verify`.
+7. **You:** announce it. **Agent:** README badges, a GIF from `helmlock demo`, and the CHANGELOG.
 
 ## 6. After the release
 

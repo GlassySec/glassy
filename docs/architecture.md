@@ -1,10 +1,10 @@
 # Architecture
 
-glassbox is a single local binary. It reads what AI coding agents leave on disk, stores it in a local SQLite database, and serves a web UI on `127.0.0.1`. Nothing leaves the machine.
+helmlock is a single local binary. It reads what AI coding agents leave on disk, stores it in a local SQLite database, and serves a web UI on `127.0.0.1`. Nothing leaves the machine.
 
 ```
  Claude Code transcripts            Claude Code hook (optional)
- ~/.claude/projects/**/*.jsonl      `glassbox hook` → spool/<session>.jsonl
+ ~/.claude/projects/**/*.jsonl      `helmlock hook` → spool/<session>.jsonl
             │                                   │
             ▼                                   ▼
    ClaudeCodeAdapter                    HookSpoolAdapter          crates/ingest
@@ -15,7 +15,7 @@ glassbox is a single local binary. It reads what AI coding agents leave on disk,
      dedupe/merge → redact → risk rules → FTS → ledger → commit
                            │
                            ▼
-                SQLite (WAL) + zstd blobs  ◄── `glassbox verify`
+                SQLite (WAL) + zstd blobs  ◄── `helmlock verify`
                            │
                            ▼
           axum API + SSE + embedded UI on 127.0.0.1                crates/server
@@ -28,11 +28,11 @@ glassbox is a single local binary. It reads what AI coding agents leave on disk,
 
 | Crate | Package | Role |
 |---|---|---|
-| `crates/core` | `glassbox-core` | Pure logic, no I/O: the event model and its JSON Schema (`schema`), trace ids and surfaces (`trace`), dedupe keys, previews, **redaction**, the **risk engine** (TOML rules, a shell lexer, control tags), prompt-injection detection (`injection`), secret fingerprints (`secrets`), causal chains (`chain`), the tool inventory (`inventory`), JCS and ledger hashing. |
-| `crates/ingest` | `glassbox-ingest` | Source adapters for Claude Code (transcripts and hook spool), Codex CLI, Gemini CLI and Cursor (CLI and IDE), plus OTLP decoding and its spool (`otlp`). They turn files into `Observation`s and resume incrementally from per-file cursors. Also the file watcher. |
-| `crates/store` | `glassbox-store` | SQLite schema and migrations, the data directory (restrictive permissions), `IngestWriter`, search, read queries, the ledger and checkpoints. |
-| `crates/server` | `glassbox-server` | The axum HTTP API, sign-in, request guards, server-sent events, exports, the UI embedded at build time (`build.rs`), and the local OTLP receiver (`otlp`). |
-| `crates/cli` | `glassbox-agent` | The `glassbox` binary: `up`, `import`, `search`, `export`, `verify`, `setup`, `doctor`, `hook`, `demo`, `purge`. |
+| `crates/core` | `helmlock-core` | Pure logic, no I/O: the event model and its JSON Schema (`schema`), trace ids and surfaces (`trace`), dedupe keys, previews, **redaction**, the **risk engine** (TOML rules, a shell lexer, control tags), prompt-injection detection (`injection`), secret fingerprints (`secrets`), causal chains (`chain`), the tool inventory (`inventory`), JCS and ledger hashing. |
+| `crates/ingest` | `helmlock-ingest` | Source adapters for Claude Code (transcripts and hook spool), Codex CLI, Gemini CLI and Cursor (CLI and IDE), plus OTLP decoding and its spool (`otlp`). They turn files into `Observation`s and resume incrementally from per-file cursors. Also the file watcher. |
+| `crates/store` | `helmlock-store` | SQLite schema and migrations, the data directory (restrictive permissions), `IngestWriter`, search, read queries, the ledger and checkpoints. |
+| `crates/server` | `helmlock-server` | The axum HTTP API, sign-in, request guards, server-sent events, exports, the UI embedded at build time (`build.rs`), and the local OTLP receiver (`otlp`). |
+| `crates/cli` | `helmlock` | The `helmlock` binary: `up`, `import`, `search`, `export`, `verify`, `setup`, `doctor`, `hook`, `demo`, `purge`. |
 | `web/` | (not published) | React, TypeScript, Vite and Tailwind. Built into `web/dist` and embedded into the server crate. A second build produces the script for self-contained HTML exports. |
 
 Dependencies point one way: `cli → server → store → ingest → core`. `core` has no I/O, so rules and redaction are testable in isolation.
@@ -42,19 +42,19 @@ Dependencies point one way: `cli → server → store → ingest → core`. `cor
 - **Adapters** read sources and emit `Observation`s through an `ObservationSink`. They never write SQL. A cursor (offset, size, mtime, a hash of the head) per file makes re-reading cheap and safe: an unchanged file is skipped, an appended file resumes at the offset, and a rewritten file is rescanned. Rescans are harmless because every event has a **dedupe key**.
 - **Dedupe keys** come from the source's own ids (for example `Tool{session, tool_use_id, Call}`), so the transcript and the hook describe the same action with the same key. The second report **merges** into the first: it fills empty columns, takes the union of sources and never overwrites (DECISIONS #77).
 - **Raw records** are kept as zstd-compressed blobs, addressed by SHA-256. The UI and exports can still show a session after Claude Code has deleted its transcript.
-- **Live mode** (`glassbox up`): a file watcher (notify) plus a 5-second polling fallback, for file systems where change notifications never arrive (for example WSL mounts of Windows drives).
+- **Live mode** (`helmlock up`): a file watcher (notify) plus a 5-second polling fallback, for file systems where change notifications never arrive (for example WSL mounts of Windows drives).
 
 ## Storage
 
 - SQLite in WAL mode, `STRICT` tables, and numbered migrations in `crates/store/migrations/`.
-- The **data directory** (`GLASSBOX_DATA_DIR`, otherwise the OS data directory) is created owner-only. On Windows it checks the ACL instead.
+- The **data directory** (`HELMLOCK_DATA_DIR`, otherwise the OS data directory) is created owner-only. On Windows it checks the ACL instead.
 - **Previews** (what lists, search and risk explanations show) are redacted, then truncated to 4 KiB. Full text lives in blobs.
 - **Search:** an FTS5 trigram index over the **redacted** previews, so substring search works for code and paths, and secrets never enter the index.
 - **Redaction and rules are versioned.** When either changes, opening the database re-redacts, re-tags and rebuilds the index (`risk::refresh`).
 
 ## Integrity: the ledger
 
-Every observation that is ingested, from any source, appends a ledger row: `hash = sha256(JCS(record) ‖ prev_hash)`. Periodic **checkpoints** sign the head of the chain with an Ed25519 key that lives in the data directory. `glassbox verify` recomputes the chain, checks every blob it references, and verifies the signatures. It reports the first record that doesn't match.
+Every observation that is ingested, from any source, appends a ledger row: `hash = sha256(JCS(record) ‖ prev_hash)`. Periodic **checkpoints** sign the head of the chain with an Ed25519 key that lives in the data directory. `helmlock verify` recomputes the chain, checks every blob it references, and verifies the signatures. It reports the first record that doesn't match.
 
 This detects edits made by anyone who doesn't also hold the signing key. It can't protect records newer than the latest checkpoint, or a fully compromised machine; see `SECURITY.md` and `docs/event-schema.md`.
 
@@ -73,21 +73,21 @@ Transcript content is treated as **hostile** everywhere:
 
 ## Hook
 
-`glassbox hook` is called by Claude Code on each hook event. It reads the event from stdin and appends it to `spool/<session>.jsonl` under a file lock. It has a 1.5 s deadline and a 16 MiB cap, prints nothing, and **always exits 0**, so a glassbox problem can never block the agent. The running server picks up the spool like any other source. `glassbox setup claude-code` installs or removes only glassbox's own entries in Claude Code's settings.
+`helmlock hook` is called by Claude Code on each hook event. It reads the event from stdin and appends it to `spool/<session>.jsonl` under a file lock. It has a 1.5 s deadline and a 16 MiB cap, prints nothing, and **always exits 0**, so a helmlock problem can never block the agent. The running server picks up the spool like any other source. `helmlock setup claude-code` installs or removes only helmlock's own entries in Claude Code's settings.
 
 ## Demo and purge
 
-- `glassbox demo` writes synthetic sessions into `<temp>/glassbox-demo/` (a folder marked by a `.glassbox-demo` file, which is the only kind of folder it will ever delete). It imports them into a database in that folder and serves them. It never reads or writes the real data directory or Claude Code folder.
-- `glassbox purge` deletes only the files glassbox creates in the data directory (the database, its WAL files, the signing key and the spool). It lists them first and asks for confirmation. Any other files are left alone.
+- `helmlock demo` writes synthetic sessions into `<temp>/helmlock-demo/` (a folder marked by a `.helmlock-demo` file, which is the only kind of folder it will ever delete). It imports them into a database in that folder and serves them. It never reads or writes the real data directory or Claude Code folder.
+- `helmlock purge` deletes only the files helmlock creates in the data directory (the database, its WAL files, the signing key and the spool). It lists them first and asks for confirmation. Any other files are left alone.
 
 ## Team server (V1, in progress)
 
-`glassbox server` serves the same read API and UI for teams (`docs/team-server.md`):
+`helmlock server` serves the same read API and UI for teams (`docs/team-server.md`):
 - **Storage:** reads go through the `Backend`/`ReadStore` traits (`docs/storage.md`). The team server uses Postgres, with one schema per organization, plus optional S3-compatible blobs.
 - **Accounts and access:** a control-plane schema holds users (argon2id), organizations, roles, projects, login sessions and an append-only access log.
 - **Per-request readers:** each request gets a reader that switches to its organization's read-only database role. Postgres row-level security then limits members to their own and their projects' sessions.
 - **Encryption and retention:** full content is encrypted with per-organization keys wrapped by a master key file, and an hourly pass applies each organization's retention policy while keeping the ledger verifiable.
-- **Laptops and the team:** `glassbox login` (RFC 8628 device flow), redacted sync with per-device chain verification, the team UI (sign-in, org switcher, developer and project filters), and alerts and exports (Slack, signed webhooks, OTLP). See `docs/team-server.md` and `docs/v1-dod.md`.
+- **Laptops and the team:** `helmlock login` (RFC 8628 device flow), redacted sync with per-device chain verification, the team UI (sign-in, org switcher, developer and project filters), and alerts and exports (Slack, signed webhooks, OTLP). See `docs/team-server.md` and `docs/v1-dod.md`.
 
 ## Where to extend
 

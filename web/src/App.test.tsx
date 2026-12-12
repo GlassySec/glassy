@@ -67,7 +67,7 @@ describe("App shell", () => {
     expect(banner).not.toHaveTextContent("123456");
     const nav = screen.getByRole("navigation", { name: "Main" });
     expect(within(nav).getByRole("link", { name: "Approvals (1 waiting)" })).toBeInTheDocument();
-    expect(document.title).toBe("(1) glassbox");
+    expect(document.title).toBe("(1) helmlock");
   });
 
   it("shows no banner on the Approvals page, and nothing when none wait", async () => {
@@ -76,7 +76,7 @@ describe("App shell", () => {
     await screen.findByRole("heading", { name: /no sessions recorded yet/i });
     expect(screen.queryByText(/approval needed/i)).toBeNull();
     expect(screen.getByRole("link", { name: "Approvals" })).toBeInTheDocument();
-    expect(document.title).toBe("glassbox");
+    expect(document.title).toBe("helmlock");
   });
 
   it("redirects the old risk feed URL to Findings, keeping the filter", async () => {
@@ -107,7 +107,7 @@ describe("App shell", () => {
     expect(document.documentElement).not.toHaveClass("dark");
     await userEvent.click(await screen.findByRole("button", { name: /switch to dark mode/i }));
     expect(document.documentElement).toHaveClass("dark");
-    expect(window.localStorage.getItem("glassbox.theme")).toBe("dark");
+    expect(window.localStorage.getItem("helmlock.theme")).toBe("dark");
   });
 });
 
@@ -146,7 +146,7 @@ describe("Sessions list", () => {
 
 describe("Session replay", () => {
   it("shows the newest activity first by default, and remembers the choice", async () => {
-    localStorage.removeItem("glassbox.timeline-order");
+    localStorage.removeItem("helmlock.timeline-order");
     mockApi({
       "/api/v1/sessions/s1/events": { events: sampleEvents(), total: 9, next_offset: null },
       "/api/v1/sessions/s1": session(),
@@ -161,14 +161,14 @@ describe("Session replay", () => {
     await userEvent.click(screen.getByRole("button", { name: "Oldest first" }));
     const oldestFirst = firstText();
     expect(oldestFirst).not.toBe(newestFirst);
-    expect(localStorage.getItem("glassbox.timeline-order")).toBe("oldest");
+    expect(localStorage.getItem("helmlock.timeline-order")).toBe("oldest");
     // The newest item is now at the bottom.
     const articles = within(feed()).getAllByRole("article");
     expect(articles[articles.length - 1]?.textContent).toBe(newestFirst);
   });
 
   it("renders the timeline and steps with j/k and n", async () => {
-    localStorage.setItem("glassbox.timeline-order", "oldest");
+    localStorage.setItem("helmlock.timeline-order", "oldest");
     mockApi({
       "/api/v1/sessions/s1/events": { events: sampleEvents(), total: 9, next_offset: null },
       "/api/v1/sessions/s1": session(),
@@ -195,7 +195,7 @@ describe("Session replay", () => {
   });
 
   it("follows event pages", async () => {
-    localStorage.setItem("glassbox.timeline-order", "oldest");
+    localStorage.setItem("helmlock.timeline-order", "oldest");
     const all = sampleEvents();
     const fetchMock = mockApi({
       "/api/v1/sessions/s1/events?limit=50000&offset=0": { events: all.slice(0, 4), total: 9, next_offset: 4 },

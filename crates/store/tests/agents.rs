@@ -4,8 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
-use glassbox_ingest::{CodexAdapter, CursorAdapter, GeminiAdapter, ObservationSink, PollStats};
-use glassbox_store::{DataDir, IngestWriter, Store, read};
+use helmlock_ingest::{CodexAdapter, CursorAdapter, GeminiAdapter, ObservationSink, PollStats};
+use helmlock_store::{DataDir, IngestWriter, Store, read};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -33,7 +33,7 @@ fn rules(s: &Store, session: &str) -> R<Vec<String>> {
         .collect::<Result<_, _>>()?)
 }
 
-fn poll<F: FnMut(&mut dyn ObservationSink) -> Result<PollStats, glassbox_ingest::IngestError>>(
+fn poll<F: FnMut(&mut dyn ObservationSink) -> Result<PollStats, helmlock_ingest::IngestError>>(
     s: &mut Store,
     mut f: F,
 ) -> R<PollStats> {

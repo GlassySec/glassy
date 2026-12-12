@@ -9,8 +9,8 @@
 //! `secret-exposure.*` rules turn into findings. Secret values are never
 //! stored: only `HMAC-SHA256(install key, value)` truncated to 128 bits.
 
-use glassbox_core::Event;
-use glassbox_core::secrets::{self, Channel, SecretFlow, SecretSource};
+use helmlock_core::Event;
+use helmlock_core::secrets::{self, Channel, SecretFlow, SecretSource};
 use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::db::Db;
@@ -86,7 +86,7 @@ pub(crate) fn observe(
         }
         texts.extend(full);
         for t in texts {
-            for (kind, value) in glassbox_core::redact::find(t) {
+            for (kind, value) in helmlock_core::redact::find(t) {
                 record(
                     conn,
                     e,
@@ -102,7 +102,7 @@ pub(crate) fn observe(
     else {
         return Ok(None);
     };
-    for (kind, value) in glassbox_core::redact::find(&text) {
+    for (kind, value) in helmlock_core::redact::find(&text) {
         record(
             conn,
             e,

@@ -1,21 +1,21 @@
 # OpenTelemetry input (OTLP)
 
-While `glassbox` (`up`) runs, it receives OpenTelemetry data on **`http://127.0.0.1:4318`** (OTLP/HTTP, the standard port). It accepts protobuf or JSON at `/v1/traces` and `/v1/logs`; metrics are accepted and ignored. Agents built with SDKs (OpenAI Agents SDK, Claude Agent SDK, LangGraph, anything instrumented with OpenTelemetry GenAI or OpenInference) then show up in the same UI as Claude Code, Codex, Gemini CLI and Cursor, with the same risk rules, controls, secret tracking and causal chains.
+While `helmlock` (`up`) runs, it receives OpenTelemetry data on **`http://127.0.0.1:4318`** (OTLP/HTTP, the standard port). It accepts protobuf or JSON at `/v1/traces` and `/v1/logs`; metrics are accepted and ignored. Agents built with SDKs (OpenAI Agents SDK, Claude Agent SDK, LangGraph, anything instrumented with OpenTelemetry GenAI or OpenInference) then show up in the same UI as Claude Code, Codex, Gemini CLI and Cursor, with the same risk rules, controls, secret tracking and causal chains.
 
-- `glassbox up --otlp-port N` uses another port; `--no-otlp` turns the receiver off.
-- If the port is taken (another collector), glassbox says so and keeps running without it.
+- `helmlock up --otlp-port N` uses another port; `--no-otlp` turns the receiver off.
+- If the port is taken (another collector), helmlock says so and keeps running without it.
 
 ## Sending data
 
 - **An SDK agent:** point its OTLP exporter at `http://127.0.0.1:4318`, for example `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`. Compression must be `none`.
-- **Claude Code:** `glassbox setup claude-code --otel` adds these to Claude Code's `settings.json` `env`:
+- **Claude Code:** `helmlock setup claude-code --otel` adds these to Claude Code's `settings.json` `env`:
   - `CLAUDE_CODE_ENABLE_TELEMETRY=1`
   - `OTEL_LOGS_EXPORTER=otlp`
   - `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`
   - `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318`
   - `OTEL_LOG_TOOL_DETAILS=1`
 
-  **It refuses, and changes nothing, if any OpenTelemetry setting already exists** in the settings file or your environment: glassbox never overwrites or redirects existing telemetry. `--remove --otel` removes only entries that still have glassbox's values, and `--dry-run` shows the change first.
+  **It refuses, and changes nothing, if any OpenTelemetry setting already exists** in the settings file or your environment: helmlock never overwrites or redirects existing telemetry. `--remove --otel` removes only entries that still have helmlock's values, and `--dry-run` shows the change first.
 
 ## What becomes what
 
@@ -32,7 +32,7 @@ While `glassbox` (`up`) runs, it receives OpenTelemetry data on **`http://127.0.
 
 **Sessions** come from `gen_ai.conversation.id` or `session.id`, otherwise the trace id. **The agent** comes from `service.name` (Claude Code, Codex and Gemini are recognized); everything else is an SDK agent.
 
-**Trace and span ids** from the source are kept, so glassbox events line up with the same spans in other tools.
+**Trace and span ids** from the source are kept, so helmlock events line up with the same spans in other tools.
 
 ## Security
 

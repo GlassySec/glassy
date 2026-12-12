@@ -4,7 +4,7 @@
 //! - [`ReadStore`]: every read the API and UI make (sessions, events, search,
 //!   findings, controls, files, overview, causal chains, inventory, ledger
 //!   verification, blobs).
-//! - The write side is `glassbox_ingest::ObservationSink`, which the
+//! - The write side is `helmlock_ingest::ObservationSink`, which the
 //!   ingest writer implements.
 //! - [`Backend`]: hands out a reader per request (readers needn't be shared
 //!   across threads).
@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use glassbox_core::Severity;
+use helmlock_core::Severity;
 
 use crate::read::{
     Chain, ControlSummary, EventPage, FileSummary, FileTouch, Inventory, Overview, RiskItem,
@@ -67,7 +67,7 @@ pub trait ReadStore {
     /// Only the local store keeps raw records; the team server returns none
     /// (raw records never sync).
     fn raw_record_blobs(&self, session_id: &str) -> Result<Vec<(String, String)>, Error>;
-    /// glassbox's decisions about a session's actions, and its integrity
+    /// helmlock's decisions about a session's actions, and its integrity
     /// events. The team server keeps synced receipts in `team_receipts` and
     /// doesn't serve them here yet: none, as before.
     fn session_decisions(

@@ -1,17 +1,19 @@
 [package]
-name = "glassbox-hooks"
-description = "Hook runtime for glassbox: evaluate policy before an agent's action, reply in the agent's protocol, record receipts."
+name = "helmlock-hooks"
+description = "Hook runtime for helmlock: evaluate policy before an agent's action, reply in the agent's protocol, record receipts."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
+homepage.workspace = true
+documentation.workspace = true
 publish.workspace = true
 
 [dependencies]
-glassbox-core.workspace = true
-glassbox-ingest.workspace = true
-glassbox-store.workspace = true
+helmlock-core.workspace = true
+helmlock-ingest.workspace = true
+helmlock-store.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 hex.workspace = true

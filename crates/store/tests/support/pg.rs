@@ -1,7 +1,7 @@
 //! A throwaway Postgres for tests (shared by the store and server test
-//! suites via `#[path]`). Uses `GLASSBOX_TEST_PG_URL` (CI service) or the
+//! suites via `#[path]`). Uses `HELMLOCK_TEST_PG_URL` (CI service) or the
 //! dev container's binaries (a server in a temp dir on a unix socket).
-//! Without either, tests skip, unless `GLASSBOX_REQUIRE_PG=1`.
+//! Without either, tests skip, unless `HELMLOCK_REQUIRE_PG=1`.
 
 use std::path::PathBuf;
 use std::process::Command;
@@ -26,7 +26,7 @@ impl Drop for Pg {
 }
 
 pub fn start_pg() -> R<Option<Pg>> {
-    if let Ok(url) = std::env::var("GLASSBOX_TEST_PG_URL") {
+    if let Ok(url) = std::env::var("HELMLOCK_TEST_PG_URL") {
         return Ok(Some(Pg { url, dir: None }));
     }
     let bin = std::fs::read_dir("/usr/lib/postgresql")
@@ -37,10 +37,10 @@ pub fn start_pg() -> R<Option<Pg>> {
         .map(|e| e.path().join("bin"))
         .find(|b| b.join("initdb").exists());
     let Some(bin) = bin else {
-        if std::env::var("GLASSBOX_REQUIRE_PG").as_deref() == Ok("1") {
-            return Err("GLASSBOX_REQUIRE_PG=1 but no Postgres is available".into());
+        if std::env::var("HELMLOCK_REQUIRE_PG").as_deref() == Ok("1") {
+            return Err("HELMLOCK_REQUIRE_PG=1 but no Postgres is available".into());
         }
-        eprintln!("skipping: no Postgres (set GLASSBOX_TEST_PG_URL or install postgresql)");
+        eprintln!("skipping: no Postgres (set HELMLOCK_TEST_PG_URL or install postgresql)");
         return Ok(None);
     };
     let d = tempfile::tempdir()?;
@@ -48,7 +48,7 @@ pub fn start_pg() -> R<Option<Pg>> {
     let out = Command::new(bin.join("initdb"))
         .arg("-D")
         .arg(&data)
-        .args(["-U", "glassbox", "--auth=trust", "-E", "UTF8", "--locale=C"])
+        .args(["-U", "helmlock", "--auth=trust", "-E", "UTF8", "--locale=C"])
         .output()?;
     if !out.status.success() {
         return Err(format!("initdb: {}", String::from_utf8_lossy(&out.stderr)).into());
@@ -67,7 +67,7 @@ pub fn start_pg() -> R<Option<Pg>> {
         return Err(format!("pg_ctl: {}", String::from_utf8_lossy(&out.stderr)).into());
     }
     Ok(Some(Pg {
-        url: format!("host={sock} port=5432 user=glassbox dbname=postgres"),
+        url: format!("host={sock} port=5432 user=helmlock dbname=postgres"),
         dir: Some((d, bin)),
     }))
 }

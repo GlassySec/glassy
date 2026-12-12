@@ -1,7 +1,7 @@
 //! RFC 3339 timestamp parsing.
 //!
 //! Hand-rolled rather than pulling in `chrono` or `time` (DECISIONS.md): the
-//! only timestamps glassbox parses are RFC 3339 strings such as Claude Code's
+//! only timestamps helmlock parses are RFC 3339 strings such as Claude Code's
 //! `2026-01-15T10:00:00.123Z`, and converting them to epoch milliseconds is a
 //! few lines of civil-date arithmetic.
 

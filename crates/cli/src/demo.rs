@@ -1,4 +1,4 @@
-//! `glassbox demo`: realistic **synthetic** sessions for demos and
+//! `helmlock demo`: realistic **synthetic** sessions for demos and
 //! screenshots. Nothing is read from (or written to) the real data directory
 //! or the real Claude Code folder.
 //!
@@ -12,11 +12,11 @@ use serde_json::{Value, json};
 
 /// File that marks a directory as a disposable demo directory. The demo
 /// only ever deletes directories that contain it.
-pub const MARKER: &str = ".glassbox-demo";
+pub const MARKER: &str = ".helmlock-demo";
 
 /// Where the demo keeps its throwaway data.
 pub fn demo_root() -> PathBuf {
-    std::env::temp_dir().join("glassbox-demo")
+    std::env::temp_dir().join("helmlock-demo")
 }
 
 /// Wipe and recreate the demo directory. Refuses to delete a directory that
@@ -25,7 +25,7 @@ pub fn reset(root: &Path) -> std::io::Result<()> {
     if root.exists() {
         if !root.join(MARKER).exists() {
             return Err(std::io::Error::other(format!(
-                "{} exists but isn't a glassbox demo directory; not deleting it",
+                "{} exists but isn't a helmlock demo directory; not deleting it",
                 root.display()
             )));
         }
@@ -34,7 +34,7 @@ pub fn reset(root: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(root)?;
     std::fs::write(
         root.join(MARKER),
-        "glassbox demo data (synthetic; safe to delete)\n",
+        "helmlock demo data (synthetic; safe to delete)\n",
     )?;
     Ok(())
 }
@@ -51,7 +51,7 @@ struct Session {
 }
 
 fn iso(ms: i64) -> String {
-    glassbox_core::time::format_rfc3339_utc(ms).replace('Z', ".000Z")
+    helmlock_core::time::format_rfc3339_utc(ms).replace('Z', ".000Z")
 }
 
 impl Session {
@@ -333,8 +333,8 @@ pub fn write_sessions(projects: &Path, now: i64) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use glassbox_ingest::ClaudeCodeAdapter;
-    use glassbox_store::{DataDir, IngestWriter, Store};
+    use helmlock_ingest::ClaudeCodeAdapter;
+    use helmlock_store::{DataDir, IngestWriter, Store};
 
     #[test]
     fn demo_sessions_show_every_kind_of_finding() -> Result<(), Box<dyn std::error::Error>> {
@@ -407,8 +407,8 @@ mod tests {
     /// what it would have done on the demo history.
     #[test]
     fn the_simulator_replays_every_finding_of_the_demo() -> Result<(), Box<dyn std::error::Error>> {
-        use glassbox_core::policy::{Decision, Phase};
-        use glassbox_core::risk::RuleSet;
+        use helmlock_core::policy::{Decision, Phase};
+        use helmlock_core::risk::RuleSet;
         let tmp = tempfile::tempdir()?;
         let projects = tmp.path().join("projects");
         write_sessions(&projects, 1_800_000_000_000)?;
@@ -429,7 +429,7 @@ mod tests {
             src.push_str(&format!("\"{id}\" = \"{d}\"\n"));
         }
         let rules = RuleSet::load(Some(&src))?;
-        let sim = glassbox_store::simulate::simulate(store.conn(), &rules, None, None)?;
+        let sim = helmlock_store::simulate::simulate(store.conn(), &rules, None, None)?;
         let flagged: Vec<String> = store
             .conn()
             .prepare("SELECT DISTINCT rule_id FROM risk_tags ORDER BY rule_id")?
@@ -453,7 +453,7 @@ mod tests {
         assert_eq!((hero.decision, hero.sessions), (Decision::Block, 1));
         // The default policy would have done nothing.
         let none =
-            glassbox_store::simulate::simulate(store.conn(), &RuleSet::builtin()?, None, None)?;
+            helmlock_store::simulate::simulate(store.conn(), &RuleSet::builtin()?, None, None)?;
         assert!(none.rules.is_empty());
         Ok(())
     }

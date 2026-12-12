@@ -1,8 +1,8 @@
 //! Compliance control references for risk rules (`controls = [...]`).
 //!
 //! A reference is `FRAMEWORK:ID`, e.g. `SOC2:CC8.1` or `OWASP-ASI:ASI02`.
-//! The catalog (`rules/controls.toml`) lists the frameworks glassbox knows
-//! and the ids verified against each official source. glassbox provides
+//! The catalog (`rules/controls.toml`) lists the frameworks helmlock knows
+//! and the ids verified against each official source. helmlock provides
 //! evidence relevant to these controls; it never claims compliance.
 
 use std::sync::OnceLock;
@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 const CATALOG: &str = include_str!("../rules/controls.toml");
 
 /// Shown wherever controls are shown (UI, API, docs).
-pub const DISCLAIMER: &str = "glassbox provides evidence that may be relevant to these controls. It does not determine compliance; whether a control is met is determined by an auditor.";
+pub const DISCLAIMER: &str = "helmlock provides evidence that may be relevant to these controls. It does not determine compliance; whether a control is met is determined by an auditor.";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -64,7 +64,7 @@ pub fn split(reference: &str) -> Option<(&str, &str)> {
 }
 
 /// Check a reference: well-formed, and listed in the catalog if its
-/// framework is one glassbox knows. Unknown frameworks are allowed (custom
+/// framework is one helmlock knows. Unknown frameworks are allowed (custom
 /// rules), unknown ids of known frameworks are not (typos).
 pub fn check(reference: &str) -> Result<(), String> {
     let (fw, id) = split(reference).ok_or_else(|| {

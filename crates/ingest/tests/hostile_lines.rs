@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use glassbox_ingest::adapters::{codex, cursor, gemini};
+use helmlock_ingest::adapters::{codex, cursor, gemini};
 
 fn lines() -> Vec<Vec<u8>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
@@ -51,7 +51,7 @@ fn parsers_survive_hostile_and_truncated_lines() {
 
 #[test]
 fn otlp_decoder_survives_hostile_input() {
-    use glassbox_ingest::otlp::{Signal, decode_protobuf, parse_line, spool_lines};
+    use helmlock_ingest::otlp::{Signal, decode_protobuf, parse_line, spool_lines};
     for line in lines() {
         for cut in (0..=line.len()).step_by(line.len() / 8 + 1) {
             for signal in [Signal::Traces, Signal::Logs] {

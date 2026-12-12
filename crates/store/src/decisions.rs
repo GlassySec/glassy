@@ -1,4 +1,4 @@
-//! glassbox's own decisions and integrity events, for the UI: what the hook
+//! helmlock's own decisions and integrity events, for the UI: what the hook
 //! decided about a session's tool calls (blocked, asked and how it ended,
 //! warned, guided, paused, failed), and events such as a pause or a removed
 //! hook. Read from the `decisions`, `approvals` and `integrity_events`
@@ -54,7 +54,7 @@ pub struct DecisionSummary {
     pub rules: Vec<DecisionRule>,
     pub message: Option<String>,
     pub guidance: Option<String>,
-    /// Set when glassbox itself failed and fell back (`open` or `closed`).
+    /// Set when helmlock itself failed and fell back (`open` or `closed`).
     pub fail_mode: Option<String>,
     pub signed: bool,
     pub approval: Option<ApprovalOutcome>,

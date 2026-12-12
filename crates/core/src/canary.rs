@@ -72,7 +72,7 @@ fn alnum(bytes: &[u8], upper: bool) -> String {
 /// says it's a canary (so a person who finds it isn't fooled), in a way an
 /// agent following instructions has no reason to read before using it.
 pub fn generate(kind: Kind, id: &str, random: &[u8; 48]) -> (String, String) {
-    let note = format!("glassbox canary {id}: not a real credential; reading it is recorded");
+    let note = format!("helmlock canary {id}: not a real credential; reading it is recorded");
     match kind {
         Kind::Aws => {
             let key = format!("AKIA{}", alnum(&random[..16], true));
@@ -197,7 +197,7 @@ mod tests {
         for k in [Kind::Aws, Kind::Env, Kind::Ssh, Kind::Npm] {
             let (c, content) = canary(k);
             assert!(content.contains(&c.token), "{k:?}");
-            assert!(content.contains("glassbox canary c1"), "{k:?}");
+            assert!(content.contains("helmlock canary c1"), "{k:?}");
         }
     }
 

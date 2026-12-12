@@ -35,13 +35,13 @@ fn html(status: StatusCode, body: &'static str) -> Response {
 }
 
 const NOT_BUILT: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-<title>glassbox</title></head><body><h1>glassbox</h1>\
+<title>helmlock</title></head><body><h1>helmlock</h1>\
 <p>The API is running, but this build doesn't include the web UI.</p>\
-<p>Build it with <code>pnpm -C web build</code>, then rebuild glassbox.</p></body></html>";
+<p>Build it with <code>pnpm -C web build</code>, then rebuild helmlock.</p></body></html>";
 
 const UNAUTHORIZED: &str = "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\">\
-<title>glassbox: sign-in link needed</title></head><body><h1>glassbox</h1>\
-<p>This page needs the sign-in link that <code>glassbox</code> printed in your terminal \
+<title>helmlock: sign-in link needed</title></head><body><h1>helmlock</h1>\
+<p>This page needs the sign-in link that <code>helmlock</code> printed in your terminal \
 when it started. Each launch prints a new one.</p></body></html>";
 
 pub fn unauthorized_page() -> Response {

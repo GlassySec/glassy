@@ -1,6 +1,6 @@
 //! Managed installs (Phase C, C8b): `managed.toml` and a signed copy of the
 //! organization's policy in a system directory that only an administrator
-//! can change, written by `glassbox install --managed` (usually from an
+//! can change, written by `helmlock install --managed` (usually from an
 //! MDM). When present, it pins the policy key and organization (a user's
 //! `team.json` can't override them), keeps the org floor in force even if
 //! the user deletes their cached copy or logs out, and can forbid pausing.
@@ -21,7 +21,7 @@ pub const FILE: &str = "managed.toml";
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Managed {
-    /// The team server, e.g. `https://glassbox.example.com`.
+    /// The team server, e.g. `https://helmlock.example.com`.
     #[serde(default)]
     pub server: Option<String>,
     /// The organization id.
@@ -30,7 +30,7 @@ pub struct Managed {
     /// The organization's policy key (hex Ed25519).
     #[serde(default)]
     pub policy_key: Option<String>,
-    /// Whether `glassbox pause` may suspend enforcement (default: yes).
+    /// Whether `helmlock pause` may suspend enforcement (default: yes).
     #[serde(default = "yes")]
     pub allow_pause: bool,
 }
@@ -66,11 +66,11 @@ pub fn system_dir() -> Option<PathBuf> {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
             .or_else(|| Some(PathBuf::from(r"C:\ProgramData")))
-            .map(|p| p.join("glassbox"))
+            .map(|p| p.join("helmlock"))
     } else if cfg!(target_os = "macos") {
-        Some(PathBuf::from("/Library/Application Support/glassbox"))
+        Some(PathBuf::from("/Library/Application Support/helmlock"))
     } else {
-        Some(PathBuf::from("/etc/glassbox"))
+        Some(PathBuf::from("/etc/helmlock"))
     }
 }
 
@@ -96,7 +96,7 @@ pub fn load_from(dir: &Path) -> Result<Option<Managed>, String> {
     };
     let m: Managed = toml::from_str(&text).map_err(|e| format!("{FILE}: {e}"))?;
     if let Some(k) = &m.policy_key
-        && glassbox_core::ledger::verifying_key_from_hex(k).is_none()
+        && helmlock_core::ledger::verifying_key_from_hex(k).is_none()
     {
         return Err(format!("{FILE}: policy_key isn't a valid key"));
     }
@@ -128,7 +128,7 @@ mod tests {
         );
         std::fs::write(
             tmp.path().join(FILE),
-            format!("server = \"https://glassbox.example.test\"\norg = \"acme\"\npolicy_key = \"{key}\"\nallow_pause = false\n"),
+            format!("server = \"https://helmlock.example.test\"\norg = \"acme\"\npolicy_key = \"{key}\"\nallow_pause = false\n"),
         )
         .unwrap_or_else(|e| panic!("{e}"));
         let m = load_from(tmp.path()).ok().flatten().unwrap_or_default();

@@ -1,7 +1,7 @@
 # Fuzz targets (cargo-fuzz, nightly). Not part of the workspace and never
 # published. Run: cargo +nightly fuzz run transcript_line -- -max_total_time=60
 [package]
-name = "glassbox-fuzz"
+name = "helmlock-fuzz"
 version = "0.0.0"
 edition = "2024"
 publish = false
@@ -11,9 +11,9 @@ cargo-fuzz = true
 
 [dependencies]
 libfuzzer-sys = "0.4"
-glassbox-core = { path = "../crates/core" }
-glassbox-ingest = { path = "../crates/ingest" }
-glassbox-store = { path = "../crates/store" }
+helmlock-core = { path = "../crates/core" }
+helmlock-ingest = { path = "../crates/ingest" }
+helmlock-store = { path = "../crates/store" }
 serde_json = "1"
 
 [[bin]]

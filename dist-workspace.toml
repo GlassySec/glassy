@@ -15,10 +15,12 @@ targets = ["aarch64-apple-darwin", "aarch64-unknown-linux-gnu", "x86_64-apple-da
 install-path = "CARGO_HOME"
 # Whether to install an updater program
 install-updater = false
-# The npm installer package (the command it installs is `glassbox`)
-npm-package = "glassbox-agent"
+# The npm installer package (the command it installs is `helmlock`). The
+# `@helmlock` npm scope is reserved for per-platform packages and
+# `create-helmlock` for the onboarding package (both later; MAINTAINER_TODO).
+npm-package = "helmlock"
 # Homebrew tap the release workflow updates (needs HOMEBREW_TAP_TOKEN)
-tap = "momo774/homebrew-tap"
+tap = "helmlock/homebrew-tap"
 # Publish jobs run only on a version tag pushed by a maintainer
 publish-jobs = ["homebrew", "npm"]
 # The web UI is embedded into the binary, so build it before each build job

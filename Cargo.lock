@@ -615,138 +615,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "glassbox-agent"
-version = "0.2.0"
-dependencies = [
- "anyhow",
- "clap",
- "directories",
- "glassbox-core",
- "glassbox-hooks",
- "glassbox-ingest",
- "glassbox-server",
- "glassbox-store",
- "glassbox-verify",
- "rusqlite",
- "rustls",
- "serde",
- "serde_json",
- "tempfile",
- "toml",
- "tracing",
- "tracing-subscriber",
- "ureq",
- "webpki-roots",
- "zstd",
-]
-
-[[package]]
-name = "glassbox-core"
-version = "0.2.0"
-dependencies = [
- "ed25519-dalek",
- "hex",
- "insta",
- "regex",
- "serde",
- "serde_json",
- "sha2",
- "toml",
-]
-
-[[package]]
-name = "glassbox-hooks"
-version = "0.2.0"
-dependencies = [
- "ed25519-dalek",
- "getrandom 0.4.3",
- "glassbox-core",
- "glassbox-ingest",
- "glassbox-store",
- "hex",
- "serde",
- "serde_json",
- "tempfile",
-]
-
-[[package]]
-name = "glassbox-ingest"
-version = "0.2.0"
-dependencies = [
- "directories",
- "glassbox-core",
- "insta",
- "notify",
- "rusqlite",
- "serde_json",
- "tempfile",
- "thiserror",
- "tracing",
-]
-
-[[package]]
-name = "glassbox-server"
-version = "0.2.0"
-dependencies = [
- "axum",
- "futures-util",
- "getrandom 0.4.3",
- "glassbox-core",
- "glassbox-hooks",
- "glassbox-ingest",
- "glassbox-store",
- "hex",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "thiserror",
- "tokio",
- "tower",
- "tracing",
- "ureq",
-]
-
-[[package]]
-name = "glassbox-store"
-version = "0.2.0"
-dependencies = [
- "aes-gcm",
- "argon2",
- "directories",
- "ed25519-dalek",
- "getrandom 0.4.3",
- "glassbox-core",
- "glassbox-ingest",
- "hex",
- "postgres",
- "rusqlite",
- "serde",
- "serde_json",
- "tempfile",
- "thiserror",
- "toml",
- "tracing",
- "ureq",
- "zstd",
-]
-
-[[package]]
-name = "glassbox-verify"
-version = "0.2.0"
-dependencies = [
- "ed25519-dalek",
- "glassbox-core",
- "glassbox-hooks",
- "glassbox-ingest",
- "glassbox-store",
- "hex",
- "serde_json",
- "sha2",
- "tempfile",
-]
-
-[[package]]
 name = "hashbrown"
 version = "0.17.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -769,6 +637,138 @@ name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
+name = "helmlock"
+version = "0.2.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "directories",
+ "helmlock-core",
+ "helmlock-hooks",
+ "helmlock-ingest",
+ "helmlock-server",
+ "helmlock-store",
+ "helmlock-verify",
+ "rusqlite",
+ "rustls",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "toml",
+ "tracing",
+ "tracing-subscriber",
+ "ureq",
+ "webpki-roots",
+ "zstd",
+]
+
+[[package]]
+name = "helmlock-core"
+version = "0.2.0"
+dependencies = [
+ "ed25519-dalek",
+ "hex",
+ "insta",
+ "regex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "toml",
+]
+
+[[package]]
+name = "helmlock-hooks"
+version = "0.2.0"
+dependencies = [
+ "ed25519-dalek",
+ "getrandom 0.4.3",
+ "helmlock-core",
+ "helmlock-ingest",
+ "helmlock-store",
+ "hex",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "helmlock-ingest"
+version = "0.2.0"
+dependencies = [
+ "directories",
+ "helmlock-core",
+ "insta",
+ "notify",
+ "rusqlite",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "tracing",
+]
+
+[[package]]
+name = "helmlock-server"
+version = "0.2.0"
+dependencies = [
+ "axum",
+ "futures-util",
+ "getrandom 0.4.3",
+ "helmlock-core",
+ "helmlock-hooks",
+ "helmlock-ingest",
+ "helmlock-store",
+ "hex",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "thiserror",
+ "tokio",
+ "tower",
+ "tracing",
+ "ureq",
+]
+
+[[package]]
+name = "helmlock-store"
+version = "0.2.0"
+dependencies = [
+ "aes-gcm",
+ "argon2",
+ "directories",
+ "ed25519-dalek",
+ "getrandom 0.4.3",
+ "helmlock-core",
+ "helmlock-ingest",
+ "hex",
+ "postgres",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "thiserror",
+ "toml",
+ "tracing",
+ "ureq",
+ "zstd",
+]
+
+[[package]]
+name = "helmlock-verify"
+version = "0.2.0"
+dependencies = [
+ "ed25519-dalek",
+ "helmlock-core",
+ "helmlock-hooks",
+ "helmlock-ingest",
+ "helmlock-store",
+ "hex",
+ "serde_json",
+ "sha2",
+ "tempfile",
+]
 
 [[package]]
 name = "hex"

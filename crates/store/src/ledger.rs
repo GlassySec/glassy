@@ -1,5 +1,5 @@
 //! Ledger storage: appending observations to the hash chain, signing
-//! checkpoints, and verifying both (see `glassbox_core::ledger`).
+//! checkpoints, and verifying both (see `helmlock_core::ledger`).
 //!
 //! The signing key is a 32-byte seed in `checkpoint-signing.key` next to the
 //! database (mode 0600 / a single-user ACL). Its public key is recorded in
@@ -11,8 +11,8 @@ use std::io::Write as _;
 use std::path::Path;
 
 use ed25519_dalek::SigningKey;
-use glassbox_core::ids::sha256_hex;
-use glassbox_core::ledger::{
+use helmlock_core::ids::sha256_hex;
+use helmlock_core::ledger::{
     self, ChainBreak, ChainVerifier, Checkpoint, GENESIS, LedgerRecord, RECORD_VERSION,
     StoredRecord,
 };

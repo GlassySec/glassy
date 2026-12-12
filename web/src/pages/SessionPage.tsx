@@ -213,7 +213,7 @@ function Timeline({ items, focusEvent }: { items: Item[]; focusEvent?: string | 
 /** Timeline order, remembered in the browser. Newest first by default, so a
  * live session shows its latest activity at the top. */
 export type TimelineOrder = "newest" | "oldest";
-export const ORDER_KEY = "glassbox.timeline-order";
+export const ORDER_KEY = "helmlock.timeline-order";
 
 function initialOrder(): TimelineOrder {
   try {
@@ -226,7 +226,7 @@ function initialOrder(): TimelineOrder {
 export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: string | null }) {
   const session = useQuery({ queryKey: ["session", id], queryFn: () => fetchSession(id) });
   const events = useQuery({ queryKey: ["events", id], queryFn: () => fetchAllEvents(id) });
-  // glassbox's own decisions (local mode; the team server returns none).
+  // helmlock's own decisions (local mode; the team server returns none).
   const decisions = useQuery({
     queryKey: ["decisions", id],
     queryFn: () => fetchSessionDecisions(id),
@@ -254,7 +254,7 @@ export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: strin
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <SessionHeader s={session.data} />
-      {decisions.data ? <GlassboxPanel data={decisions.data} /> : null}
+      {decisions.data ? <HelmlockPanel data={decisions.data} /> : null}
       <div className="flex flex-wrap items-center gap-3 border-b px-4 py-1.5 text-[11px] text-muted-foreground">
         <SurfaceFilter value={surface} onChange={setSurface} />
         <OrderToggle value={order} onChange={changeOrder} />
@@ -285,20 +285,20 @@ export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: strin
 }
 
 /**
- * What glassbox did in this session: its decisions, counted, the ones not
+ * What helmlock did in this session: its decisions, counted, the ones not
  * linked to an event yet, and integrity events such as a pause. Each linked
  * decision also shows on its event in the timeline.
  */
-function GlassboxPanel({ data }: { data: SessionDecisions }) {
+function HelmlockPanel({ data }: { data: SessionDecisions }) {
   const counted = decisionCounts(data.decisions);
   const unlinked = data.decisions.filter((d) => !d.event_id && describeDecision(d));
   if (!counted && !data.integrity.length) return null;
   return (
-    <section aria-label="glassbox in this session" className="space-y-1 border-b px-4 py-2 text-xs">
+    <section aria-label="helmlock in this session" className="space-y-1 border-b px-4 py-2 text-xs">
       {counted ? (
         <p className="flex items-center gap-2">
           <ShieldAlert className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
-          <span className="font-medium">glassbox in this session:</span> {counted}
+          <span className="font-medium">helmlock in this session:</span> {counted}
         </p>
       ) : null}
       {data.integrity.map((i) => (

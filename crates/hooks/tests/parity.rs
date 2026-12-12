@@ -4,12 +4,12 @@
 use std::collections::BTreeMap;
 use std::time::Instant;
 
-use glassbox_core::ids::{DedupeKey, Phase as CallPhase};
-use glassbox_core::policy::{Decision, Receipt};
-use glassbox_core::risk::RuleSet;
-use glassbox_hooks::agents::AgentKind;
-use glassbox_ingest::HookSpoolAdapter;
-use glassbox_store::{DataDir, IngestWriter, Store};
+use helmlock_core::ids::{DedupeKey, Phase as CallPhase};
+use helmlock_core::policy::{Decision, Receipt};
+use helmlock_core::risk::RuleSet;
+use helmlock_hooks::agents::AgentKind;
+use helmlock_ingest::HookSpoolAdapter;
+use helmlock_store::{DataDir, IngestWriter, Store};
 use serde_json::{Value, json};
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
@@ -35,7 +35,7 @@ fn hook_and_simulator_agree_on_pre_tool_decisions() -> R {
     let mut ts = 1_790_000_000_000_i64;
     let mut run = |p: Value| {
         ts += 1000;
-        glassbox_hooks::run_for(
+        helmlock_hooks::run_for(
             AgentKind::ClaudeCode,
             &|_| None,
             Some(&root),
@@ -101,7 +101,7 @@ fn hook_and_simulator_agree_on_pre_tool_decisions() -> R {
     for f in std::fs::read_dir(root.join("spool"))?.flatten() {
         for l in std::fs::read_to_string(f.path())?.lines() {
             if let Some(Receipt::Decision(d)) = Receipt::from_line(l.as_bytes())
-                && d.phase == glassbox_core::policy::Phase::Pre
+                && d.phase == helmlock_core::policy::Phase::Pre
                 && let Some(id) = d.call.tool_use_id.clone()
             {
                 let e = live.entry(id).or_insert(Decision::Observe);
@@ -117,7 +117,7 @@ fn hook_and_simulator_agree_on_pre_tool_decisions() -> R {
         HookSpoolAdapter::new(root.join("spool")).poll(&mut w)?;
     }
     let rules = RuleSet::load(Some(POLICY))?;
-    let sim = glassbox_store::simulate::simulate(store.conn(), &rules, None, None)?;
+    let sim = helmlock_store::simulate::simulate(store.conn(), &rules, None, None)?;
     let mut replayed: BTreeMap<String, Decision> = BTreeMap::new();
     for id in ["t1", "t2", "t3", "t4", "t5", "t6"] {
         let event = DedupeKey::Tool {

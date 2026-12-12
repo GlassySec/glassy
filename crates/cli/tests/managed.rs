@@ -8,7 +8,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use glassbox_core::org_policy::OrgPolicy;
+use helmlock_core::org_policy::OrgPolicy;
 
 type R<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
@@ -16,19 +16,19 @@ fn hexs(b: &[u8]) -> String {
     b.iter().map(|x| format!("{x:02x}")).collect()
 }
 
-fn glassbox(data: &Path, managed: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_glassbox"));
+fn helmlock(data: &Path, managed: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_helmlock"));
     let none = data.with_file_name("none");
     c.arg("--managed-dir")
         .arg(managed)
-        .env("GLASSBOX_DATA_DIR", data)
-        .env("GLASSBOX_LOG", "error")
-        .env("GLASSBOX_CLAUDE_DIR", none.join("claude"))
+        .env("HELMLOCK_DATA_DIR", data)
+        .env("HELMLOCK_LOG", "error")
+        .env("HELMLOCK_CLAUDE_DIR", none.join("claude"))
         .env("CODEX_HOME", none.join("codex"))
         .env("GEMINI_CLI_HOME", none.join("gemini"))
         .env("CURSOR_CONFIG_DIR", none.join("cursor"))
         .env("COPILOT_HOME", none.join("copilot"))
-        .env("GLASSBOX_CURSOR_USER_DIR", none.join("cursor-user"));
+        .env("HELMLOCK_CURSOR_USER_DIR", none.join("cursor-user"));
     c
 }
 
@@ -44,16 +44,16 @@ fn staged(root: &Path, system: &str) -> PathBuf {
 fn managed_dir(root: &Path) -> PathBuf {
     if cfg!(windows) {
         let pd = std::env::var("ProgramData").unwrap_or_else(|_| r"C:\ProgramData".into());
-        staged(root, &format!(r"{pd}\glassbox"))
+        staged(root, &format!(r"{pd}\helmlock"))
     } else if cfg!(target_os = "macos") {
-        staged(root, "/Library/Application Support/glassbox")
+        staged(root, "/Library/Application Support/helmlock")
     } else {
-        staged(root, "/etc/glassbox")
+        staged(root, "/etc/helmlock")
     }
 }
 
 fn hook(data: &Path, managed: &Path, cmd: &str) -> R<Output> {
-    let mut child = glassbox(data, managed)
+    let mut child = helmlock(data, managed)
         .args(["hook", "--agent", "codex"])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
@@ -74,7 +74,7 @@ fn managed_install_holds_the_floor_and_doctor_checks_it() -> R {
     let root = tmp.path().join("system");
     let data = tmp.path().join("data");
     let mdir = managed_dir(&root);
-    let org_key = glassbox_core::ledger::signing_key_from_seed(&[11u8; 32]);
+    let org_key = helmlock_core::ledger::signing_key_from_seed(&[11u8; 32]);
     let public = hexs(org_key.verifying_key().as_bytes());
     let mut doc = OrgPolicy {
         org: "acme".into(),
@@ -90,10 +90,10 @@ fn managed_install_holds_the_floor_and_doctor_checks_it() -> R {
     std::fs::write(&policy_file, serde_json::to_vec(&doc)?)?;
 
     // A policy file signed by another key is refused before anything is written.
-    let out = glassbox(&data, &mdir)
+    let out = helmlock(&data, &mdir)
         .args(["install", "--managed", "--org", "acme", "--policy-key"])
         .arg(hexs(
-            glassbox_core::ledger::signing_key_from_seed(&[12u8; 32])
+            helmlock_core::ledger::signing_key_from_seed(&[12u8; 32])
                 .verifying_key()
                 .as_bytes(),
         ))
@@ -105,12 +105,12 @@ fn managed_install_holds_the_floor_and_doctor_checks_it() -> R {
     assert!(!out.status.success());
     assert!(!root.exists(), "nothing written");
 
-    let out = glassbox(&data, &mdir)
+    let out = helmlock(&data, &mdir)
         .args([
             "install",
             "--managed",
             "--server",
-            "https://glassbox.example.test",
+            "https://helmlock.example.test",
             "--org",
             "acme",
             "--policy-key",
@@ -135,15 +135,15 @@ fn managed_install_holds_the_floor_and_doctor_checks_it() -> R {
         let pf = std::env::var("ProgramFiles").unwrap_or_else(|_| r"C:\Program Files".into());
         staged(
             &root,
-            &format!(r"{pf}\ClaudeCode\managed-settings.d\glassbox.json"),
+            &format!(r"{pf}\ClaudeCode\managed-settings.d\helmlock.json"),
         )
     } else if cfg!(target_os = "macos") {
         staged(
             &root,
-            "/Library/Application Support/ClaudeCode/managed-settings.d/glassbox.json",
+            "/Library/Application Support/ClaudeCode/managed-settings.d/helmlock.json",
         )
     } else {
-        staged(&root, "/etc/claude-code/managed-settings.d/glassbox.json")
+        staged(&root, "/etc/claude-code/managed-settings.d/helmlock.json")
     };
     let settings: serde_json::Value = serde_json::from_slice(&std::fs::read(&claude)?)?;
     assert_eq!(settings["allowManagedHooksOnly"], true);
@@ -166,7 +166,7 @@ fn managed_install_holds_the_floor_and_doctor_checks_it() -> R {
         "[decisions]\n\"secret-read.ssh\" = \"observe\"\n",
     )?;
     let other = hexs(
-        glassbox_core::ledger::signing_key_from_seed(&[13u8; 32])
+        helmlock_core::ledger::signing_key_from_seed(&[13u8; 32])
             .verifying_key()
             .as_bytes(),
     );
@@ -184,12 +184,12 @@ fn managed_install_holds_the_floor_and_doctor_checks_it() -> R {
     assert_eq!(hook(&data, &mdir, "ls -la")?.status.code(), Some(0));
 
     // Pausing is refused, and login is pinned to the managed server.
-    let out = glassbox(&data, &mdir)
+    let out = helmlock(&data, &mdir)
         .args(["pause", "--for", "10m"])
         .output()?;
     assert!(!out.status.success());
     std::fs::remove_file(data.join("team.json"))?;
-    let out = glassbox(&data, &mdir)
+    let out = helmlock(&data, &mdir)
         .args(["login", "http://127.0.0.1:9"])
         .output()?;
     assert!(!out.status.success());
@@ -201,7 +201,7 @@ fn managed_install_holds_the_floor_and_doctor_checks_it() -> R {
 
     // doctor --managed: everything present and valid; ownership is the
     // test user's, so it fails there (unless the test runs as root).
-    let out = glassbox(&data, &mdir)
+    let out = helmlock(&data, &mdir)
         .args(["doctor", "--managed"])
         .output()?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
@@ -223,7 +223,7 @@ fn managed_install_holds_the_floor_and_doctor_checks_it() -> R {
     let good = std::fs::read_to_string(mdir.join("org-policy.json"))?;
     std::fs::write(mdir.join("org-policy.json"), good.replace("block", "warn"))?;
     let text = String::from_utf8_lossy(
-        &glassbox(&data, &mdir)
+        &helmlock(&data, &mdir)
             .args(["doctor", "--managed"])
             .output()?
             .stdout,
@@ -233,7 +233,7 @@ fn managed_install_holds_the_floor_and_doctor_checks_it() -> R {
     std::fs::write(mdir.join("org-policy.json"), good)?;
 
     // Removal takes it all out again.
-    let out = glassbox(&data, &mdir)
+    let out = helmlock(&data, &mdir)
         .args(["install", "--managed", "--remove", "--system-root"])
         .arg(&root)
         .output()?;

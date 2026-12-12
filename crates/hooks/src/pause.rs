@@ -1,4 +1,4 @@
-//! `glassbox pause` / `resume`: suspend enforcement of rules for a bounded
+//! `helmlock pause` / `resume`: suspend enforcement of rules for a bounded
 //! time. Recording continues, and receipts say "would have … (paused)".
 //!
 //! The pause file carries its expiry and a MAC under a private state key,
@@ -8,8 +8,8 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use glassbox_core::ids::hmac_sha256;
-use glassbox_core::policy::{IntegrityReceipt, Receipt};
+use helmlock_core::ids::hmac_sha256;
+use helmlock_core::policy::{IntegrityReceipt, Receipt};
 use serde::{Deserialize, Serialize};
 
 use crate::{HookError, append_receipt, random_hex};
@@ -58,7 +58,7 @@ pub fn private_key(root: &Path, name: &str, create: bool) -> Result<Option<[u8; 
         }
         let dir = root.join("keys");
         std::fs::create_dir_all(&dir)?;
-        glassbox_store::paths::restrict_dir(&dir)?;
+        helmlock_store::paths::restrict_dir(&dir)?;
         // Write a complete key under a temporary name, then link it into
         // place: linking fails if another process got there first, and nobody
         // ever reads a half-written key.
@@ -72,7 +72,7 @@ pub fn private_key(root: &Path, name: &str, create: bool) -> Result<Option<[u8; 
         }
         let mut f = opts.open(&tmp)?;
         #[cfg(windows)]
-        glassbox_store::paths::restrict_file(&tmp)?;
+        helmlock_store::paths::restrict_file(&tmp)?;
         std::io::Write::write_all(&mut f, random_hex(32)?.as_bytes())?;
         drop(f);
         match std::fs::hard_link(&tmp, &path) {
@@ -94,6 +94,7 @@ pub fn private_key(root: &Path, name: &str, create: bool) -> Result<Option<[u8; 
 fn mac(key: &[u8; 32], since: i64, until: i64, reason: &str) -> String {
     hex::encode(hmac_sha256(
         key,
+        // Storage identifier from before the rename to helmlock: existing data depends on it. Never rename (docs/RENAMING.md).
         format!("glassbox-pause\0{since}\0{until}\0{reason}").as_bytes(),
     ))
 }
@@ -104,8 +105,8 @@ pub fn active(root: &Path, now: i64) -> Option<Pause> {
     let key = state_key(root, false).ok().flatten()?;
     let text = std::fs::read_to_string(pause_path(root)).ok()?;
     let f: PauseFile = serde_json::from_str(&text).ok()?;
-    let ok = glassbox_core::ids::sha256_hex(mac(&key, f.since, f.until, &f.reason).as_bytes())
-        == glassbox_core::ids::sha256_hex(f.mac.as_bytes());
+    let ok = helmlock_core::ids::sha256_hex(mac(&key, f.since, f.until, &f.reason).as_bytes())
+        == helmlock_core::ids::sha256_hex(f.mac.as_bytes());
     (ok && now < f.until && f.until - f.since <= MAX_PAUSE.as_millis() as i64).then_some(Pause {
         since: f.since,
         until: f.until,

@@ -11,9 +11,9 @@
 
 use std::collections::HashMap;
 
-use glassbox_core::Severity;
-use glassbox_store::read::{EventView, SessionSummary};
-use glassbox_store::{Error, ReadStore};
+use helmlock_core::Severity;
+use helmlock_store::read::{EventView, SessionSummary};
+use helmlock_store::{Error, ReadStore};
 use serde::Serialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -62,7 +62,7 @@ pub enum ExportError {
     #[error("session {0} not found")]
     NotFound(String),
     #[error(
-        "this build doesn't include the HTML export bundle; run `pnpm -C web build`, then rebuild glassbox"
+        "this build doesn't include the HTML export bundle; run `pnpm -C web build`, then rebuild helmlock"
     )]
     NoBundle,
     #[error("--no-redact is only available for --format json")]
@@ -123,8 +123,8 @@ pub fn load(
         version: EXPORT_VERSION,
         generator: format!(
             "{} {}",
-            glassbox_core::product::NAME,
-            glassbox_core::product::VERSION
+            helmlock_core::product::NAME,
+            helmlock_core::product::VERSION
         ),
         exported_at: now,
         redacted: !raw,
@@ -214,10 +214,10 @@ fn html(data: &ExportData) -> Result<String, ExportError> {
          <meta http-equiv=\"Content-Security-Policy\" content=\"{csp}\">\n\
          <meta name=\"referrer\" content=\"no-referrer\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>{title} · glassbox export</title>\n<style>{css}</style>\n</head>\n<body>\n\
+         <title>{title} · helmlock export</title>\n<style>{css}</style>\n</head>\n<body>\n\
          <div id=\"root\"></div>\n\
-         <noscript>This glassbox export needs JavaScript to display. The session data is in the JSON block in this file's source.</noscript>\n\
-         <script type=\"application/json\" id=\"glassbox-data\">{json}</script>\n\
+         <noscript>This helmlock export needs JavaScript to display. The session data is in the JSON block in this file's source.</noscript>\n\
+         <script type=\"application/json\" id=\"helmlock-data\">{json}</script>\n\
          <script>{js}</script>\n</body>\n</html>\n"
     ))
 }
@@ -283,7 +283,7 @@ fn markdown(data: &ExportData) -> String {
         row(
             &mut out,
             "Started",
-            glassbox_core::time::format_rfc3339_utc(t),
+            helmlock_core::time::format_rfc3339_utc(t),
         );
     }
     if let (Some(a), Some(b)) = (s.started_at, s.ended_at) {
@@ -308,7 +308,7 @@ fn markdown(data: &ExportData) -> String {
         out,
         "\n_Exported by {} on {}. {} Exit codes are best-effort._\n",
         data.generator,
-        glassbox_core::time::format_rfc3339_utc(data.exported_at),
+        helmlock_core::time::format_rfc3339_utc(data.exported_at),
         if data.redacted {
             "Secrets are redacted and long outputs are shortened previews."
         } else {
@@ -341,7 +341,7 @@ fn markdown(data: &ExportData) -> String {
         let time = e
             .get("ts")
             .and_then(Value::as_i64)
-            .map(glassbox_core::time::format_rfc3339_utc)
+            .map(helmlock_core::time::format_rfc3339_utc)
             .unwrap_or_default();
         let who = match str_field(e, "agent_id") {
             Some(a) => format!("subagent {} · ", code_span(a)),

@@ -1,4 +1,4 @@
-//! Team mode (`glassbox server`, V1 B2): the same read API and UI as local
+//! Team mode (`helmlock server`, V1 B2): the same read API and UI as local
 //! mode, for many users and organizations.
 //!
 //! - Users sign in with a password (`POST /api/v1/login`) and get an
@@ -22,16 +22,16 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode, header};
 use axum::middleware::{self, Next};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use glassbox_store::blobs::S3Blobs;
-use glassbox_store::pg::PostgresBackend;
-use glassbox_store::team::{Auth, Control, Role};
+use helmlock_store::blobs::S3Blobs;
+use helmlock_store::pg::PostgresBackend;
+use helmlock_store::team::{Auth, Control, Role};
 use serde::Deserialize;
 use serde_json::json;
 
 use crate::{AppState, NoAccess, RequestBackend, api_routes, assets, security_headers};
 
 /// Cookie holding a team login token.
-pub const COOKIE: &str = "glassbox_team";
+pub const COOKIE: &str = "helmlock_team";
 /// How long a login lasts.
 pub const LOGIN_TTL: Duration = Duration::from_secs(12 * 3600);
 /// Endpoints laptops call without a browser (no cookie, no Origin).
@@ -54,7 +54,7 @@ const FAILURE_WINDOW: Duration = Duration::from_secs(15 * 60);
 pub struct TeamConfig {
     /// libpq-style Postgres connection string.
     pub database_url: String,
-    /// The origin browsers use (`https://glassbox.example.com`). State-changing
+    /// The origin browsers use (`https://helmlock.example.com`). State-changing
     /// requests must come from it; `https://` also marks cookies `Secure`.
     pub public_origin: String,
     /// Where blobs live when not in the database (S3-compatible). Each
@@ -164,7 +164,7 @@ fn cookie_token(headers: &HeaderMap) -> Option<String> {
 
 /// Run blocking control-plane work off the async runtime.
 async fn blocking<T: Send + 'static>(
-    f: impl FnOnce() -> Result<T, glassbox_store::Error> + Send + 'static,
+    f: impl FnOnce() -> Result<T, helmlock_store::Error> + Send + 'static,
 ) -> Result<T, Response> {
     match tokio::task::spawn_blocking(f).await {
         Ok(Ok(v)) => Ok(v),
@@ -248,7 +248,7 @@ async fn scoped(State(team): State<TeamState>, mut req: Request, next: Next) -> 
         }
         // Full content is encrypted with the organization's key.
         let cipher = ctl.org_cipher(&org)?.ok_or_else(|| {
-            glassbox_store::Error::Db(format!("organization {org} has no data key"))
+            helmlock_store::Error::Db(format!("organization {org} has no data key"))
         })?;
         let mut backend = PostgresBackend::new(&t.0.cfg.database_url, &org)?
             .for_viewer(viewer)
@@ -458,7 +458,7 @@ struct DeviceCodeBody {
     name: String,
 }
 
-/// A laptop starts a login (`glassbox login`).
+/// A laptop starts a login (`helmlock login`).
 async fn device_code(State(team): State<TeamState>, body: axum::Json<DeviceCodeBody>) -> Response {
     {
         let mut s = team
@@ -500,7 +500,7 @@ async fn device_token(
     State(team): State<TeamState>,
     body: axum::Json<DeviceTokenBody>,
 ) -> Response {
-    use glassbox_store::team::DevicePoll;
+    use helmlock_store::team::DevicePoll;
     let t = team.clone();
     let code = body.device_code.clone();
     match blocking(move || t.0.control.poll_device(&code)).await {
@@ -530,7 +530,7 @@ fn bearer(headers: &HeaderMap) -> Option<String> {
         .map(|v| v.trim().to_owned())
 }
 
-/// `glassbox logout`: revoke the calling device's token.
+/// `helmlock logout`: revoke the calling device's token.
 async fn device_logout(State(team): State<TeamState>, headers: HeaderMap) -> Response {
     let Some(token) = bearer(&headers) else {
         return json_error(StatusCode::UNAUTHORIZED, "unauthorized");
@@ -547,7 +547,7 @@ async fn device_logout(State(team): State<TeamState>, headers: HeaderMap) -> Res
 async fn signed_in(
     team: &TeamState,
     headers: &HeaderMap,
-) -> Result<glassbox_store::team::Login, Response> {
+) -> Result<helmlock_store::team::Login, Response> {
     let Some(token) = cookie_token(headers) else {
         return Err(json_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     };
@@ -656,12 +656,12 @@ async fn revoke_device(
 /// Largest sync upload accepted.
 pub const MAX_SYNC_BODY: usize = 48 * 1024 * 1024;
 
-/// A laptop uploads a batch (`glassbox sync`). The device token decides
+/// A laptop uploads a batch (`helmlock sync`). The device token decides
 /// the user and organization; nothing in the batch can choose them.
 async fn sync_upload(
     State(team): State<TeamState>,
     headers: HeaderMap,
-    body: axum::Json<glassbox_store::sync::Batch>,
+    body: axum::Json<helmlock_store::sync::Batch>,
 ) -> Response {
     let Some(token) = bearer(&headers) else {
         return json_error(StatusCode::UNAUTHORIZED, "unauthorized");
@@ -674,11 +674,11 @@ async fn sync_upload(
             return Ok(None);
         };
         let cipher = ctl.org_cipher(&dev.org_id)?.ok_or_else(|| {
-            glassbox_store::Error::Db(format!("organization {} has no data key", dev.org_id))
+            helmlock_store::Error::Db(format!("organization {} has no data key", dev.org_id))
         })?;
-        let db = glassbox_store::pg::PgDb::connect(&t.0.cfg.database_url, &dev.org_id)?
+        let db = helmlock_store::pg::PgDb::connect(&t.0.cfg.database_url, &dev.org_id)?
             .with_cipher(cipher);
-        match glassbox_store::sync::ingest(&db, &batch, &dev.user_id, &dev.device_id) {
+        match helmlock_store::sync::ingest(&db, &batch, &dev.user_id, &dev.device_id) {
             Ok(mut stats) => {
                 // Alerts and exports, in the background.
                 let findings = std::mem::take(&mut stats.new_findings);
@@ -694,7 +694,7 @@ async fn sync_upload(
                 Ok(Some(Ok((dev.org_id, stats))))
             }
             // Validation problems are the client's; report them.
-            Err(glassbox_store::Error::Db(m)) if m.starts_with("sync:") => Ok(Some(Err(m))),
+            Err(helmlock_store::Error::Db(m)) if m.starts_with("sync:") => Ok(Some(Err(m))),
             Err(e) => Err(e),
         }
     })
@@ -746,7 +746,7 @@ async fn directory(State(team): State<TeamState>, headers: HeaderMap) -> Respons
 async fn device_of(
     team: &TeamState,
     headers: &HeaderMap,
-) -> Result<glassbox_store::team::DeviceLogin, Response> {
+) -> Result<helmlock_store::team::DeviceLogin, Response> {
     let Some(token) = bearer(headers) else {
         return Err(json_error(StatusCode::UNAUTHORIZED, "unauthorized"));
     };
@@ -757,7 +757,7 @@ async fn device_of(
     }
 }
 
-/// The organization's policy key, which `glassbox login` pins.
+/// The organization's policy key, which `helmlock login` pins.
 async fn policy_key(State(team): State<TeamState>, headers: HeaderMap) -> Response {
     let dev = match device_of(&team, &headers).await {
         Ok(d) => d,
@@ -770,7 +770,7 @@ async fn policy_key(State(team): State<TeamState>, headers: HeaderMap) -> Respon
         Ok(key) => axum::Json(json!({
             "org": dev.org_id,
             "public_key": key,
-            "fingerprint": glassbox_core::org_policy::key_fingerprint(&key),
+            "fingerprint": helmlock_core::org_policy::key_fingerprint(&key),
         }))
         .into_response(),
     }
@@ -799,7 +799,7 @@ struct ExemptionBody {
     reason: String,
 }
 
-/// `glassbox exempt request`: a developer asks for an exemption; an admin
+/// `helmlock exempt request`: a developer asks for an exemption; an admin
 /// grants or denies it.
 async fn exemption_request(
     State(team): State<TeamState>,
@@ -829,7 +829,7 @@ async fn exemption_request(
     {
         Ok(Ok(id)) => (StatusCode::CREATED, axum::Json(json!({ "id": id }))).into_response(),
         // Validation messages are written for the requester.
-        Ok(Err(glassbox_store::Error::Db(m))) if !m.starts_with("postgres") => {
+        Ok(Err(helmlock_store::Error::Db(m))) if !m.starts_with("postgres") => {
             json_error(StatusCode::BAD_REQUEST, &m)
         }
         _ => json_error(StatusCode::INTERNAL_SERVER_ERROR, "server error"),
@@ -838,11 +838,11 @@ async fn exemption_request(
 
 // ---- team approvals (Phase C, C8b) -----------------------------------------
 
-/// A laptop's `glassbox up` forwards a team approval request.
+/// A laptop's `helmlock up` forwards a team approval request.
 async fn device_approval_request(
     State(team): State<TeamState>,
     headers: HeaderMap,
-    body: axum::Json<glassbox_core::approval::Request>,
+    body: axum::Json<helmlock_core::approval::Request>,
 ) -> Response {
     let dev = match device_of(&team, &headers).await {
         Ok(d) => d,
@@ -865,12 +865,12 @@ async fn device_approval_request(
                 t.0.cfg.allow_private_destinations,
             );
         }
-        Ok::<_, glassbox_store::Error>(())
+        Ok::<_, helmlock_store::Error>(())
     })
     .await;
     match res {
         Ok(Ok(())) => StatusCode::CREATED.into_response(),
-        Ok(Err(glassbox_store::Error::Db(m))) if m.starts_with("approval:") => {
+        Ok(Err(helmlock_store::Error::Db(m))) if m.starts_with("approval:") => {
             json_error(StatusCode::BAD_REQUEST, &m)
         }
         _ => json_error(StatusCode::INTERNAL_SERVER_ERROR, "server error"),
@@ -933,9 +933,9 @@ async fn team_approvals(State(team): State<TeamState>, headers: HeaderMap) -> Re
 
 #[derive(Deserialize)]
 struct TeamAnswerBody {
-    verdict: glassbox_core::approval::Verdict,
+    verdict: helmlock_core::approval::Verdict,
     #[serde(default)]
-    scope: glassbox_core::approval::Scope,
+    scope: helmlock_core::approval::Scope,
     #[serde(default)]
     window_minutes: Option<i64>,
     /// `navigator.webdriver` in the answering browser.
@@ -977,7 +977,7 @@ async fn team_approval_answer(
             b.window_minutes.map(|m| m.saturating_mul(60_000)),
         )?;
         ctl.log_access(&org, &uid, &format!("approval-{}", b.verdict.as_str()), &id)?;
-        Ok::<_, glassbox_store::Error>(a)
+        Ok::<_, helmlock_store::Error>(a)
     })
     .await;
     match res {
@@ -988,7 +988,7 @@ async fn team_approval_answer(
             "until": a.until,
         }))
         .into_response(),
-        Ok(Err(glassbox_store::Error::Db(m))) if m.starts_with("approval:") => {
+        Ok(Err(helmlock_store::Error::Db(m))) if m.starts_with("approval:") => {
             json_error(StatusCode::CONFLICT, m.trim_start_matches("approval: "))
         }
         _ => json_error(StatusCode::INTERNAL_SERVER_ERROR, "server error"),

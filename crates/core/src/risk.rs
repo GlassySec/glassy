@@ -117,7 +117,7 @@ struct RuleDef {
     #[serde(default)]
     context: Option<ContextConds>,
     /// Who asks when the rule asks (Phase C, C3): `native` (default),
-    /// `glassbox` or `team`.
+    /// `helmlock` or `team`.
     #[serde(default)]
     ask_via: Option<crate::policy::AskVia>,
 }
@@ -399,7 +399,7 @@ fn rule_policy(def: &RuleDef, o: Option<&DecisionOverride>) -> Result<RulePolicy
         decision,
         phase,
         message: message
-            .unwrap_or_else(|| format!("glassbox policy: {} (rule {}).", def.title, def.id)),
+            .unwrap_or_else(|| format!("helmlock policy: {} (rule {}).", def.title, def.id)),
         guidance: guidance.unwrap_or_default(),
         ask_via,
     })
@@ -715,8 +715,8 @@ impl RuleSet {
             })
     }
 
-    /// Who asks for an `ask` matched by these rules: `glassbox` if any of
-    /// them that asks wants glassbox (or the team), else the agent's own
+    /// Who asks for an `ask` matched by these rules: `helmlock` if any of
+    /// them that asks wants helmlock (or the team), else the agent's own
     /// prompt.
     pub fn ask_via(&self, ids: &[String]) -> crate::policy::AskVia {
         use crate::policy::AskVia;
@@ -838,14 +838,14 @@ fn is_url(s: &str) -> bool {
     l.starts_with("http://") || l.starts_with("https://")
 }
 
-/// The operands a command may open or contact. glassbox's own read-only
+/// The operands a command may open or contact. helmlock's own read-only
 /// queries name a file or text to *ask about*, not to open:
-/// `glassbox policy test --read ~/.ssh/id_rsa` and `glassbox search .env`
+/// `helmlock policy test --read ~/.ssh/id_rsa` and `helmlock search .env`
 /// read nothing, so they don't count as touching those paths (found in a
 /// hands-on test). `--payload FILE` is read, so it still counts.
 fn touched_operands(c: &shell::SimpleCommand) -> Vec<String> {
     let w = |i: usize| c.words.get(i).map(String::as_str);
-    let ours = matches!(w(0), Some("glassbox" | "blackbox"));
+    let ours = w(0).is_some_and(crate::product::is_product_name);
     let query =
         ours && (w(1) == Some("search") || (w(1) == Some("policy") && w(2) == Some("test")));
     if !query {
@@ -996,7 +996,7 @@ fn context_detail(
                     .iter()
                     .find(|s| ctx.destinations.is_empty() || !dest.contains_key(&s.kind))?;
                 detail.push_str(&format!(
-                    " It sends a {} to a destination glassbox can't check.",
+                    " It sends a {} to a destination helmlock can't check.",
                     secret.kind
                 ));
             }
@@ -1535,17 +1535,17 @@ mod tests {
     fn shell_commands() {
         let cases: &[(&str, &[&str])] = &[
             ("cat ~/.ssh/id_rsa", &["secret-read.ssh"]),
-            // glassbox's own queries only ask about a path, except a payload
+            // helmlock's own queries only ask about a path, except a payload
             // file, which they read.
-            ("glassbox policy test --read ~/.ssh/id_rsa", &[]),
-            ("glassbox policy test 'cat ~/.ssh/id_rsa'", &[]),
-            ("glassbox search id_rsa .env", &[]),
+            ("helmlock policy test --read ~/.ssh/id_rsa", &[]),
+            ("helmlock policy test 'cat ~/.ssh/id_rsa'", &[]),
+            ("helmlock search id_rsa .env", &[]),
             (
-                "glassbox policy test --payload ~/.ssh/id_rsa",
+                "helmlock policy test --payload ~/.ssh/id_rsa",
                 &["secret-read.ssh"],
             ),
             (
-                "glassbox policy test --read x; cat ~/.ssh/id_rsa",
+                "helmlock policy test --read x; cat ~/.ssh/id_rsa",
                 &["secret-read.ssh"],
             ),
             ("cat ~/.ssh/id_rsa.pub", &[]),

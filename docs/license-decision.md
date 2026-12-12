@@ -5,7 +5,7 @@ _Status: **decided 2026-12-04: Apache-2.0 for everything** (DECISIONS #104). Thi
 ## Context
 
 - Everything is Apache-2.0 today: the local tool and every crate.
-- V1 adds `glassbox server`, a self-hostable team server in the **same binary and codebase**.
+- V1 adds `helmlock server`, a self-hostable team server in the **same binary and codebase**.
 - The model is "free and unlimited for individuals and teams". Possible future enterprise features (SSO, SCIM, report packs, a witness service, a hosted cloud) are explicitly out of scope for V1.
 
 ## The options
@@ -21,11 +21,11 @@ _Status: **decided 2026-12-04: Apache-2.0 for everything** (DECISIONS #104). Thi
 | Trust signal for a security tool | Very permissive and easy to audit | Also open and auditable; signals "won't be closed off" |
 | Similar projects | Apache-2.0/MIT: OpenTelemetry, Langfuse (MIT core) | AGPL: Grafana, Loki, Mattermost (server), Plausible |
 
-## What matters most for glassbox
+## What matters most for helmlock
 
 1. **The goal is adoption by teams that self-host.** AGPL's main cost lands exactly there: legal reviews and AGPL bans in companies.
-2. **The single binary.** With an AGPL server, the `glassbox` binary everyone installs (including local-only users) contains AGPL code unless the server is a separate binary. A separate binary (`glassbox-server`) would avoid that, but it contradicts "same binary".
-3. **The hosted-cloud risk is real but not immediate.** A big provider hosting glassbox-as-a-service is a concern for later. A license can be tightened for *future* versions (with a CLA, or because only the original authors hold copyright). It can't be loosened retroactively in a way that undoes the protection, and it can't be tightened retroactively for code already released.
+2. **The single binary.** With an AGPL server, the `helmlock` binary everyone installs (including local-only users) contains AGPL code unless the server is a separate binary. A separate binary (`helmlock-server`) would avoid that, but it contradicts "same binary".
+3. **The hosted-cloud risk is real but not immediate.** A big provider hosting helmlock-as-a-service is a concern for later. A license can be tightened for *future* versions (with a CLA, or because only the original authors hold copyright). It can't be loosened retroactively in a way that undoes the protection, and it can't be tightened retroactively for code already released.
 
 ## Recommendation (for discussion)
 

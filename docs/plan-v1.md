@@ -2,11 +2,11 @@
 
 _Status: approved; **Phase A (V0, A1–A10) done** 2026-12-03 (0.2.0, unpublished; DECISIONS #92–#102). **Phase B waits** for the decisions in "Open decisions" and the B0 threat model._
 
-V1 turns glassbox from a single-user local tool into a free, open-source, self-hostable team platform for agent security and audit. Local use stays exactly as it is today. It's the same codebase, UI, event schema and security model throughout, with security first.
+V1 turns helmlock from a single-user local tool into a free, open-source, self-hostable team platform for agent security and audit. Local use stays exactly as it is today. It's the same codebase, UI, event schema and security model throughout, with security first.
 
 ## Positioning
 
-glassbox **proves what agents did, flags what matters, and explains why it happened.**
+helmlock **proves what agents did, flags what matters, and explains why it happened.**
 
 - It is **not a session viewer or usage/cost dashboard.** Many local `npx` viewers exist for that, such as claude-view, Agentlytics, AgentsView and ccsight.
 - It is **not an observability or eval tool for improving agents,** like Phoenix, Langfuse or LangSmith.
@@ -79,7 +79,7 @@ Sources were checked on 2026-12-03. Agent transcript formats are undocumented an
 
 ```
  local (unchanged by default)                         team server (opt-in, Phase B)
- adapters: claude_code, claude_hook, codex, gemini,   glassbox server (same binary)
+ adapters: claude_code, claude_hook, codex, gemini,   helmlock server (same binary)
    cursor (cli+ide), otlp receiver (127.0.0.1)          axum API + the same React UI
         │ Observations                                  auth (local accounts; Auth trait)
         ▼                                               orgs / projects / roles, access log
@@ -89,11 +89,11 @@ Sources were checked on 2026-12-03. Agent transcript formats are undocumented an
    search index → ledger                                envelope encryption (per-org data key)
         │                                               alerts (Slack/webhook), exports (OTLP/webhook)
         ├─► local UI/API (127.0.0.1)                    retention jobs
-        └─► sync outbox (only after `glassbox login`) ──TLS──►
+        └─► sync outbox (only after `helmlock login`) ──TLS──►
 ```
 
 - **One binary.**
-  - `glassbox server` is a separate subcommand.
+  - `helmlock server` is a separate subcommand.
   - Local mode never listens beyond `127.0.0.1` and never needs an account.
   - Local mode doesn't get slower: new enrichment is measured against the v0.1 import benchmark.
 - **Storage trait** (`crates/store`), with `EventStore`, `BlobStore`, `LedgerStore` and `SearchIndex` documented in `docs/storage.md` so others can add backends:
@@ -127,8 +127,8 @@ These come with migration 0004 onwards and `docs/event-schema.md` v2.
 
 ## Compliance wording
 
-- glassbox provides **evidence**: a finding is "relevant to SOC 2 CC8.1". It never says "compliant" or "violation".
-- `docs/controls.md` and the UI carry the disclaimer: *glassbox provides evidence; whether controls are met is determined by an auditor.*
+- helmlock provides **evidence**: a finding is "relevant to SOC 2 CC8.1". It never says "compliant" or "violation".
+- `docs/controls.md` and the UI carry the disclaimer: *helmlock provides evidence; whether controls are met is determined by an auditor.*
 
 ## Threat model (summary)
 
@@ -191,8 +191,8 @@ The full `docs/threat-model.md` is written in milestone B0, before any server co
 |---|---|---|
 | B0 | `docs/threat-model.md` and the license decision: **done 2026-12-04** (DECISIONS #104) | Approved |
 | B1 | Storage traits; SQLite unchanged; Postgres; S3-compatible blobs; `docs/storage.md`. **Done** (B1a #105, B1b #107, B1c #108) | The same suite passes on SQLite and Postgres |
-| B2 | `glassbox server`: local accounts, orgs, projects, roles (owner/admin/member), `Auth` trait (SSO-ready, not built), envelope encryption, row-level security, access log, retention. **B2a done** (accounts, orgs, roles, projects, RLS visibility, access log: #109); **B2b done** (encryption at rest: #112); **B2c done** (retention: #113) | Tenant-isolation tests pass; org deletion destroys its key |
-| B3 | `glassbox login [--server URL]` / `logout`: browser device-authorization flow (RFC 8628), per-device credential. **Done** (#114, #115) | Login, revoke and logout tested end to end |
+| B2 | `helmlock server`: local accounts, orgs, projects, roles (owner/admin/member), `Auth` trait (SSO-ready, not built), envelope encryption, row-level security, access log, retention. **B2a done** (accounts, orgs, roles, projects, RLS visibility, access log: #109); **B2b done** (encryption at rest: #112); **B2c done** (retention: #113) | Tenant-isolation tests pass; org deletion destroys its key |
+| B3 | `helmlock login [--server URL]` / `logout`: browser device-authorization flow (RFC 8628), per-device credential. **Done** (#114, #115) | Login, revoke and logout tested end to end |
 | B4 | Sync: **done** (#116, #117: redacted upload, cursor, idempotent, owned, per-device chain checks). A client outbox with redaction before upload (fingerprints, never values); at-least-once delivery with idempotent ingest (dedupe keys); backoff; bounded local disk; per-device chain-continuity checks | Offline then online loses nothing; gaps and breaks are flagged |
 | B5 | Team UI: team security overview, org-wide search, filters by developer/project/agent/surface/control, team risk feed, causal chain. **Done** (#119, #121: sign-in, org switcher, computers, access log, all pages scoped, developer and project filters) | e2e against the compose stack |
 | B6 | Alerts (Slack, generic webhook; secret exposure and high-confidence injection) and exports (OTLP and webhooks, with trace/span ids and control tags). **Done** (#120) | Alert reaches a test Slack webhook; export reaches a test OTLP collector |
@@ -236,7 +236,7 @@ Each is justified when it's added (CLAUDE.md rule 2) and recorded in DECISIONS.
 
 SSO/SAML, SCIM, auditor-ready compliance report packs, the external witness service, fleet-wide policy enforcement, billing, a hosted cloud.
 
-**Future idea (not planned):** a launcher mode (`glassbox <agent> [-- args]`) that starts the agent inside glassbox for per-run capture, optional sandboxing and network visibility, without proxying model traffic. Its name and command shape will be revisited.
+**Future idea (not planned):** a launcher mode (`helmlock <agent> [-- args]`) that starts the agent inside helmlock for per-run capture, optional sandboxing and network visibility, without proxying model traffic. Its name and command shape will be revisited.
 
 ## Open decisions (needed before Phase B)
 
@@ -248,7 +248,7 @@ SSO/SAML, SCIM, auditor-ready compliance report packs, the external witness serv
 
 ## Definition of done for V1
 
-- The default home screen is the security overview, and a new user understands within five seconds that glassbox is a security tool.
+- The default home screen is the security overview, and a new user understands within five seconds that helmlock is a security tool.
 - Clicking a risky event shows its causal chain back to the input that triggered it, tested with a synthetic prompt-injection fixture.
 - **Prompt injection:** detection flags the synthetic fixtures with the expected confidence and links them into the causal chain. The false-positive rate is measured on benign fixtures and documented.
 - **Secret exposure:** tracking flags a synthetic "secret read → secret sent in curl" as high severity, and no secret values appear in the database, index, UI, exports or synced data.
@@ -257,7 +257,7 @@ SSO/SAML, SCIM, auditor-ready compliance report packs, the external witness serv
 - **Agents:** Codex, Cursor and Gemini CLI sessions import and replay as well as Claude Code's.
 - **SDK agents:** an SDK-based agent sending OTel traces shows up in the same UI.
 - **Event model:** every event has `trace_id`, `span_id` and `surface`, and validates against the published JSON Schema.
-- **Team server:** `docker compose up` starts it with Postgres and MinIO. Two laptops run `glassbox login`, record sessions, and both appear on the server within seconds. Going offline and coming back loses nothing.
+- **Team server:** `docker compose up` starts it with Postgres and MinIO. Two laptops run `helmlock login`, record sessions, and both appear on the server within seconds. Going offline and coming back loses nothing.
 - **Tamper checks:** modifying or deleting a record on the client or the server is detected and shown.
 - **Tenant isolation:** the isolation tests pass.
 - **Alerts and exports:** an alert fires to a Slack webhook on a risky action, and exporting to an OTLP destination works.

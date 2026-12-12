@@ -1,4 +1,4 @@
-//! `glassbox install`: put glassbox's hooks into each agent's own config
+//! `helmlock install`: put helmlock's hooks into each agent's own config
 //! (Phase C, C1b), so policy decides before tool calls in every supported
 //! agent. Claude Code uses `setup.rs` (unchanged rules: only our entries,
 //! idempotent, backed up, atomic, refuses invalid JSON); the same rules
@@ -18,7 +18,7 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value, json};
 
-use crate::setup::{HookOptions, Plan, is_glassbox_hook};
+use crate::setup::{HookOptions, Plan, is_helmlock_hook};
 
 /// An agent `install` can configure.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -97,8 +97,8 @@ pub fn config_file(t: Target) -> Option<PathBuf> {
         Target::ClaudeCode => dir.join("settings.json"),
         Target::Codex | Target::Cursor => dir.join("hooks.json"),
         Target::Gemini => dir.join("settings.json"),
-        // Copilot reads every file in `hooks/`: glassbox has its own.
-        Target::Copilot => dir.join("hooks").join("glassbox.json"),
+        // Copilot reads every file in `hooks/`: helmlock has its own.
+        Target::Copilot => dir.join("hooks").join("helmlock.json"),
     })
 }
 
@@ -112,7 +112,7 @@ pub fn command_for(exe_command: &str, t: Target) -> String {
 }
 
 /// [`command_for`] with the absolute data directory pinned, so an agent's
-/// environment (`GLASSBOX_DATA_DIR` in a project's settings) can't point
+/// environment (`HELMLOCK_DATA_DIR` in a project's settings) can't point
 /// the hook at another policy.
 pub fn pinned_command(exe_command: &str, t: Target, data_dir: &std::path::Path) -> String {
     format!(
@@ -122,7 +122,7 @@ pub fn pinned_command(exe_command: &str, t: Target, data_dir: &std::path::Path) 
     )
 }
 
-/// Seconds an agent allows the hook; glassbox decides within 2 s.
+/// Seconds an agent allows the hook; helmlock decides within 2 s.
 pub const TIMEOUT_SECS: u64 = 10;
 
 /// Pre-tool events (those that enforce) per agent; the rest only record.
@@ -183,7 +183,7 @@ fn handler(t: Target, command: &str, pre: bool, opts: &HookOptions) -> Value {
         }
         // Gemini: milliseconds; named, so `doctor` can find it by name.
         Target::Gemini => {
-            json!({ "type": "command", "name": "glassbox", "command": command, "timeout": secs * 1000 })
+            json!({ "type": "command", "name": "helmlock", "command": command, "timeout": secs * 1000 })
         }
         // Copilot: one command per shell; PowerShell needs `&` to run a
         // quoted path. A crash fails closed natively; there's no switch.
@@ -194,7 +194,7 @@ fn handler(t: Target, command: &str, pre: bool, opts: &HookOptions) -> Value {
     }
 }
 
-/// Install (`command: Some`) or remove (`None`) glassbox's hooks in an
+/// Install (`command: Some`) or remove (`None`) helmlock's hooks in an
 /// agent's parsed config. Pure, idempotent; never touches other hooks.
 #[cfg(test)]
 pub fn apply(
@@ -251,7 +251,7 @@ pub fn apply_opts(
             ["command", "bash"].iter().any(|k| {
                 h.get(*k)
                     .and_then(Value::as_str)
-                    .is_some_and(is_glassbox_hook)
+                    .is_some_and(is_helmlock_hook)
             })
         };
         match t {
@@ -312,14 +312,14 @@ pub fn apply_opts(
 pub fn after_install_note(t: Target) -> Option<&'static str> {
     match t {
         Target::Codex => Some(
-            "Codex runs new or changed hooks only after you review them: open Codex and approve the glassbox hook in /hooks.",
+            "Codex runs new or changed hooks only after you review them: open Codex and approve the helmlock hook in /hooks.",
         ),
         Target::Gemini => Some(
             "Gemini CLI loads hooks at startup and skips them in folders you haven't trusted; restart Gemini CLI.",
         ),
         Target::Cursor => Some("Cursor reloads hooks automatically."),
         Target::Copilot => Some(
-            "Copilot CLI loads hooks at startup: restart it. It also runs hooks from a repository's .claude/settings*.json; glassbox records those under Claude Code.",
+            "Copilot CLI loads hooks at startup: restart it. It also runs hooks from a repository's .claude/settings*.json; helmlock records those under Claude Code.",
         ),
         Target::ClaudeCode => None,
     }
@@ -330,18 +330,80 @@ pub fn after_install_note(t: Target) -> Option<&'static str> {
 /// rule enforces (C2); a pre-tool timeout long enough to wait for an
 /// approval once a rule asks (C3).
 pub fn hook_options() -> HookOptions {
-    let Ok(dir) = glassbox_store::DataDir::resolve() else {
+    let Ok(dir) = helmlock_store::DataDir::resolve() else {
         return HookOptions::default();
     };
-    let rules = glassbox_hooks::load_policy(dir.root(), 0).rules;
+    let rules = helmlock_hooks::load_policy(dir.root(), 0).rules;
     HookOptions {
         fail_closed: rules.policies().any(|(_, p, _)| p.decision.prevents()),
-        sync_context: rules.needs_context(glassbox_core::policy::Phase::Pre),
+        sync_context: rules.needs_context(helmlock_core::policy::Phase::Pre),
         pre_timeout: rules.asks().then(|| rules.approvals().hook_timeout_secs()),
     }
 }
 
-/// `glassbox install [--agent …] [--dry-run] [--remove]`.
+/// Hook files an earlier name wrote under its own file name. Copilot CLI
+/// reads every file in `hooks/`, so an old `glassbox.json` would keep
+/// running the old hook next to the new one.
+pub fn legacy_files(t: Target) -> Vec<PathBuf> {
+    match (t, config_dir(t)) {
+        (Target::Copilot, Some(dir)) => helmlock_core::product::LEGACY_NAMES
+            .iter()
+            .map(|n| dir.join("hooks").join(format!("{n}.json")))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// Take an earlier name's hook entries out of `path`, deleting the file if
+/// nothing else is left in it. Files without such entries are left alone.
+/// Returns what was done, for the user.
+pub fn retire_legacy(
+    t: Target,
+    path: &std::path::Path,
+    dry_run: bool,
+    stamp: &str,
+) -> anyhow::Result<Option<String>> {
+    if !path.exists() {
+        return Ok(None);
+    }
+    let mut v = crate::setup::read_settings(path).map_err(anyhow::Error::msg)?;
+    let plan = match t {
+        Target::ClaudeCode => crate::setup::apply_opts(&mut v, None, &HookOptions::default()),
+        _ => apply_opts(t, &mut v, None, &HookOptions::default()),
+    }
+    .map_err(anyhow::Error::msg)?;
+    if plan.is_empty() {
+        return Ok(None);
+    }
+    let left = v.as_object().is_some_and(|o| {
+        o.iter().any(|(k, val)| match k.as_str() {
+            "version" => false,
+            "hooks" => val.as_object().is_some_and(|h| {
+                h.values()
+                    .any(|e| e.as_array().is_none_or(|a| !a.is_empty()))
+            }),
+            _ => true,
+        })
+    });
+    if dry_run {
+        return Ok(Some(format!(
+            "would remove the old hooks in {}",
+            path.display()
+        )));
+    }
+    if left {
+        crate::setup::write_settings(path, &v, stamp)?;
+        Ok(Some(format!(
+            "removed the old hooks from {}",
+            path.display()
+        )))
+    } else {
+        std::fs::remove_file(path)?;
+        Ok(Some(format!("removed the old {}", path.display())))
+    }
+}
+
+/// `helmlock install [--agent …] [--dry-run] [--remove]`.
 pub fn run(
     agents: Vec<Target>,
     dry_run: bool,
@@ -372,17 +434,27 @@ pub fn run(
         hook_options()
     };
     let fail_closed = opts.fail_closed;
-    let data_root = glassbox_store::DataDir::resolve()
-        .context("can't determine glassbox's data directory")?
+    let data_root = helmlock_store::DataDir::resolve()
+        .context("can't determine helmlock's data directory")?
         .root()
         .to_path_buf();
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0);
-    let stamp = glassbox_core::time::format_rfc3339_utc(now).replace(['-', ':'], "");
+    let stamp = helmlock_core::time::format_rfc3339_utc(now).replace(['-', ':'], "");
     let mut failed = false;
     for t in targets {
+        for old in legacy_files(t) {
+            match retire_legacy(t, &old, dry_run, &stamp) {
+                Ok(Some(done)) => println!("{}: {done}.", t.label()),
+                Ok(None) => {}
+                Err(e) => {
+                    eprintln!("{} ({}): {e:#}", t.label(), old.display());
+                    failed = true;
+                }
+            }
+        }
         let Some(path) = config_file(t) else {
             eprintln!("{}: can't find its config directory; skipped", t.label());
             continue;
@@ -461,7 +533,7 @@ pub fn run(
     }
     if fail_closed && !dry_run {
         println!(
-            "Your policy asks or blocks, so pre-tool hooks fail closed where the agent supports it (a broken glassbox install blocks instead of silently allowing). Re-run `glassbox install` after changing that."
+            "Your policy asks or blocks, so pre-tool hooks fail closed where the agent supports it (a broken helmlock install blocks instead of silently allowing). Re-run `helmlock install` after changing that."
         );
     }
     Ok(if failed {
@@ -471,7 +543,7 @@ pub fn run(
     })
 }
 
-/// The glassbox hook command already in an agent's hooks, if any.
+/// The helmlock hook command already in an agent's hooks, if any.
 fn installed_command(v: &Value) -> Option<String> {
     match v {
         Value::Object(m) => ["command", "bash"]
@@ -479,7 +551,7 @@ fn installed_command(v: &Value) -> Option<String> {
             .find_map(|k| {
                 m.get(*k)
                     .and_then(Value::as_str)
-                    .filter(|c| is_glassbox_hook(c))
+                    .filter(|c| is_helmlock_hook(c))
                     .map(str::to_owned)
             })
             .or_else(|| m.values().find_map(installed_command)),
@@ -491,18 +563,18 @@ fn installed_command(v: &Value) -> Option<String> {
 /// After the policy changed (`policy set`, `policy preset`): bring the
 /// hooks already installed in each agent in line with it (the pre-tool
 /// timeout, fail-closed, synchronous context hooks), keeping the binary and
-/// data directory they run. Agents without glassbox's hooks are left alone.
+/// data directory they run. Agents without helmlock's hooks are left alone.
 /// Returns one line per agent changed, and whether any agent has them.
 pub fn refresh() -> (Vec<String>, bool) {
     let opts = hook_options();
-    let data_root = glassbox_store::DataDir::resolve()
+    let data_root = helmlock_store::DataDir::resolve()
         .ok()
         .map(|d| d.root().to_path_buf());
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
         .unwrap_or(0);
-    let stamp = glassbox_core::time::format_rfc3339_utc(now).replace(['-', ':'], "");
+    let stamp = helmlock_core::time::format_rfc3339_utc(now).replace(['-', ':'], "");
     let mut lines = Vec::new();
     let mut any = false;
     for t in Target::ALL {
@@ -526,7 +598,7 @@ pub fn refresh() -> (Vec<String>, bool) {
             Ok(p) => p,
             Err(e) => {
                 lines.push(format!(
-                    "{}: couldn't update its hooks ({e}); run `glassbox install`",
+                    "{}: couldn't update its hooks ({e}); run `helmlock install`",
                     t.label()
                 ));
                 continue;
@@ -554,7 +626,7 @@ pub fn refresh() -> (Vec<String>, bool) {
                 ));
             }
             Err(e) => lines.push(format!(
-                "{}: couldn't update its hooks ({e}); run `glassbox install`",
+                "{}: couldn't update its hooks ({e}); run `helmlock install`",
                 t.label()
             )),
         }
@@ -569,7 +641,7 @@ struct Written {
     config: PathBuf,
     /// The backup `install` took (none: the file didn't exist).
     backup: Option<PathBuf>,
-    /// The file exactly as glassbox wrote it.
+    /// The file exactly as helmlock wrote it.
     content: String,
 }
 
@@ -587,7 +659,7 @@ fn record_written(
     let Ok(content) = std::fs::read_to_string(config) else {
         return;
     };
-    // Keep the first backup: it's the file before glassbox ever touched it.
+    // Keep the first backup: it's the file before helmlock ever touched it.
     let backup = std::fs::read(written_path(root, t))
         .ok()
         .and_then(|b| serde_json::from_slice::<Written>(&b).ok())
@@ -598,7 +670,7 @@ fn record_written(
         content,
     };
     let path = written_path(root, t);
-    if glassbox_store::DataDir::at(root).ensure().is_ok()
+    if helmlock_store::DataDir::at(root).ensure().is_ok()
         && let Some(dir) = path.parent()
         && std::fs::create_dir_all(dir).is_ok()
         && let Ok(bytes) = serde_json::to_vec_pretty(&w)
@@ -625,7 +697,7 @@ fn line_diff(a: &str, b: &str) -> String {
     out
 }
 
-/// `glassbox uninstall [--agent …] [--dry-run] [--restore-backup]`.
+/// `helmlock uninstall [--agent …] [--dry-run] [--restore-backup]`.
 pub fn uninstall(
     agents: Vec<Target>,
     dry_run: bool,
@@ -634,7 +706,7 @@ pub fn uninstall(
     if !restore {
         return run(agents, dry_run, true);
     }
-    let root = glassbox_store::DataDir::resolve()?.root().to_path_buf();
+    let root = helmlock_store::DataDir::resolve()?.root().to_path_buf();
     let targets: Vec<Target> = if agents.is_empty() {
         Target::ALL.to_vec()
     } else {
@@ -655,7 +727,7 @@ pub fn uninstall(
         let current = std::fs::read_to_string(&w.config).unwrap_or_default();
         if current != w.content {
             println!(
-                "{}: {} changed since glassbox installed its hooks, so it wasn't restored. Changes:\n{}Run `glassbox uninstall --agent {}` to remove only glassbox's entries instead.",
+                "{}: {} changed since helmlock installed its hooks, so it wasn't restored. Changes:\n{}Run `helmlock uninstall --agent {}` to remove only helmlock's entries instead.",
                 t.label(),
                 w.config.display(),
                 line_diff(&w.content, &current),
@@ -678,7 +750,7 @@ pub fn uninstall(
         }
         match &w.backup {
             Some(b) => {
-                let tmp = w.config.with_extension("glassbox-restore.tmp");
+                let tmp = w.config.with_extension("helmlock-restore.tmp");
                 std::fs::copy(b, &tmp)?;
                 std::fs::rename(&tmp, &w.config)?;
                 println!(
@@ -691,7 +763,7 @@ pub fn uninstall(
             None => {
                 std::fs::remove_file(&w.config)?;
                 println!(
-                    "{}: removed {} (glassbox created it)",
+                    "{}: removed {} (helmlock created it)",
                     t.label(),
                     w.config.display()
                 );
@@ -711,7 +783,7 @@ pub fn uninstall(
 mod tests {
     use super::*;
 
-    const CMD: &str = "\"/opt/bin/glassbox\" hook";
+    const CMD: &str = "\"/opt/bin/helmlock\" hook";
 
     #[test]
     fn codex_install_is_idempotent_keeps_others_and_sets_fail_closed_only_when_enforcing()
@@ -728,7 +800,7 @@ mod tests {
             "others kept"
         );
         let ours = &c["hooks"]["PreToolUse"][1]["hooks"][0];
-        assert_eq!(ours["command"], "\"/opt/bin/glassbox\" hook --agent codex");
+        assert_eq!(ours["command"], "\"/opt/bin/helmlock\" hook --agent codex");
         assert!(ours.get("onFailure").is_none(), "observe only: fail open");
         assert!(
             apply(Target::Codex, &mut c, Some(&cmd), false)?.is_empty(),
@@ -766,7 +838,7 @@ mod tests {
         assert_eq!(c["version"], 1);
         assert_eq!(
             c["hooks"]["beforeShellExecution"][0]["command"],
-            "\"/opt/bin/glassbox\" hook --agent cursor"
+            "\"/opt/bin/helmlock\" hook --agent cursor"
         );
         assert_eq!(c["hooks"]["beforeShellExecution"][0]["failClosed"], true);
         assert!(c["hooks"]["postToolUse"][0].get("failClosed").is_none());
@@ -784,7 +856,7 @@ mod tests {
         let ours = &c["hooks"]["BeforeTool"][1]["hooks"][0];
         assert_eq!(
             (ours["name"].as_str(), ours["timeout"].as_u64()),
-            (Some("glassbox"), Some(10_000))
+            (Some("helmlock"), Some(10_000))
         );
         assert!(
             ours.get("onFailure").is_none(),
@@ -812,12 +884,12 @@ mod tests {
 
     #[test]
     fn recognizes_agent_hook_commands() {
-        assert!(is_glassbox_hook("\"/opt/bin/glassbox\" hook --agent codex"));
-        assert!(is_glassbox_hook("/opt/bin/glassbox hook"));
-        assert!(is_glassbox_hook(
-            "/opt/bin/glassbox hook --agent codex --data-dir \"/x y/data\""
+        assert!(is_helmlock_hook("\"/opt/bin/helmlock\" hook --agent codex"));
+        assert!(is_helmlock_hook("/opt/bin/helmlock hook"));
+        assert!(is_helmlock_hook(
+            "/opt/bin/helmlock hook --agent codex --data-dir \"/x y/data\""
         ));
-        assert!(!is_glassbox_hook("./other hook --agent codex"));
+        assert!(!is_helmlock_hook("./other hook --agent codex"));
     }
     #[test]
     fn copilot_install_writes_its_own_flat_hooks_file() -> Result<(), String> {

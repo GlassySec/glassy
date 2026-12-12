@@ -35,7 +35,7 @@ pub const RECORD_VERSION: u64 = 1;
 pub struct LedgerRecord {
     pub v: u64,
     pub seq: u64,
-    /// When glassbox ingested it (ms since the epoch).
+    /// When helmlock ingested it (ms since the epoch).
     pub ts: i64,
     /// `transcript`, `hook`, …
     pub source: String,

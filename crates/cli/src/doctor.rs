@@ -1,8 +1,8 @@
-//! `glassbox doctor`: is everything set up and healthy?
+//! `helmlock doctor`: is everything set up and healthy?
 
 use std::path::Path;
 
-use glassbox_store::{DataDir, Store};
+use helmlock_store::{DataDir, Store};
 
 use crate::install::{self, Target};
 use crate::integrity::{self, HookState};
@@ -78,7 +78,7 @@ fn data_dir_checks(dir: &DataDir, out: &mut Vec<Check>) {
     if !root.exists() {
         out.push(warn(
             format!("Data directory {} doesn't exist yet", root.display()),
-            "Run `glassbox` or `glassbox import` to create it.",
+            "Run `helmlock` or `helmlock import` to create it.",
         ));
         return;
     }
@@ -117,7 +117,7 @@ fn database_checks(dir: &DataDir, now: i64, out: &mut Vec<Check>) {
     if !dir.db_path().exists() {
         out.push(warn(
             "No database yet",
-            "Run `glassbox` or `glassbox import`.",
+            "Run `helmlock` or `helmlock import`.",
         ));
         return;
     }
@@ -126,7 +126,7 @@ fn database_checks(dir: &DataDir, now: i64, out: &mut Vec<Check>) {
         Err(e) => {
             out.push(fail(
                 format!("Database can't be opened: {e}"),
-                "Run `glassbox import` (it upgrades the schema).",
+                "Run `helmlock import` (it upgrades the schema).",
             ));
             return;
         }
@@ -163,7 +163,7 @@ fn database_checks(dir: &DataDir, now: i64, out: &mut Vec<Check>) {
     if last.is_empty() {
         out.push(warn(
             "Nothing has been ingested yet",
-            "Use Claude Code, then run `glassbox`.",
+            "Use Claude Code, then run `helmlock`.",
         ));
     }
     for (source, ts) in last {
@@ -172,7 +172,7 @@ fn database_checks(dir: &DataDir, now: i64, out: &mut Vec<Check>) {
 }
 
 fn transcript_checks(out: &mut Vec<Check>) {
-    match glassbox_ingest::ClaudeCodeAdapter::from_env() {
+    match helmlock_ingest::ClaudeCodeAdapter::from_env() {
         Some(a) if a.root().is_dir() => {
             let n = a.transcript_files().len();
             out.push(ok(format!(
@@ -182,11 +182,11 @@ fn transcript_checks(out: &mut Vec<Check>) {
         }
         Some(a) => out.push(warn(
             format!("No Claude Code transcripts at {}", a.root().display()),
-            "Use Claude Code at least once (or set GLASSBOX_CLAUDE_DIR).",
+            "Use Claude Code at least once (or set HELMLOCK_CLAUDE_DIR).",
         )),
         None => out.push(warn(
             "Can't find your home directory",
-            "Set GLASSBOX_CLAUDE_DIR.",
+            "Set HELMLOCK_CLAUDE_DIR.",
         )),
     }
 }
@@ -207,7 +207,7 @@ fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
     let Some(path) = settings else {
         out.push(warn(
             "Can't locate Claude Code settings",
-            "Pass --settings to `glassbox setup claude-code`.",
+            "Pass --settings to `helmlock setup claude-code`.",
         ));
         return;
     };
@@ -230,15 +230,15 @@ fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
                 .flatten()
                 .flat_map(|e| e["hooks"].as_array().into_iter().flatten())
                 .filter_map(|h| h["command"].as_str())
-                .filter(|c| setup::is_glassbox_hook(c))
+                .filter(|c| setup::is_helmlock_hook(c))
                 .map(str::to_owned)
                 .collect::<Vec<_>>()
         })
         .collect();
     if commands.is_empty() {
         out.push(warn(
-            format!("The glassbox hook isn't installed ({})", path.display()),
-            "Optional: `glassbox install` (or `glassbox setup claude-code`) makes live updates faster and lets policy decide before tool calls. Transcripts are imported either way.",
+            format!("The helmlock hook isn't installed ({})", path.display()),
+            "Optional: `helmlock install` (or `helmlock setup claude-code`) makes live updates faster and lets policy decide before tool calls. Transcripts are imported either way.",
         ));
         return;
     }
@@ -250,17 +250,17 @@ fn hook_checks(settings: Option<&Path>, exe: &Path, out: &mut Vec<Check>) {
         if !prog_path.is_absolute() {
             out.push(warn(
                 format!("Hook command {cmd:?} relies on PATH"),
-                "Run `glassbox install` to pin the full path.",
+                "Run `helmlock install` to pin the full path.",
             ));
         } else if !is_executable(prog_path) {
             out.push(fail(
                 format!("Hook points to {prog}, which doesn't exist or isn't executable"),
-                "Run `glassbox doctor --fix` to point it at this binary.",
+                "Run `helmlock doctor --fix` to point it at this binary.",
             ));
         } else if setup::simplify(prog_path) != setup::simplify(exe) {
             out.push(warn(
                 format!("Hook runs {prog}, not this binary ({})", exe.display()),
-                "Run `glassbox install` from the copy you want to use.",
+                "Run `helmlock install` from the copy you want to use.",
             ));
         } else {
             out.push(ok(format!(
@@ -301,17 +301,17 @@ pub fn integrity_checks(
             HookState::NotInstalled if watched => {
                 out.push(fail(
                     format!(
-                        "{label}: glassbox's hooks were removed from {}",
+                        "{label}: helmlock's hooks were removed from {}",
                         cfg.display()
                     ),
-                    "Run `glassbox doctor --fix` (or `glassbox install`).",
+                    "Run `helmlock doctor --fix` (or `helmlock install`).",
                 ));
                 fix.push(t);
             }
             HookState::NotInstalled => {}
             HookState::Unreadable(e) => out.push(fail(
                 format!("{label}: {e}"),
-                "Fix the file (a backup may exist next to it), then `glassbox doctor --fix`.",
+                "Fix the file (a backup may exist next to it), then `helmlock doctor --fix`.",
             )),
             HookState::Installed {
                 missing,
@@ -323,11 +323,11 @@ pub fn integrity_checks(
                     fine = false;
                     out.push(fail(
                         format!(
-                            "{label}: glassbox's hook is missing for {} ({})",
+                            "{label}: helmlock's hook is missing for {} ({})",
                             missing.join(", "),
                             cfg.display()
                         ),
-                        "Run `glassbox doctor --fix`.",
+                        "Run `helmlock doctor --fix`.",
                     ));
                     fix.push(t);
                 }
@@ -338,17 +338,17 @@ pub fn integrity_checks(
                             "{label}: hooks are switched off: {why} in {}",
                             file.display()
                         ),
-                        "Remove that setting (glassbox never changes it for you).",
+                        "Remove that setting (helmlock never changes it for you).",
                     ));
                 }
                 if !stale.is_empty() && missing.is_empty() {
                     fine = false;
                     out.push(warn(
                         format!(
-                            "{label}: hook entries differ from what `glassbox install` writes now ({})",
+                            "{label}: hook entries differ from what `helmlock install` writes now ({})",
                             stale.join(", ")
                         ),
-                        "Run `glassbox doctor --fix` (another binary, an older install, or a policy that now blocks).",
+                        "Run `helmlock doctor --fix` (another binary, an older install, or a policy that now blocks).",
                     ));
                     fix.push(t);
                 }
@@ -357,8 +357,8 @@ pub fn integrity_checks(
                 }
                 if is_default && !watched && fine {
                     out.push(warn(
-                        format!("{label}: hooks aren't watched yet (installed by an older glassbox)"),
-                        "Run `glassbox install` once to start watching them for removal (and, in Claude Code, for tool calls that skip them).",
+                        format!("{label}: hooks aren't watched yet (installed by an older helmlock)"),
+                        "Run `helmlock install` once to start watching them for removal (and, in Claude Code, for tool calls that skip them).",
                     ));
                 }
             }
@@ -368,7 +368,7 @@ pub fn integrity_checks(
 }
 
 fn spool_checks(dir: &DataDir, out: &mut Vec<Check>) {
-    let spool = glassbox_ingest::HookSpoolAdapter::new(dir.spool_dir());
+    let spool = helmlock_ingest::HookSpoolAdapter::new(dir.spool_dir());
     let files = spool.spool_files();
     if files.is_empty() {
         return;
@@ -387,7 +387,7 @@ fn spool_checks(dir: &DataDir, out: &mut Vec<Check>) {
     if pending > 0 {
         out.push(warn(
             format!("{pending} bytes of hook data are waiting in the spool"),
-            "They're imported the next time `glassbox` (or `glassbox import`) runs.",
+            "They're imported the next time `helmlock` (or `helmlock import`) runs.",
         ));
     } else {
         out.push(ok(format!(
@@ -397,7 +397,7 @@ fn spool_checks(dir: &DataDir, out: &mut Vec<Check>) {
     }
 }
 
-/// Other agents whose history glassbox will read (informational).
+/// Other agents whose history helmlock will read (informational).
 fn other_agent_checks(out: &mut Vec<Check>) {
     let names = crate::agents::OtherAgents::detect().names();
     out.push(ok(if names.is_empty() {
@@ -426,7 +426,7 @@ pub fn run(
     for (id, why) in crate::sinks::paused(dir.root()) {
         out.push(fail(
             format!("SIEM sink {id} is paused: {why}"),
-            format!("Fix it in sinks.toml; delivery resumes when its settings change (`glassbox sinks test {id}`)."),
+            format!("Fix it in sinks.toml; delivery resumes when its settings change (`helmlock sinks test {id}`)."),
         ));
     }
     spool_checks(dir, &mut out);
@@ -448,7 +448,7 @@ mod tests {
     #[test]
     fn hook_checks_cover_missing_stale_and_current() -> std::io::Result<()> {
         let dir = tempfile::tempdir()?;
-        let exe = dir.path().join("glassbox");
+        let exe = dir.path().join("helmlock");
         std::fs::write(&exe, "")?;
         #[cfg(unix)]
         {
@@ -475,7 +475,7 @@ mod tests {
 
         let mut s = serde_json::json!({});
         // Absolute on every OS (a bare `/…` path isn't absolute on Windows).
-        let gone = dir.path().join("gone").join("glassbox");
+        let gone = dir.path().join("gone").join("helmlock");
         let _ = setup::apply(&mut s, Some(&format!("\"{}\" hook", gone.display())));
         std::fs::write(&settings, s.to_string())?;
         let mut out = Vec::new();
@@ -486,9 +486,9 @@ mod tests {
     #[test]
     fn hook_program_reads_quoted_and_pinned_commands() {
         assert_eq!(
-            hook_program("\"/opt/glass box/glassbox\" hook --data-dir \"/tmp/d\""),
-            "/opt/glass box/glassbox"
+            hook_program("\"/opt/helm lock/helmlock\" hook --data-dir \"/tmp/d\""),
+            "/opt/helm lock/helmlock"
         );
-        assert_eq!(hook_program("glassbox hook --agent codex"), "glassbox");
+        assert_eq!(hook_program("helmlock hook --agent codex"), "helmlock");
     }
 }

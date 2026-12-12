@@ -1,4 +1,4 @@
-//! `glassbox canary add|list|remove` (Phase C, C9): decoy credential files.
+//! `helmlock canary add|list|remove` (Phase C, C9): decoy credential files.
 //! Reading one is a critical `canary.read` finding; sending its value is
 //! `canary.sent`. Both observe by default like every rule; set them to
 //! `block` to stop the action. Nothing phones home.
@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use clap::Subcommand;
-use glassbox_core::canary::{Canary, Kind};
-use glassbox_store::DataDir;
+use helmlock_core::canary::{Canary, Kind};
+use helmlock_store::DataDir;
 
 #[derive(Debug, Subcommand)]
 pub enum CanaryCmd {
@@ -21,7 +21,7 @@ pub enum CanaryCmd {
         #[arg(long)]
         path: Option<PathBuf>,
     },
-    /// The canaries glassbox watches.
+    /// The canaries helmlock watches.
     List,
     /// Stop watching a canary and delete its file.
     Remove { id: String },
@@ -38,7 +38,7 @@ pub fn run(cmd: CanaryCmd) -> anyhow::Result<ExitCode> {
     let dir = DataDir::resolve()?;
     dir.ensure()?;
     let root = dir.root();
-    let mut canaries = glassbox_store::canary::load(root);
+    let mut canaries = helmlock_store::canary::load(root);
     match cmd {
         CanaryCmd::Add { kind, path } => {
             let kind = match kind.as_deref() {
@@ -58,12 +58,12 @@ pub fn run(cmd: CanaryCmd) -> anyhow::Result<ExitCode> {
             } else {
                 std::env::current_dir()?.join(path)
             };
-            let random = glassbox_hooks::random_bytes(48).map_err(|e| anyhow::anyhow!("{e}"))?;
+            let random = helmlock_hooks::random_bytes(48).map_err(|e| anyhow::anyhow!("{e}"))?;
             let random: [u8; 48] = random
                 .try_into()
                 .map_err(|_| anyhow::anyhow!("randomness"))?;
-            let id = format!("can_{}", &glassbox_core::ids::sha256_hex(&random)[..12]);
-            let (content, token) = glassbox_core::canary::generate(kind, &id, &random);
+            let id = format!("can_{}", &helmlock_core::ids::sha256_hex(&random)[..12]);
+            let (content, token) = helmlock_core::canary::generate(kind, &id, &random);
             if let Some(parent) = path.parent() {
                 std::fs::create_dir_all(parent)?;
             }
@@ -86,16 +86,16 @@ pub fn run(cmd: CanaryCmd) -> anyhow::Result<ExitCode> {
                 token,
                 created: now_ms(),
             });
-            glassbox_store::canary::save(root, &canaries)?;
+            helmlock_store::canary::save(root, &canaries)?;
             println!(
-                "Canary {id} written to {}.\nReading it is a critical finding (canary.read); sending its value is canary.sent. To stop either, run `glassbox policy set canary.read block`.",
+                "Canary {id} written to {}.\nReading it is a critical finding (canary.read); sending its value is canary.sent. To stop either, run `helmlock policy set canary.read block`.",
                 path.display()
             );
             Ok(ExitCode::SUCCESS)
         }
         CanaryCmd::List => {
             if canaries.is_empty() {
-                println!("No canaries. Add one with `glassbox canary add`.");
+                println!("No canaries. Add one with `helmlock canary add`.");
             }
             for c in &canaries {
                 println!("{}  {:?}  {}", c.id, c.kind, c.path);
@@ -107,11 +107,11 @@ pub fn run(cmd: CanaryCmd) -> anyhow::Result<ExitCode> {
                 anyhow::bail!("no canary {id}");
             };
             let c = canaries.remove(pos);
-            // Delete the file only if it's still the canary glassbox wrote.
+            // Delete the file only if it's still the canary helmlock wrote.
             if std::fs::read_to_string(&c.path).is_ok_and(|t| t.contains(&c.token)) {
                 std::fs::remove_file(&c.path)?;
             }
-            glassbox_store::canary::save(root, &canaries)?;
+            helmlock_store::canary::save(root, &canaries)?;
             println!("Removed canary {id}.");
             Ok(ExitCode::SUCCESS)
         }

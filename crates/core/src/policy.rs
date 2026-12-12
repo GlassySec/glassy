@@ -1,8 +1,8 @@
-//! Decisions before an action (Phase C, C1): what glassbox does when a rule
+//! Decisions before an action (Phase C, C1): what helmlock does when a rule
 //! matches, how several matches combine, and the receipt every decision
 //! leaves behind (`docs/plan-phase-c.md`).
 //!
-//! Pure logic. The hook runtime (`glassbox-hooks`) evaluates rules with
+//! Pure logic. The hook runtime (`helmlock-hooks`) evaluates rules with
 //! [`crate::risk::RuleSet`] and turns the matches into a [`Verdict`] here,
 //! so the hook, the importer and (later) the simulator can never disagree.
 
@@ -157,14 +157,14 @@ pub struct RulePolicy {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum AskVia {
-    /// The agent's own prompt where it has one, glassbox otherwise.
+    /// The agent's own prompt where it has one, helmlock otherwise.
     #[default]
     Native,
-    /// Always glassbox (`glassbox up`, the Approvals page,
-    /// `glassbox approve`), even where the agent could prompt: answers are
+    /// Always helmlock (`helmlock up`, the Approvals page,
+    /// `helmlock approve`), even where the agent could prompt: answers are
     /// then signed and attributed.
-    Glassbox,
-    /// The team server (C8); until then, the same as `glassbox`.
+    Helmlock,
+    /// The team server (C8); until then, the same as `helmlock`.
     Team,
 }
 
@@ -365,7 +365,7 @@ pub enum Receipt {
 /// One step in an approval's life (Phase C, C3): `requested` (the hook
 /// asked), `answered` (a person answered), `used` (an approval let an
 /// action through), `timed_out` (the hook stopped waiting and denied),
-/// `refused` (no way to ask: glassbox isn't running, or too many pending).
+/// `refused` (no way to ask: helmlock isn't running, or too many pending).
 /// Signed like `ask` and `block` decisions.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ApprovalReceipt {

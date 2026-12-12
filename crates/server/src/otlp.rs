@@ -3,10 +3,10 @@
 //!
 //! The receiver only decodes and appends to the OTLP spool
 //! (`<data>/spool/otlp/`); the normal import turns spool lines into events
-//! (`glassbox_ingest::otlp`). Requests that a web page could send are
+//! (`helmlock_ingest::otlp`). Requests that a web page could send are
 //! refused: any request with an `Origin` header (browsers always send one
 //! on cross-origin POSTs), any content type other than OTLP's, and bodies
-//! over [`MAX_BODY_BYTES`](glassbox_ingest::otlp::MAX_BODY_BYTES).
+//! over [`MAX_BODY_BYTES`](helmlock_ingest::otlp::MAX_BODY_BYTES).
 
 use std::net::{Ipv4Addr, SocketAddr, TcpListener};
 use std::path::PathBuf;
@@ -19,7 +19,7 @@ use axum::extract::{DefaultBodyLimit, State};
 use axum::http::{HeaderMap, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::post;
-use glassbox_ingest::otlp::{self, MAX_BODY_BYTES, Signal};
+use helmlock_ingest::otlp::{self, MAX_BODY_BYTES, Signal};
 
 #[derive(Clone)]
 struct Spool(Arc<PathBuf>);
@@ -118,7 +118,7 @@ async fn ingest(signal: Signal, spool: Spool, headers: HeaderMap, body: Bytes) -
         let name = format!("otlp-{day}.jsonl");
         let deadline = Instant::now() + Duration::from_secs(2);
         for line in lines {
-            glassbox_ingest::hook::append_line(&dir, &name, &line, deadline)?;
+            helmlock_ingest::hook::append_line(&dir, &name, &line, deadline)?;
         }
         Ok(())
     })
@@ -188,7 +188,7 @@ pub fn start(spool_dir: PathBuf, port: u16) -> std::io::Result<Receiver> {
         .enable_time()
         .build()?;
     let thread = std::thread::Builder::new()
-        .name("glassbox-otlp".into())
+        .name("helmlock-otlp".into())
         .spawn(move || {
             rt.block_on(async move {
                 let Ok(listener) = tokio::net::TcpListener::from_std(listener) else {

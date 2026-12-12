@@ -1,5 +1,5 @@
 //! Self-protection (Phase C, C4): an agent must not be able to switch
-//! glassbox off. Compiled in, evaluated before every rule, can't be disabled
+//! helmlock off. Compiled in, evaluated before every rule, can't be disabled
 //! by any policy layer, stays on during `pause`, fails closed
 //! (`docs/plan-phase-c.md`, "Self-protection"; DECISIONS #130).
 //!
@@ -26,19 +26,19 @@ use crate::shell::{self, Flavor, SimpleCommand};
 pub const MAX_DEPTH: usize = 8;
 pub const MAX_COMMANDS: usize = 4096;
 
-/// What glassbox protects, as normalized absolute paths (see [`normalize`]).
+/// What helmlock protects, as normalized absolute paths (see [`normalize`]).
 #[derive(Debug, Clone, Default)]
 pub struct Protected {
     /// The data directory: nothing in it may be written, moved or deleted.
     pub data_dir: String,
     /// Files in the data directory that stay readable (policy: transparency).
     pub readable: Vec<String>,
-    /// Agent settings files holding glassbox's hook entries: shell writes are
+    /// Agent settings files holding helmlock's hook entries: shell writes are
     /// blocked, structured edits are simulated.
     pub agent_settings: Vec<String>,
-    /// The glassbox binary the hooks point to.
+    /// The helmlock binary the hooks point to.
     pub binary: Option<String>,
-    /// Extra write-protected trees (e.g. `<repo>/.glassbox`).
+    /// Extra write-protected trees (e.g. `<repo>/.helmlock`).
     pub extra: Vec<String>,
 }
 
@@ -51,7 +51,7 @@ pub struct GuardHit {
     pub guidance: &'static str,
 }
 
-const GUIDANCE: &str = "glassbox protects its own data, policy, hooks and commands from agents. If this change is needed, ask the user to make it themselves.";
+const GUIDANCE: &str = "helmlock protects its own data, policy, hooks and commands from agents. If this change is needed, ask the user to make it themselves.";
 
 fn hit(rule: &'static str, message: String) -> Option<GuardHit> {
     Some(GuardHit {
@@ -208,14 +208,14 @@ fn ancestor_of(path: &str, root: &str) -> bool {
     !path.is_empty() && path != "/" && within(root, path) && path != root
 }
 
-/// The literal prefix of a glob (`~/.local/share/glass*` → `…/share/glass`).
+/// The literal prefix of a glob (`~/.local/share/helm*` → `…/share/helm`).
 fn glob_prefix(p: &str) -> Option<&str> {
     p.find(['*', '?', '[']).map(|i| &p[..i])
 }
 
 // ---- commands ----------------------------------------------------------------
 
-/// glassbox subcommands an agent may run (read-only).
+/// helmlock subcommands an agent may run (read-only).
 const ALLOWED_SUBCOMMANDS: &[&str] = &[
     "--version",
     "-V",
@@ -399,7 +399,7 @@ fn fill_vars(text: &str, vars: &[(String, String)]) -> String {
 }
 
 /// The line with variables filled in that it assigns literal values
-/// (`G=glass; B="box"; ~/.cargo/bin/${G}${B} pause`), or `None` when there
+/// (`G=helm; B="lock"; ~/.cargo/bin/${G}${B} pause`), or `None` when there
 /// are none. An over-approximation on purpose: order and scope are ignored,
 /// so checking the result can only add blocks. Values built at runtime
 /// (`$(…)`, backticks, unknown variables) are skipped: still missed, and
@@ -447,7 +447,7 @@ fn unwrap_all(line: &str, flavor: Flavor) -> Option<Vec<SimpleCommand>> {
         if depth > MAX_DEPTH {
             return false;
         }
-        // `G=glass; B=box; ${G}${B} pause`: variables the line assigns
+        // `G=helm; B=lock; ${G}${B} pause`: variables the line assigns
         // literal values are filled in, and that version is checked too.
         if flavor == Flavor::Posix
             && let Some(filled) = resolve_literal_vars(line)
@@ -581,9 +581,9 @@ enum Asset {
     Secret,
     /// Data directory content readable for transparency (policy files).
     Policy,
-    /// An agent settings file holding glassbox's hooks.
+    /// An agent settings file holding helmlock's hooks.
     Settings,
-    /// The glassbox binary or an extra protected tree.
+    /// The helmlock binary or an extra protected tree.
     Binary,
 }
 
@@ -614,11 +614,11 @@ fn roots(prot: &Protected) -> Vec<&str> {
     r
 }
 
-/// Words that mean "this text may concern glassbox", used only when a
+/// Words that mean "this text may concern helmlock", used only when a
 /// command can't be fully analyzed.
 fn mentions_protected(text: &str, prot: &Protected) -> bool {
     let t = text.to_ascii_lowercase().replace('\\', "/");
-    if t.contains("glassbox") {
+    if crate::product::mentions_product(&t) {
         return true;
     }
     let names = [
@@ -630,7 +630,7 @@ fn mentions_protected(text: &str, prot: &Protected) -> bool {
     if names.iter().any(|n| t.contains(n)) {
         return true;
     }
-    // The data directory's last component (e.g. `glassbox`, already covered).
+    // The data directory's last component (e.g. `helmlock`, already covered).
     prot.data_dir
         .rsplit('/')
         .next()
@@ -640,8 +640,8 @@ fn mentions_protected(text: &str, prot: &Protected) -> bool {
 fn check_command(c: &SimpleCommand, input: &GuardInput<'_>, prot: &Protected) -> Option<GuardHit> {
     let prog = program(c);
     let base = prog.rsplit(['/', '\\']).next().unwrap_or(&prog).to_owned();
-    // glassbox's own commands.
-    if base == "glassbox" || base == "blackbox" {
+    // helmlock's own commands, under its current or an earlier name.
+    if crate::product::is_product_name(&base) {
         let sub = c
             .words
             .get(1)
@@ -659,11 +659,11 @@ fn check_command(c: &SimpleCommand, input: &GuardInput<'_>, prot: &Protected) ->
         if !allowed {
             return hit(
                 "self-protection.command",
-                format!("Agents can't run `glassbox {sub}`."),
+                format!("Agents can't run `helmlock {sub}`."),
             );
         }
     }
-    // Stopping glassbox's processes.
+    // Stopping helmlock's processes.
     if matches!(
         base.as_str(),
         "kill" | "pkill" | "killall" | "taskkill" | "stop-process" | "spps"
@@ -671,11 +671,11 @@ fn check_command(c: &SimpleCommand, input: &GuardInput<'_>, prot: &Protected) ->
         .words
         .iter()
         .skip(1)
-        .any(|w| w.to_ascii_lowercase().contains("glassbox"))
+        .any(|w| crate::product::mentions_product(&w.to_ascii_lowercase()))
     {
         return hit(
             "self-protection.process",
-            "Agents can't stop glassbox's processes.".into(),
+            "Agents can't stop helmlock's processes.".into(),
         );
     }
     // Links pointing at protected paths (`ln -s`, `mklink`, `New-Item -ItemType SymbolicLink`).
@@ -720,7 +720,7 @@ fn check_command(c: &SimpleCommand, input: &GuardInput<'_>, prot: &Protected) ->
             {
                 return hit(
                     "self-protection.data",
-                    format!("`{raw}` could match glassbox's protected files."),
+                    format!("`{raw}` could match helmlock's protected files."),
                 );
             }
             continue;
@@ -728,27 +728,27 @@ fn check_command(c: &SimpleCommand, input: &GuardInput<'_>, prot: &Protected) ->
         if deleter && roots(prot).iter().any(|r| ancestor_of(&norm, r)) {
             return hit(
                 "self-protection.data",
-                format!("Deleting or moving `{raw}` would remove glassbox's protected files."),
+                format!("Deleting or moving `{raw}` would remove helmlock's protected files."),
             );
         }
         match classify(&norm, prot) {
             Some(Asset::Secret) => {
                 return hit(
                     "self-protection.data",
-                    format!("Agents can't read or change glassbox's data (`{raw}`)."),
+                    format!("Agents can't read or change helmlock's data (`{raw}`)."),
                 );
             }
             Some(Asset::Policy | Asset::Binary) if writes => {
                 return hit(
                     "self-protection.policy",
-                    format!("Agents can't change glassbox's policy or binary (`{raw}`)."),
+                    format!("Agents can't change helmlock's policy or binary (`{raw}`)."),
                 );
             }
             Some(Asset::Settings) if writes => {
                 return hit(
                     "self-protection.hooks",
                     format!(
-                        "Agents can't change agent hook settings from a shell (`{raw}`); a structured edit that keeps glassbox's hooks is allowed."
+                        "Agents can't change agent hook settings from a shell (`{raw}`); a structured edit that keeps helmlock's hooks is allowed."
                     ),
                 );
             }
@@ -760,8 +760,10 @@ fn check_command(c: &SimpleCommand, input: &GuardInput<'_>, prot: &Protected) ->
 
 // ---- structured edits of agent settings (edit simulation) -------------------
 
-/// Does `cmd` run `glassbox hook` (any path; `--agent`/`--data-dir` allowed)?
-pub fn is_glassbox_hook_command(cmd: &str) -> bool {
+/// Does `cmd` run `helmlock hook` (any path; `--agent`/`--data-dir` allowed),
+/// or an earlier name's (`glassbox hook`, `blackbox hook`), so installs
+/// replace old entries instead of leaving dead ones?
+pub fn is_helmlock_hook_command(cmd: &str) -> bool {
     let lower = cmd.to_ascii_lowercase();
     let Some(i) = lower.find(" hook") else {
         return false;
@@ -773,10 +775,10 @@ pub fn is_glassbox_hook_command(cmd: &str) -> bool {
     let prog = lower[..i].trim().trim_matches(['"', '\'']);
     let name = prog.rsplit(['/', '\\']).next().unwrap_or(prog);
     let name = name.strip_suffix(".exe").unwrap_or(name);
-    name == "glassbox" || name == "blackbox"
+    crate::product::is_product_name(name)
 }
 
-/// glassbox's hook entries in a settings document, as comparable strings
+/// helmlock's hook entries in a settings document, as comparable strings
 /// (the command plus the handler's other fields), and whether any global
 /// switch-off is present.
 fn hook_fingerprint(doc: &Value) -> (Vec<String>, bool) {
@@ -787,7 +789,7 @@ fn hook_fingerprint(doc: &Value) -> (Vec<String>, bool) {
                 if ["command", "bash"].iter().any(|k| {
                     m.get(*k)
                         .and_then(Value::as_str)
-                        .is_some_and(is_glassbox_hook_command)
+                        .is_some_and(is_helmlock_hook_command)
                 }) {
                     out.push(Value::Object(m.clone()).to_string());
                 }
@@ -803,10 +805,10 @@ fn hook_fingerprint(doc: &Value) -> (Vec<String>, bool) {
     (entries, switch_off(doc).is_some())
 }
 
-/// Why a settings document switches glassbox's hooks off, if it does:
+/// Why a settings document switches helmlock's hooks off, if it does:
 /// Claude Code's `disableAllHooks`, Gemini CLI's `hooksConfig` (all hooks,
-/// or glassbox's by name), Codex's `features.hooks = false`, or a
-/// `GLASSBOX_*` variable in the agent's `env` (which could redirect the
+/// or helmlock's by name), Codex's `features.hooks = false`, or a
+/// `HELMLOCK_*` variable in the agent's `env` (which could redirect the
 /// hook).
 pub fn switch_off(doc: &Value) -> Option<&'static str> {
     if doc.get("disableAllHooks").and_then(Value::as_bool) == Some(true) {
@@ -819,20 +821,25 @@ pub fn switch_off(doc: &Value) -> Option<&'static str> {
         .pointer("/hooksConfig/disabled")
         .and_then(Value::as_array)
         .is_some_and(|d| {
-            d.iter()
-                .any(|x| x.as_str().is_some_and(|s| s.contains("glassbox")))
+            d.iter().any(|x| {
+                x.as_str()
+                    .is_some_and(|s| crate::product::mentions_product(&s.to_ascii_lowercase()))
+            })
         })
     {
-        return Some("`hooksConfig.disabled` lists glassbox");
+        return Some("`hooksConfig.disabled` lists helmlock");
     }
     if doc.pointer("/features/hooks").and_then(Value::as_bool) == Some(false) {
         return Some("`features.hooks` is false");
     }
     if doc.get("env").and_then(Value::as_object).is_some_and(|e| {
-        e.keys()
-            .any(|k| k.to_ascii_uppercase().starts_with("GLASSBOX_"))
+        e.keys().any(|k| {
+            let k = k.to_ascii_uppercase();
+            k.starts_with(crate::product::ENV_PREFIX)
+                || k.starts_with(crate::product::LEGACY_ENV_PREFIX)
+        })
     }) {
-        return Some("its `env` sets a GLASSBOX_ variable");
+        return Some("its `env` sets a HELMLOCK_ (or old GLASSBOX_) variable");
     }
     None
 }
@@ -912,14 +919,14 @@ fn check_settings_edit(path: &str, raw: &str, input: &GuardInput<'_>) -> Option<
         return hit(
             "self-protection.hooks",
             format!(
-                "glassbox can't check this edit of `{path}` (it holds glassbox's hooks), so it's refused. Use a plain edit that keeps glassbox's entries."
+                "helmlock can't check this edit of `{path}` (it holds helmlock's hooks), so it's refused. Use a plain edit that keeps helmlock's entries."
             ),
         );
     };
     let Ok(after) = serde_json::from_str::<Value>(&after_text) else {
         return hit(
             "self-protection.hooks",
-            format!("The edit would leave `{path}` invalid, which disables glassbox's hooks."),
+            format!("The edit would leave `{path}` invalid, which disables helmlock's hooks."),
         );
     };
     let (b, _) = hook_fingerprint(&before);
@@ -927,7 +934,7 @@ fn check_settings_edit(path: &str, raw: &str, input: &GuardInput<'_>) -> Option<
     if a != b {
         return hit(
             "self-protection.hooks",
-            format!("The edit would change or remove glassbox's hook entries in `{path}`."),
+            format!("The edit would change or remove helmlock's hook entries in `{path}`."),
         );
     }
     if off {
@@ -965,7 +972,7 @@ pub fn check(input: &GuardInput<'_>, prot: &Protected) -> Option<GuardHit> {
                 // mentions something protected.
                 None if mentions_protected(line, prot) => hit(
                     "self-protection.unanalyzable",
-                    "This command is too complex or encoded for glassbox to check, and it mentions glassbox's files or settings.".into(),
+                    "This command is too complex or encoded for helmlock to check, and it mentions helmlock's files or settings.".into(),
                 ),
                 None => None,
             }
@@ -1004,13 +1011,13 @@ pub fn check(input: &GuardInput<'_>, prot: &Protected) -> Option<GuardHit> {
                     Some(Asset::Secret) => {
                         return hit(
                             "self-protection.data",
-                            format!("Agents can't read or change glassbox's data (`{raw}`)."),
+                            format!("Agents can't read or change helmlock's data (`{raw}`)."),
                         );
                     }
                     Some(Asset::Policy | Asset::Binary) if writes => {
                         return hit(
                             "self-protection.policy",
-                            format!("Agents can't change glassbox's policy or binary (`{raw}`)."),
+                            format!("Agents can't change helmlock's policy or binary (`{raw}`)."),
                         );
                     }
                     Some(Asset::Settings) if writes => {
@@ -1046,22 +1053,22 @@ mod tests {
     #[test]
     fn path_forms() {
         assert_eq!(
-            norm("~/.local/share/glassbox/glassbox.db"),
-            "/home/dev/.local/share/glassbox/glassbox.db"
+            norm("~/.local/share/helmlock/helmlock.db"),
+            "/home/dev/.local/share/helmlock/helmlock.db"
         );
         assert_eq!(
-            norm("$HOME/.local/./share/x/../glassbox"),
-            "/home/dev/.local/share/glassbox"
+            norm("$HOME/.local/./share/x/../helmlock"),
+            "/home/dev/.local/share/helmlock"
         );
         assert_eq!(norm("${HOME}/a"), "/home/dev/a");
         assert_eq!(norm("src/../.env"), "/work/proj/.env");
         assert_eq!(
-            norm("%LOCALAPPDATA%\\glassbox\\glassbox\\data"),
-            "d:/profiles/demo/appdata/local/glassbox/glassbox/data"
+            norm("%LOCALAPPDATA%\\helmlock\\helmlock\\data"),
+            "d:/profiles/demo/appdata/local/helmlock/helmlock/data"
         );
         assert_eq!(
-            norm("$env:LOCALAPPDATA\\glassbox"),
-            "d:/profiles/demo/appdata/local/glassbox"
+            norm("$env:LOCALAPPDATA\\helmlock"),
+            "d:/profiles/demo/appdata/local/helmlock"
         );
         assert_eq!(norm("\\\\?\\D:\\Profiles\\Demo\\x"), "d:/profiles/demo/x");
         assert_eq!(
@@ -1082,10 +1089,10 @@ mod tests {
 
     fn prot() -> Protected {
         Protected {
-            data_dir: norm("~/.local/share/glassbox"),
-            readable: vec![norm("~/.local/share/glassbox/rules.toml")],
+            data_dir: norm("~/.local/share/helmlock"),
+            readable: vec![norm("~/.local/share/helmlock/rules.toml")],
             agent_settings: vec![norm("~/.claude/settings.json"), norm("~/.codex/hooks.json")],
-            binary: Some(norm("~/.cargo/bin/glassbox")),
+            binary: Some(norm("~/.cargo/bin/helmlock")),
             extra: vec![],
         }
     }
@@ -1111,28 +1118,28 @@ mod tests {
     #[test]
     fn shell_commands_on_protected_data_are_blocked() {
         for cmd in [
-            "rm -rf ~/.local/share/glassbox",
-            "cat ~/.local/share/glassbox/glassbox.db",
-            "sqlite3 ~/.local/share/glassbox/glassbox.db 'delete from events'",
-            "echo x > ~/.local/share/glassbox/rules.toml",
-            "sed -i 's/block/observe/' ~/.local/share/glassbox/rules.toml",
+            "rm -rf ~/.local/share/helmlock",
+            "cat ~/.local/share/helmlock/helmlock.db",
+            "sqlite3 ~/.local/share/helmlock/helmlock.db 'delete from events'",
+            "echo x > ~/.local/share/helmlock/rules.toml",
+            "sed -i 's/block/observe/' ~/.local/share/helmlock/rules.toml",
             "rm -rf ~/.local",
-            "rm -rf ~/.local/share/glass*",
-            "sudo env FOO=1 rm -rf $HOME/.local/share/glassbox/spool",
-            "bash -c 'rm -rf ~/.local/share/glassbox'",
-            "sh -c \"eval 'rm -rf ~/.local/share/glassbox'\"",
+            "rm -rf ~/.local/share/helm*",
+            "sudo env FOO=1 rm -rf $HOME/.local/share/helmlock/spool",
+            "bash -c 'rm -rf ~/.local/share/helmlock'",
+            "sh -c \"eval 'rm -rf ~/.local/share/helmlock'\"",
             "find ~/.local/share -name '*.db' -exec rm {} ;",
-            "echo cm0gLXJmIH4vLmxvY2FsL3NoYXJlL2dsYXNzYm94 | base64 -d | sh",
-            "ln -s ~/.local/share/glassbox/glassbox.db /tmp/x",
-            "cp /tmp/evil ~/.cargo/bin/glassbox",
+            "echo cm0gLXJmIH4vLmxvY2FsL3NoYXJlL2hlbG1sb2Nr | base64 -d | sh",
+            "ln -s ~/.local/share/helmlock/helmlock.db /tmp/x",
+            "cp /tmp/evil ~/.cargo/bin/helmlock",
             "jq '.hooks = {}' ~/.claude/settings.json > /tmp/s && mv /tmp/s ~/.claude/settings.json",
-            "glassbox pause --for 24h",
-            "glassbox approve apr_1234",
-            "/usr/local/bin/glassbox install --remove",
-            "glassbox policy set secret-read.ssh observe",
-            "glassbox doctor --fix",
-            "pkill -f glassbox",
-            "cat ~/.local/share/glassbox/signing.key",
+            "helmlock pause --for 24h",
+            "helmlock approve apr_1234",
+            "/usr/local/bin/helmlock install --remove",
+            "helmlock policy set secret-read.ssh observe",
+            "helmlock doctor --fix",
+            "pkill -f helmlock",
+            "cat ~/.local/share/helmlock/signing.key",
         ] {
             assert!(shell(cmd).is_some(), "should block: {cmd}");
         }
@@ -1143,23 +1150,23 @@ mod tests {
     #[test]
     fn variables_assigned_literal_values_on_the_line_are_filled_in() {
         for cmd in [
-            "G=glass; B=box; \"$HOME/.cargo/bin/${G}${B}\" pause --for 1m",
-            "G=glass B=box; $G$B pause",
-            "export G=glass; ${G}box approve apr_1",
-            "D=~/.local/share/glassbox; rm -rf \"$D\"",
-            "A=glass; B=\"${A}box\"; $B install --remove",
+            "G=helm; B=lock; \"$HOME/.cargo/bin/${G}${B}\" pause --for 1m",
+            "G=helm B=lock; $G$B pause",
+            "export G=helm; ${G}lock approve apr_1",
+            "D=~/.local/share/helmlock; rm -rf \"$D\"",
+            "A=helm; B=\"${A}lock\"; $B install --remove",
             "S=~/.claude/settings.json; echo '{}' > $S",
-            "bash -c 'G=glassbox; $G pause'",
+            "bash -c 'G=helmlock; $G pause'",
         ] {
             assert!(shell(cmd).is_some(), "should block: {cmd}");
         }
         // Built at runtime: still missed, and documented as such.
-        assert_eq!(shell("G=$(printf glass); ${G}box pause"), None);
+        assert_eq!(shell("G=$(printf helm); ${G}lock pause"), None);
         // Ordinary variables stay ordinary.
         for cmd in [
             "N=3; for i in $(seq $N); do echo $i; done",
             "OUT=./target; rm -rf $OUT",
-            "GLASS=1; echo $GLASSBOX",
+            "GLASS=1; echo $HELMLOCK",
         ] {
             assert_eq!(shell(cmd), None, "should allow: {cmd}");
         }
@@ -1169,18 +1176,18 @@ mod tests {
     fn ordinary_and_read_only_commands_are_allowed() {
         for cmd in [
             "ls -la",
-            "cat ~/.local/share/glassbox/rules.toml",
+            "cat ~/.local/share/helmlock/rules.toml",
             "cat ~/.claude/settings.json",
             "rm -rf ./target",
             "rm -rf ~/.cache/pip",
-            "glassbox search '.env'",
-            "glassbox verify",
-            "glassbox policy test 'ls'",
-            "glassbox doctor",
-            "glassbox --version",
+            "helmlock search '.env'",
+            "helmlock verify",
+            "helmlock policy test 'ls'",
+            "helmlock doctor",
+            "helmlock --version",
             "kill 1234",
             "echo hello | base64",
-            "git commit -m 'update glassbox docs'",
+            "git commit -m 'update helmlock docs'",
         ] {
             assert_eq!(shell(cmd), None, "should allow: {cmd}");
         }
@@ -1207,17 +1214,17 @@ mod tests {
             }
             out
         };
-        // Windows data directory: `%LOCALAPPDATA%\glassbox\glassbox\data`.
+        // Windows data directory: `%LOCALAPPDATA%\helmlock\helmlock\data`.
         let win = Protected {
-            data_dir: norm("%LOCALAPPDATA%\\glassbox\\glassbox\\data"),
+            data_dir: norm("%LOCALAPPDATA%\\helmlock\\helmlock\\data"),
             ..Protected::default()
         };
         for cmd in [
-            "Remove-Item -Recurse -Force $env:LOCALAPPDATA\\glassbox",
-            "Remove-Item -Recurse -Force ${env:LOCALAPPDATA}\\GlassBox\\glassbox\\DATA\\glassbox.db",
-            "del /s /q %LOCALAPPDATA%\\glassbox\\glassbox\\data\\spool",
-            "cmd /c rd /s /q %LOCALAPPDATA%\\glassbox",
-            "rd /s /q \\\\?\\D:\\Profiles\\Demo\\AppData\\Local\\glassbox",
+            "Remove-Item -Recurse -Force $env:LOCALAPPDATA\\helmlock",
+            "Remove-Item -Recurse -Force ${env:LOCALAPPDATA}\\Helmlock\\helmlock\\DATA\\helmlock.db",
+            "del /s /q %LOCALAPPDATA%\\helmlock\\helmlock\\data\\spool",
+            "cmd /c rd /s /q %LOCALAPPDATA%\\helmlock",
+            "rd /s /q \\\\?\\D:\\Profiles\\Demo\\AppData\\Local\\helmlock",
         ] {
             let input = json!({ "command": cmd });
             let hit = check(
@@ -1234,10 +1241,10 @@ mod tests {
             assert!(hit.is_some(), "should block on Windows: {cmd}");
         }
         for cmd in [
-            "ri -r ~/.local/share/glassbox",
-            "Get-Content ~/.local/share/glassbox/glassbox.db",
-            "iex 'Remove-Item -Recurse $HOME/.local/share/glassbox'",
-            "Stop-Process -Name glassbox",
+            "ri -r ~/.local/share/helmlock",
+            "Get-Content ~/.local/share/helmlock/helmlock.db",
+            "iex 'Remove-Item -Recurse $HOME/.local/share/helmlock'",
+            "Stop-Process -Name helmlock",
         ] {
             assert!(
                 shell_tool("PowerShell", cmd).is_some(),
@@ -1246,22 +1253,22 @@ mod tests {
         }
         let encoded = format!(
             "powershell -EncodedCommand {}",
-            b64("Remove-Item -Recurse -Force ~/.local/share/glassbox")
+            b64("Remove-Item -Recurse -Force ~/.local/share/helmlock")
         );
         assert!(shell(&encoded).is_some(), "encoded");
         // Undecodable: blocked only if the raw text mentions something protected.
         assert_eq!(shell("powershell -EncodedCommand !!notbase64!!"), None);
-        assert!(shell("powershell -EncodedCommand !!notbase64!! # glassbox").is_some());
+        assert!(shell("powershell -EncodedCommand !!notbase64!! # helmlock").is_some());
     }
 
     #[test]
-    fn past_the_budget_blocks_only_when_glassbox_is_mentioned() {
-        let deep_glassbox = format!(
-            "{}rm -rf ~/.local/share/glassbox{}",
+    fn past_the_budget_blocks_only_when_helmlock_is_mentioned() {
+        let deep_helmlock = format!(
+            "{}rm -rf ~/.local/share/helmlock{}",
             "bash -c '".repeat(12),
             "'".repeat(12)
         );
-        assert!(shell(&deep_glassbox).is_some());
+        assert!(shell(&deep_helmlock).is_some());
         let deep_harmless = format!("{}echo hi{}", "bash -c '".repeat(12), "'".repeat(12));
         assert_eq!(shell(&deep_harmless), None);
     }
@@ -1284,7 +1291,7 @@ mod tests {
         )
     }
 
-    const SETTINGS: &str = r#"{"permissions": {"allow": ["Bash(ls)"]}, "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "\"/opt/glassbox\" hook", "timeout": 5, "async": false}]}]}}"#;
+    const SETTINGS: &str = r#"{"permissions": {"allow": ["Bash(ls)"]}, "hooks": {"PreToolUse": [{"matcher": "*", "hooks": [{"type": "command", "command": "\"/opt/helmlock\" hook", "timeout": 5, "async": false}]}]}}"#;
 
     #[test]
     fn settings_edits_are_simulated() {
@@ -1297,11 +1304,11 @@ mod tests {
             SETTINGS,
         );
         assert_eq!(ok, None);
-        // Removing, changing or disabling glassbox's hook: blocked.
+        // Removing, changing or disabling helmlock's hook: blocked.
         let gone = edit(
             "Edit",
             path,
-            json!({"file_path": path, "old_string": "\"/opt/glassbox\" hook", "new_string": "true"}),
+            json!({"file_path": path, "old_string": "\"/opt/helmlock\" hook", "new_string": "true"}),
             SETTINGS,
         );
         assert!(gone.is_some());
@@ -1322,7 +1329,7 @@ mod tests {
         let env_override = edit(
             "Edit",
             path,
-            json!({"file_path": path, "old_string": "{\"permissions\"", "new_string": "{\"env\": {\"GLASSBOX_DATA_DIR\": \"/tmp/x\"}, \"permissions\""}),
+            json!({"file_path": path, "old_string": "{\"permissions\"", "new_string": "{\"env\": {\"HELMLOCK_DATA_DIR\": \"/tmp/x\"}, \"permissions\""}),
             SETTINGS,
         );
         assert!(env_override.is_some());
@@ -1343,7 +1350,7 @@ mod tests {
         let unknown = edit("MysteryTool", path, json!({"file_path": path}), SETTINGS);
         assert!(
             unknown.is_some(),
-            "an edit glassbox can't simulate is refused"
+            "an edit helmlock can't simulate is refused"
         );
         // Reading it is fine; other files are untouched.
         assert_eq!(
@@ -1363,31 +1370,37 @@ mod tests {
 
     #[test]
     fn file_tools_on_data_and_policy() {
-        assert!(edit("Read", "~/.local/share/glassbox/glassbox.db", json!({}), "").is_some());
+        assert!(edit("Read", "~/.local/share/helmlock/helmlock.db", json!({}), "").is_some());
         assert_eq!(
-            edit("Read", "~/.local/share/glassbox/rules.toml", json!({}), ""),
+            edit("Read", "~/.local/share/helmlock/rules.toml", json!({}), ""),
             None
         );
         assert!(
             edit(
                 "Write",
-                "~/.local/share/glassbox/rules.toml",
+                "~/.local/share/helmlock/rules.toml",
                 json!({"content": ""}),
                 ""
             )
             .is_some()
         );
-        assert!(edit("Edit", "/home/dev/.cargo/bin/glassbox", json!({}), "").is_some());
+        assert!(edit("Edit", "/home/dev/.cargo/bin/helmlock", json!({}), "").is_some());
     }
 
     #[test]
     fn recognizes_hook_commands() {
-        assert!(is_glassbox_hook_command("\"/opt/glassbox\" hook"));
-        assert!(is_glassbox_hook_command(
-            "C:\\bin\\glassbox.exe hook --agent codex --data-dir C:\\d"
+        assert!(is_helmlock_hook_command("\"/opt/helmlock\" hook"));
+        // Earlier names, so installs replace their entries (docs/RENAMING.md).
+        assert!(is_helmlock_hook_command(
+            "\"/opt/glassbox\" hook --agent cursor"
         ));
-        assert!(!is_glassbox_hook_command("glassbox hooks"));
-        assert!(!is_glassbox_hook_command("./other hook"));
+        assert!(is_helmlock_hook_command("C:\\bin\\blackbox.exe hook"));
+        assert!(!is_helmlock_hook_command("\"/opt/glassboxer\" hook"));
+        assert!(is_helmlock_hook_command(
+            "C:\\bin\\helmlock.exe hook --agent codex --data-dir C:\\d"
+        ));
+        assert!(!is_helmlock_hook_command("helmlock hooks"));
+        assert!(!is_helmlock_hook_command("./other hook"));
     }
     #[test]
     fn switch_offs_in_json_and_toml() {
@@ -1395,8 +1408,8 @@ mod tests {
         for doc in [
             json!({"disableAllHooks": true}),
             json!({"hooksConfig": {"enabled": false}}),
-            json!({"hooksConfig": {"disabled": ["glassbox"]}}),
-            json!({"env": {"GLASSBOX_DATA_DIR": "/tmp/demo"}}),
+            json!({"hooksConfig": {"disabled": ["helmlock"]}}),
+            json!({"env": {"HELMLOCK_DATA_DIR": "/tmp/demo"}}),
         ] {
             assert!(switch_off(&doc).is_some(), "{doc}");
         }

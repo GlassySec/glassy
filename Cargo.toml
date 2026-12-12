@@ -8,7 +8,9 @@ version = "0.2.0"
 edition = "2024"
 rust-version = "1.89"
 license = "Apache-2.0"
-repository = "https://github.com/momo774/glassbox-agent"
+repository = "https://github.com/helmlock/helmlock"
+homepage = "https://helmlock.dev"
+documentation = "https://helmlock.dev/docs"
 publish = false
 
 [workspace.lints.rust]
@@ -22,12 +24,12 @@ unwrap_used = "warn"
 
 # Every dependency is listed here with the reason it earns its place.
 [workspace.dependencies]
-glassbox-core = { path = "crates/core" }
-glassbox-ingest = { path = "crates/ingest" }
-glassbox-store = { path = "crates/store" }
-glassbox-hooks = { path = "crates/hooks" }
-glassbox-server = { path = "crates/server" }
-glassbox-verify = { path = "crates/verify" }
+helmlock-core = { path = "crates/core" }
+helmlock-ingest = { path = "crates/ingest" }
+helmlock-store = { path = "crates/store" }
+helmlock-hooks = { path = "crates/hooks" }
+helmlock-server = { path = "crates/server" }
+helmlock-verify = { path = "crates/verify" }
 
 serde = { version = "1.0.230", features = ["derive"] }             # (de)serialization of every model type
 serde_json = { version = "1.0.157", features = ["preserve_order"] }  # transcripts, API; preserve_order keeps users' settings.json key order on `setup`

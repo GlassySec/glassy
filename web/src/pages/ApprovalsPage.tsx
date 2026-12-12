@@ -30,7 +30,7 @@ export function ApprovalsPage() {
         </header>
         {approvals.length === 0 ? (
           <EmptyState icon={<ShieldCheck />} title="Nothing waiting">
-            Requests appear here while `glassbox up` runs.
+            Requests appear here while `helmlock up` runs.
           </EmptyState>
         ) : (
           <ul className="space-y-4">

@@ -98,6 +98,7 @@ pub fn org_schema(org: &str) -> Result<String, Error> {
 
 /// The database role team-mode readers of `org` run as.
 pub fn org_role(org: &str) -> Result<String, Error> {
+    // Storage identifier from before the rename to helmlock: existing data depends on it. Never rename (docs/RENAMING.md).
     Ok(format!("glassbox_{}", org_schema(org)?))
 }
 
@@ -195,6 +196,8 @@ impl PgDb {
             let mut c = db.client.borrow_mut();
             c.batch_execute(&format!("SET ROLE \"{}\"", org_role(org)?))?;
             c.execute(
+                // The setting names are storage identifiers from before the rename (the row-level
+                // security policies in existing schemas read them). Never rename.
                 "SELECT set_config('glassbox.see_all', $1, false),
                         set_config('glassbox.viewer', $2, false),
                         set_config('glassbox.repos', $3, false)",
@@ -636,7 +639,7 @@ impl ReadStore for PgStore {
     fn risk_feed(
         &self,
         rule: Option<&str>,
-        min_severity: Option<glassbox_core::Severity>,
+        min_severity: Option<helmlock_core::Severity>,
         control: Option<&str>,
         limit: i64,
         offset: i64,
@@ -693,7 +696,7 @@ impl ReadStore for PgStore {
 /// and report problems found when records arrived (gaps, breaks,
 /// rewrites). `None` when no device has synced a ledger yet.
 pub fn verify_devices(db: &PgDb) -> Result<Option<ledger::VerifyReport>, Error> {
-    use glassbox_core::ledger::{GENESIS, chain_hash};
+    use helmlock_core::ledger::{GENESIS, chain_hash};
     let total = db
         .query_one("SELECT count(*) FROM device_ledger", &[])?
         .map(|r| r.int(0))

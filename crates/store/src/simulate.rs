@@ -15,9 +15,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use glassbox_core::model::EventKind;
-use glassbox_core::policy::{Decision, Phase};
-use glassbox_core::risk::{MemorySeen, RiskInput, RuleSet};
+use helmlock_core::model::EventKind;
+use helmlock_core::policy::{Decision, Phase};
+use helmlock_core::risk::{MemorySeen, RiskInput, RuleSet};
 use rusqlite::{Connection, params};
 use serde::Serialize;
 use serde_json::Value;

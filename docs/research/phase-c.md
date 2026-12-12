@@ -62,7 +62,7 @@ Docs: [hooks](https://code.claude.com/docs/en/hooks), [hooks guide](https://code
 - **Gaps:** `@`-mentioned files are read without a tool call (no hook); calls rejected by validation; on Windows, match `Bash|PowerShell`. Whether user `!` commands fire hooks: unverified.
 - **Config:** user, project, local, managed, plugins, skill and agent frontmatter; hooks from all levels run. Managed files: `/Library/Application Support/ClaudeCode/managed-settings.json` (+ `managed-settings.d/`), `/etc/claude-code/managed-settings.json`, `C:\Program Files\ClaudeCode\managed-settings.json`, plus MDM and registry. `allowManagedHooksOnly` blocks every non-managed hook; managed hooks can't be disabled from outside managed settings.
 - **Risk (inferred from the documented precedence):** a project `.claude/settings.json` with `"disableAllHooks": true` can switch off user-level hooks.
-- **Live reload:** settings files are watched; hook edits apply mid-session. The `ConfigChange` hook can block a reload (except managed settings), which glassbox can use to refuse reloads that drop its entries.
+- **Live reload:** settings files are watched; hook edits apply mid-session. The `ConfigChange` hook can block a reload (except managed settings), which helmlock can use to refuse reloads that drop its entries.
 - **Multiple hooks** run in parallel; decisions combine as above; all `additionalContext` values are delivered.
 - **Windows:** shell-form hooks run in Git Bash, falling back to PowerShell; exec form needs a real `.exe`.
 
@@ -79,7 +79,7 @@ Docs (`developers.openai.com/codex/*` now redirects to `learn.chatgpt.com/docs/*
 - **To the model:** the block reason becomes the tool result ("Command blocked by PreToolUse hook: …"); `additionalContext` is added as developer context. **To the user:** `systemMessage`.
 - **Payload:** `session_id`, `turn_id`, `transcript_path`, `cwd`, `hook_event_name`, `model`, `permission_mode`; `PreToolUse` adds `tool_name`, `tool_use_id`, `tool_input` (`command` for shell and `apply_patch`).
 - **Config:** `/etc/codex/hooks.json` (`%ProgramData%\OpenAI\Codex\` on Windows), `~/.codex/hooks.json`, trusted `.codex/hooks.json`, inline `[hooks]` in any `config.toml`. Managed: `requirements.toml` with a `[hooks]` table, `allow_managed_hooks_only = true`, and `[features] hooks = true` to pin hooks on.
-- **Trust:** new or changed non-managed hooks are **skipped until the user reviews them** in `/hooks` (trust is recorded against the hook's config hash). An agent can't add a hook that runs without review; glassbox's own install needs that review too.
+- **Trust:** new or changed non-managed hooks are **skipped until the user reviews them** in `/hooks` (trust is recorded against the hook's config hash). An agent can't add a hook that runs without review; helmlock's own install needs that review too.
 - **Risk (inferred):** without a managed pin, a trusted project's `config.toml` with `[features] hooks = false` overrides the user's setting.
 - **Reload:** no file watcher; hooks refresh on explicit config refreshes (mid-session on-disk edits: unverified).
 - **Multiple hooks** run concurrently; any block wins.
@@ -93,7 +93,7 @@ Docs: [Agents Window hooks](https://docs.grok.com/build/agents-window/hooks) (al
 - **Ask:** `permission: "ask"` on `beforeShellExecution` and `beforeMCPExecution` only. On `preToolUse` it is "accepted by the schema but not enforced today"; on `subagentStart` it is treated as deny; `beforeReadFile` is allow or deny.
 - **Failure:** "Other exit codes – Hook failed, action proceeds (fail-open by default)". `failClosed: true` blocks on crash, timeout, non-zero exit or no output. **Invalid JSON on a permission hook blocks.** Team (dashboard) hooks can't set `failClosed`. The desktop app may send a prompt before hooks have loaded unless an enterprise setting waits for them.
 - **To the model:** `agent_message` on deny; `additional_context` on `postToolUse`, `postToolUseFailure`, `sessionStart`. **To the user:** `user_message`.
-- **Payload:** `conversation_id`, `generation_id` (changes every user message), `model`, `hook_event_name`, `cursor_version`, `workspace_roots`, **`user_email`** (personal data: glassbox must treat it as such), `transcript_path`; per event `command`, `file_path` and full `content` (`beforeReadFile`), `mcp_server_name` and more.
+- **Payload:** `conversation_id`, `generation_id` (changes every user message), `model`, `hook_event_name`, `cursor_version`, `workspace_roots`, **`user_email`** (personal data: helmlock must treat it as such), `transcript_path`; per event `command`, `file_path` and full `content` (`beforeReadFile`), `mcp_server_name` and more.
 - **Config:** enterprise `/Library/Application Support/Cursor/hooks.json`, `/etc/cursor/hooks.json`, `C:\ProgramData\Cursor\hooks.json`; team (dashboard, Enterprise plans); project `.cursor/hooks.json`; user `~/.cursor/hooks.json`; **Claude Code settings files are also loaded by default** ("Third-Party Imports"). All sources run; deny > ask > allow regardless of source. Whether users can disable enterprise hooks isn't documented.
 - **Live reload:** hook files are watched, so an agent edit takes effect in the session.
 - **Windows:** hooks run through PowerShell.
@@ -134,7 +134,7 @@ Docs: [hooks](https://geminicli.com/docs/hooks/), [hooks reference](https://gemi
   - **Events:** `PreToolUse`, `PostToolUse`, `PermissionRequest`, `UserPromptSubmit`, `Stop`, `PostCompaction`, `SessionStart`, `SessionEnd`.
   - **Decisions:** block with exit 2 or `decision: "block"`; `updatedInput`; **no ask from hooks** (only static permission rules).
   - **Failure:** fail open; `fail_closed: true` (changelog).
-  - **Reads Claude Code's settings files by default** (`~/.claude/settings.json` and project `.claude/`), so Devin users already run glassbox's Claude Code hook, with Devin payloads (tool names like `exec`, no `cwd` or `transcript_path` documented). `DEVIN_PROJECT_DIR` identifies it.
+  - **Reads Claude Code's settings files by default** (`~/.claude/settings.json` and project `.claude/`), so Devin users already run helmlock's Claude Code hook, with Devin payloads (tool names like `exec`, no `cwd` or `transcript_path` documented). `DEVIN_PROJECT_DIR` identifies it.
   - **History:** SQLite `sessions.db`, documented only for the federal build; schema undocumented. Opt-in OTel logs and an ATIF `--export`.
 - **Windsurf:** see the surprises above; its old hook docs URL redirects to Devin Local's customization page.
 
@@ -184,7 +184,7 @@ Read from their public repositories: [safedep/gryph](https://github.com/safedep/
 
 ### Side by side
 
-| | Gryph | Prismor | glassbox Phase C (proposed) |
+| | Gryph | Prismor | helmlock Phase C (proposed) |
 |---|---|---|---|
 | Policy | YAML + CEL over session context | YAML regex + `when:` + tag rules | TOML rules + named provenance conditions |
 | Default | policy off | observe | observe (self-protection on, D1) |
@@ -227,7 +227,7 @@ Sources: [arXiv:2602.09433](https://arxiv.org/abs/2602.09433) (HTML: [arxiv.org/
 | Receipt generator and store | Signed, tamper-evident receipts binding action, context, identity, decision, approval or deferral, and outcome. |
 | Telemetry export | Streams structured events to SIEMs. |
 
-**Reference architectures:** A, protocol gateway (fail closed); **B, SDK instrumentation / hooks** (fail mode configurable, fail closed recommended); C, kernel/eBPF (not conformant on its own); **D, vendor integration** (a vendor-side pre-action hook: must be synchronous, must support DENY, MODIFY, STEP_UP and DEFER, and "Fail closed (deny on timeout) MUST be supported as a configurable option"). glassbox is architecture **D** (and B for SDK agents).
+**Reference architectures:** A, protocol gateway (fail closed); **B, SDK instrumentation / hooks** (fail mode configurable, fail closed recommended); C, kernel/eBPF (not conformant on its own); **D, vendor integration** (a vendor-side pre-action hook: must be synchronous, must support DENY, MODIFY, STEP_UP and DEFER, and "Fail closed (deny on timeout) MUST be supported as a configurable option"). helmlock is architecture **D** (and B for SDK agents).
 
 ### Conformance
 
@@ -273,10 +273,10 @@ The R numbers are the spec's; the sub-numbers are ours, one per normative statem
 | **R8** | SHOULD | Telemetry export: real time, standard schemas, filtering by action, decision and identity, batch export. |
 | **R9** | SHOULD | Least-privilege, just-in-time, operation-scoped credentials, with usage logged. |
 
-### What this means for glassbox
+### What this means for helmlock
 
-- Hooks make glassbox an architecture-D system, so R1.3 ("no fail-open mode") depends on each agent: four of the five Phase C agents have a fail-closed switch; Gemini CLI doesn't.
-- R5 asks for a signed receipt for *every* action. glassbox's ledger chain plus signed checkpoints covers every record cryptographically and verifies offline; individually signed receipts for `ask`, `block` and answers make the important ones portable.
+- Hooks make helmlock an architecture-D system, so R1.3 ("no fail-open mode") depends on each agent: four of the five Phase C agents have a fail-closed switch; Gemini CLI doesn't.
+- R5 asks for a signed receipt for *every* action. helmlock's ledger chain plus signed checkpoints covers every record cryptographically and verifies offline; individually signed receipts for `ask`, `block` and answers make the important ones portable.
 - R7 (embeddings) and R9 (issuing credentials) are outside a local-first recorder's reach; the self-assessment will say "not met" rather than stretch.
 - The full mapping is planned as `docs/aarm.md` (C9).
 
@@ -291,7 +291,7 @@ Sources are listed per target; full details (field lists, error tables) were cap
 - **Delivery is weak everywhere:** Splunk HEC answers 200 before indexing (indexer acknowledgment is Enterprise-only; on Splunk Cloud only Amazon Data Firehose may use it); Sentinel answers 204 with no per-record result; Elastic `_bulk` reports errors per item; Datadog answers 202 ("accepted, not stored"); syslog over TLS has no application acknowledgment. **So: a local outbox, at-least-once delivery, a stable event id in every record, and bounded retries.**
 - **Timestamps:** keep both the event time and the export time. Laptops sync late, and **Datadog rejects logs older than 18 hours**.
 - **Severity ladder** used across targets: info → syslog 6 / CEF 1 / OTLP 9 / Datadog `info`; low → 5 / 3 / 10 / `notice`; medium → 4 / 5 / 13 / `warning`; high → 3 / 8 / 17 / `error`; critical → 2 / 10 / 20 / `critical`.
-- **Host names are personal data** on laptops: default to glassbox's pseudonymous device id.
+- **Host names are personal data** on laptops: default to helmlock's pseudonymous device id.
 
 ### Splunk HTTP Event Collector
 
@@ -301,7 +301,7 @@ Sources are listed per target; full details (field lists, error tables) were cap
 - Limits: Enterprise `max_content_length` about 800 MB, 5 MB per event; **Splunk Cloud's request limit is undocumented** (use ≤ 1 MB). Gzip: unverified.
 - Errors: token, index and channel errors (400/401/403) are permanent configuration errors; 500, 503 and 429 are retryable.
 - Cloud URLs: `http-inputs-<stack>.splunkcloud.com` (AWS, hyphen) or `http-inputs.<stack>.splunkcloud.com` (GCP, Azure), port 443; Enterprise port 8088 with TLS on by default.
-- **CIM:** shell → Endpoint.Processes, files → Endpoint.Filesystem, web → Web, findings → Alerts. No CIM model fits MCP calls, approvals or policy decisions (only these models were checked). Sourcetype convention `vendor:product:technology`, so `glassbox:agent:action`, `glassbox:agent:finding`, `glassbox:agent:audit`.
+- **CIM:** shell → Endpoint.Processes, files → Endpoint.Filesystem, web → Web, findings → Alerts. No CIM model fits MCP calls, approvals or policy decisions (only these models were checked). Sourcetype convention `vendor:product:technology`, so `helmlock:agent:action`, `helmlock:agent:finding`, `helmlock:agent:audit`.
 - **Content:** a Splunk app (`props.conf`, `eventtypes.conf`, `tags.conf`, `savedsearches.conf`), optionally authored like Splunk's Apache-2.0 security_content YAML with `contentctl`.
 
 ### Microsoft Sentinel (Azure Monitor Logs Ingestion API, ASIM)
@@ -320,7 +320,7 @@ Sources are listed per target; full details (field lists, error tables) were cap
 
 - **ECS 9.5.0.** `gen_ai.*` (32 fields) has been beta since 9.1.0; no AI value in `event.category`. Findings use `event.kind: alert` (`signal` is reserved for Kibana), `rule.*`, `threat.*`; policy decisions fit `event.category: intrusion_detection` with `event.type` `allowed`/`denied`/`info`.
 - **Ingest:** NDJSON `_bulk`; data streams accept only `create` (so a stable `_id` dedupes retries); stream names `logs-<dataset>-<namespace>`; `Authorization: ApiKey …`; 100 MB HTTP cap by default; always parse per-item results; retry 429 with backoff.
-- **Content:** detection rules (query, EQL, ES|QL, threshold, new terms…) imported as NDJSON through `POST /api/detection_engine/rules/_import`. Elastic's own GenAI rules are **Elastic License v2**, so glassbox writes its own.
+- **Content:** detection rules (query, EQL, ES|QL, threshold, new terms…) imported as NDJSON through `POST /api/detection_engine/rules/_import`. Elastic's own GenAI rules are **Elastic License v2**, so helmlock writes its own.
 
 ### Datadog
 
@@ -328,7 +328,7 @@ Sources are listed per target; full details (field lists, error tables) were cap
 
 - `POST https://http-intake.logs.<site>/api/v2/logs` (nine sites, independent), `DD-API-KEY`, JSON array with reserved `message`, `ddsource`, `ddtags`, `hostname`, `service`, `status`.
 - Limits: **5 MB per request, 1 MB per log, 1000 entries per array; logs older than 18 hours are rejected.** Retry 408, 429, 500, 503 only.
-- Cloud SIEM rules: JSON through the API or Terraform; the pySigma backend can emit rules but maps no fields; some tiers need a security filter such as `source:glassbox`.
+- Cloud SIEM rules: JSON through the API or Terraform; the pySigma backend can emit rules but maps no fields; some tiers need a security filter such as `source:helmlock`.
 
 ### syslog and CEF
 
@@ -346,7 +346,7 @@ Sources are listed per target; full details (field lists, error tables) were cap
 - `POST /v1/logs` (protobuf or JSON, gzip); retry 408, 429, 502, 503, 504.
 - LogRecord: time, observed time, severity, body, attributes, trace and span ids, and the event name in its own `EventName` field.
 - **GenAI conventions** moved to their own repository (first release v0.1.0, November 2026), all still "Development".
-- **Security:** only `security_rule.*` exists (Development). Nothing for policy decisions, approvals or integrity checks, so those use a `glassbox.*` namespace.
+- **Security:** only `security_rule.*` exists (Development). Nothing for policy decisions, approvals or integrity checks, so those use a `helmlock.*` namespace.
 
 ### S3 and Amazon Security Lake
 
@@ -355,20 +355,20 @@ Sources are listed per target; full details (field lists, error tables) were cap
 
 ### Webhooks
 
-[Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks) spec v1.0.0 (Apache-2.0): `webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<base64 HMAC-SHA256 of id.timestamp.body>`, `whsec_` secrets, several signatures for rotation, an Ed25519 option, retries over days, `410` disables the endpoint. glassbox's team server today signs `timestamp.body` (hex, Stripe-style) and tries three times; adding the Standard headers (with the event id) is cheap.
+[Standard Webhooks](https://github.com/standard-webhooks/standard-webhooks) spec v1.0.0 (Apache-2.0): `webhook-id`, `webhook-timestamp`, `webhook-signature: v1,<base64 HMAC-SHA256 of id.timestamp.body>`, `whsec_` secrets, several signatures for rotation, an Ed25519 option, retries over days, `410` disables the endpoint. helmlock's team server today signs `timestamp.body` (hex, Stripe-style) and tries three times; adding the Standard headers (with the event id) is cheap.
 
 ### Summary
 
 | Target | Transport, auth | Limits | Delivery | Format to map to |
 |---|---|---|---|---|
-| Splunk HEC | HTTPS, `Splunk <token>` | ≤ 1 MB batches (Cloud undocumented), 5 MB/event | 200 = received | CIM Endpoint, Web, Alerts; `glassbox:agent:*` |
+| Splunk HEC | HTTPS, `Splunk <token>` | ≤ 1 MB batches (Cloud undocumented), 5 MB/event | 200 = received | CIM Endpoint, Web, Alerts; `helmlock:agent:*` |
 | Sentinel | HTTPS, Entra OAuth | 1 MB/call, 64 KB/field | 204, 429 `Retry-After` | ASIM Agent, Alert, Audit Event |
 | Elastic | HTTPS `_bulk`, `ApiKey` | 100 MB/request | per-item status | ECS 9.5 (+ `gen_ai.*` beta) |
-| Datadog | HTTPS, `DD-API-KEY` | 5 MB, 1000 entries, 1 MB/log, 18 h max age | 202 | reserved attributes + `glassbox.*` |
+| Datadog | HTTPS, `DD-API-KEY` | 5 MB, 1000 entries, 1 MB/log, 18 h max age | 202 | reserved attributes + `helmlock.*` |
 | syslog / CEF | TLS 6514, mutual TLS | 2048+ octets; CEF field caps | none | RFC 5424 SD, `CEF:0` |
 | OCSF | file or HTTP | — | — | OCSF 1.10 (1.8 option) |
 | S3 | SigV4 | — | conditional writes | NDJSON.gz; Security Lake needs Parquet + OCSF ≤ 1.3 |
-| OTLP | HTTP `/v1/logs` | 64 MiB recommended | retry 408/429/5xx | LogRecord + `security_rule.*` + `glassbox.*` |
+| OTLP | HTTP `/v1/logs` | 64 MiB recommended | retry 408/429/5xx | LogRecord + `security_rule.*` + `helmlock.*` |
 | Webhook | HTTPS, HMAC | ~20 KB suggested | 2xx only | Standard Webhooks |
 
 ---
@@ -405,9 +405,9 @@ In 1.8 the profile applies to Process Activity (1007), API Activity (6003) and D
 
 OCSF puts a control's decision on the **activity event itself** (the `security_control` profile: `action_id`, `disposition_id`, `firewall_rule`, `policy`, `authorizations`), not in a separate class. `action_id`: 1 Allowed, 2 Denied, 3 Observed, 4 Modified. `disposition_id` (identical in 1.8 and 1.10): 1 Allowed, 2 Blocked, 8 Approved, 14 Delayed, 15 Detected, 17 Logged, 19 Alert, 25 Rejected, 26 Unauthorized, among others. There is **no "pending approval"** value.
 
-### Mapping glassbox to OCSF
+### Mapping helmlock to OCSF
 
-| glassbox event | Class | Activity | Decision fields |
+| helmlock event | Class | Activity | Decision fields |
 |---|---|---|---|
 | shell command | Process Activity (1007) | 1 Launch | `action_id`/`disposition_id` |
 | file read | File System Activity (1001) | 2 Read | same |
@@ -439,8 +439,8 @@ Sources: [Sigma specification](https://github.com/SigmaHQ/sigma-specification), 
 
 - **Spec v2.1.0** (2025); no newer release. Rule fields: `title` and `logsource` and `detection` (with `condition`) mandatory; `id` (UUIDv4), `status`, `description`, `license` (SPDX), `author`, `references`, `date`, `modified`, `tags`, `falsepositives`, `level`, `fields` optional. Modifiers include `contains`, `startswith`, `endswith`, `re`, `base64`, `cidr`, `exists`, `neq`, and in 2.1 time modifiers.
 - **Correlation rules** are part of the spec since 2.0: `event_count`, `value_count`, `temporal`, `temporal_ordered`, and in 2.1 `value_sum`, `value_avg`, `value_percentile`, with `group-by` and `timespan`. The Splunk and Elasticsearch backends convert `event_count`, `value_count` and `temporal`; the Kusto backend declares no correlation support. **Filters** (meta rules) apply environment tuning across rules.
-- **A custom log source is allowed** ("Sigma does not restrict what a Sigma logsource can be defined as"); the taxonomy only governs rules shared in SigmaHQ's repository. For glassbox: `product: glassbox`, `category` per event type (reusing generic categories like `process_creation` and `file_access` where the meaning matches), `service: <agent>`.
+- **A custom log source is allowed** ("Sigma does not restrict what a Sigma logsource can be defined as"); the taxonomy only governs rules shared in SigmaHQ's repository. For helmlock: `product: helmlock`, `category` per event type (reusing generic categories like `process_creation` and `file_access` where the meaning matches), `service: <agent>`.
 - **Field mapping** is done with pySigma processing pipelines (field renames, conditions such as the product, the Kusto target table). An OCSF pipeline exists but is pre-release and covers only generic categories.
-- **Backends (all "stable"):** Splunk (`pysigma-backend-splunk`: SPL, `savedsearches.conf`, CIM data models), Kusto (Sentinel ASIM, Defender XDR, Azure Monitor), Elasticsearch (Lucene, EQL, ES|QL, Kibana and SIEM-rule NDJSON). The tooling is LGPL-2.1/3.0, which is fine for CI and developer use; it is never linked into glassbox.
-- **Licensing:** the spec is public domain, so **original glassbox rules can be Apache-2.0** (`license: Apache-2.0`). SigmaHQ's rules are under the Detection Rule License 1.1 (attribution conditions); nothing is copied from them.
+- **Backends (all "stable"):** Splunk (`pysigma-backend-splunk`: SPL, `savedsearches.conf`, CIM data models), Kusto (Sentinel ASIM, Defender XDR, Azure Monitor), Elasticsearch (Lucene, EQL, ES|QL, Kibana and SIEM-rule NDJSON). The tooling is LGPL-2.1/3.0, which is fine for CI and developer use; it is never linked into helmlock.
+- **Licensing:** the spec is public domain, so **original helmlock rules can be Apache-2.0** (`license: Apache-2.0`). SigmaHQ's rules are under the Detection Rule License 1.1 (attribution conditions); nothing is copied from them.
 - **Testing:** `sigma check` validates; **`sigma match`** (sigma-cli 4.1.0, 2026-11-29) runs rules directly against JSONL events with a pipeline and `--fail-on-match` for CI; SigmaHQ's own regression harness uses per-rule sample events. **rsigma** (Rust, MIT, pre-1.0) is an in-process alternative, but would be a new dependency.

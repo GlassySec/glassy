@@ -1,4 +1,4 @@
-//! `glassbox login` / `logout` end to end (V1 B3): the real binary against a
+//! `helmlock login` / `logout` end to end (V1 B3): the real binary against a
 //! real team server on a throwaway Postgres. The approval a person would
 //! give in the browser is made through the same control-plane call the
 //! approval endpoint uses.
@@ -8,20 +8,20 @@ use std::path::Path;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-use glassbox_server::team::{self, TeamConfig, TeamState};
-use glassbox_store::crypto::MasterKey;
-use glassbox_store::team::{Control, Role};
+use helmlock_server::team::{self, TeamConfig, TeamState};
+use helmlock_store::crypto::MasterKey;
+use helmlock_store::team::{Control, Role};
 
 #[path = "../../store/tests/support/pg.rs"]
 mod support;
 use support::{R, start_pg};
 
-fn glassbox(data: &Path) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_glassbox"));
+fn helmlock(data: &Path) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_helmlock"));
     // Never the real Claude Code settings (`policy` commands can update
     // installed hooks).
-    c.env("GLASSBOX_DATA_DIR", data)
-        .env("GLASSBOX_LOG", "error")
+    c.env("HELMLOCK_DATA_DIR", data)
+        .env("HELMLOCK_LOG", "error")
         .env("CLAUDE_CONFIG_DIR", data.join("absent-claude-config"));
     c
 }
@@ -70,7 +70,7 @@ fn login_approve_and_logout() -> R {
     let tmp = tempfile::tempdir()?;
     let data = tmp.path().join("data");
     assert!(
-        !glassbox(&data)
+        !helmlock(&data)
             .args(["login", "http://example.test"])
             .output()?
             .status
@@ -78,7 +78,7 @@ fn login_approve_and_logout() -> R {
         "plain http is refused off loopback"
     );
 
-    let mut child = glassbox(&data)
+    let mut child = helmlock(&data)
         .args(["login", &origin, "--name", "test laptop"])
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -122,7 +122,7 @@ fn login_approve_and_logout() -> R {
     assert!(ctl.device_login(&token)?.is_some());
     // Logging in twice is refused.
     assert!(
-        !glassbox(&data)
+        !helmlock(&data)
             .args(["login", &origin])
             .output()?
             .status
@@ -132,16 +132,16 @@ fn login_approve_and_logout() -> R {
     // Import synthetic sessions, then sync them (V1 B4).
     let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../ingest/tests/fixtures/projects");
     let none = tmp.path().join("absent");
-    let out = glassbox(&data)
+    let out = helmlock(&data)
         .arg("import")
         .arg("--path")
         .arg(&fixtures)
-        .env("GLASSBOX_CLAUDE_DIR", none.join("claude"))
+        .env("HELMLOCK_CLAUDE_DIR", none.join("claude"))
         .env("CODEX_HOME", none.join("codex"))
         .env("GEMINI_CLI_HOME", none.join("gemini"))
         .env("CURSOR_CONFIG_DIR", none.join("cursor"))
         .env("COPILOT_HOME", none.join("copilot"))
-        .env("GLASSBOX_CURSOR_USER_DIR", none.join("cursor-user"))
+        .env("HELMLOCK_CURSOR_USER_DIR", none.join("cursor-user"))
         .output()?;
     assert!(
         out.status.success(),
@@ -159,10 +159,10 @@ fn login_approve_and_logout() -> R {
         &team_json,
         online.replace(&origin, &format!("http://127.0.0.1:{dead}")),
     )?;
-    let out = glassbox(&data).arg("sync").output()?;
+    let out = helmlock(&data).arg("sync").output()?;
     assert!(!out.status.success(), "sync fails while offline");
     std::fs::write(&team_json, &online)?;
-    let out = glassbox(&data).arg("sync").output()?;
+    let out = helmlock(&data).arg("sync").output()?;
     let printed = String::from_utf8_lossy(&out.stdout).into_owned();
     assert!(
         out.status.success(),
@@ -173,23 +173,23 @@ fn login_approve_and_logout() -> R {
         printed.contains("Synced") && !printed.contains("Synced 0 rows"),
         "{printed}"
     );
-    let db = glassbox_store::pg::PgDb::connect(&pg.url, &org)?;
-    let owners = glassbox_store::db::Db::query(&db, "SELECT DISTINCT user_id FROM sessions", &[])?;
+    let db = helmlock_store::pg::PgDb::connect(&pg.url, &org)?;
+    let owners = helmlock_store::db::Db::query(&db, "SELECT DISTINCT user_id FROM sessions", &[])?;
     assert_eq!(owners.len(), 1);
     assert_eq!(
         owners[0].text(0)?,
         user.id,
         "the server decides who owns the data"
     );
-    let n = glassbox_store::db::Db::query(&db, "SELECT count(*) FROM events", &[])?[0].int(0)?;
+    let n = helmlock_store::db::Db::query(&db, "SELECT count(*) FROM events", &[])?[0].int(0)?;
     assert!(n > 0);
     // Nothing new: the next sync sends nothing.
-    let out = glassbox(&data).arg("sync").output()?;
+    let out = helmlock(&data).arg("sync").output()?;
     assert!(String::from_utf8_lossy(&out.stdout).contains("Synced 0 rows"));
 
     // Signed team policy (C8a). Login pinned the org's policy key.
     assert_eq!(v["policy_key"], ctl.policy_public_key(&org)?.as_str());
-    let fp = glassbox_core::org_policy::key_fingerprint(&ctl.policy_public_key(&org)?)
+    let fp = helmlock_core::org_policy::key_fingerprint(&ctl.policy_public_key(&org)?)
         .ok_or("fingerprint")?;
     assert!(printed_login.contains(&fp), "{printed_login}");
     // The developer loosens the rule locally; the org floor wins.
@@ -198,7 +198,7 @@ fn login_approve_and_logout() -> R {
         "[decisions]\n\"secret-read.ssh\" = \"observe\"\n",
     )?;
     let test = || {
-        glassbox(&data)
+        helmlock(&data)
             .args(["policy", "test", "cat ~/.ssh/id_rsa"])
             .output()
     };
@@ -209,7 +209,7 @@ fn login_approve_and_logout() -> R {
         false,
         None,
     )?;
-    let out = glassbox(&data).arg("sync").output()?;
+    let out = helmlock(&data).arg("sync").output()?;
     assert!(
         out.status.success(),
         "{}",
@@ -220,13 +220,13 @@ fn login_approve_and_logout() -> R {
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert_eq!(out.status.code(), Some(2), "the org floor blocks: {text}");
     assert!(text.contains("(org)"), "{text}");
-    let out = glassbox(&data).args(["pause", "--for", "10m"]).output()?;
+    let out = helmlock(&data).args(["pause", "--for", "10m"]).output()?;
     assert!(!out.status.success(), "the org forbids pausing");
     assert!(String::from_utf8_lossy(&out.stderr).contains("doesn't allow pausing"));
 
     // An exemption: requested from the laptop, granted by an admin, in
     // force after the next sync.
-    let out = glassbox(&data)
+    let out = helmlock(&data)
         .args([
             "exempt",
             "request",
@@ -249,12 +249,12 @@ fn login_approve_and_logout() -> R {
     assert_eq!(requests.len(), 1);
     assert_eq!(requests[0].user_id, user.id, "the server decides who asked");
     ctl.decide_exemption(&org, &requests[0].id, true)?;
-    assert!(glassbox(&data).arg("sync").output()?.status.success());
+    assert!(helmlock(&data).arg("sync").output()?.status.success());
     let out = test()?;
     let text = String::from_utf8_lossy(&out.stdout).into_owned();
     assert_eq!(out.status.code(), Some(0), "exempted: {text}");
     assert!(text.contains(&requests[0].id), "{text}");
-    let out = glassbox(&data).args(["exempt", "list"]).output()?;
+    let out = helmlock(&data).args(["exempt", "list"]).output()?;
     assert!(String::from_utf8_lossy(&out.stdout).contains(&requests[0].id));
 
     // A cached policy edited on disk no longer verifies: it's ignored and
@@ -263,7 +263,7 @@ fn login_approve_and_logout() -> R {
     let good = std::fs::read_to_string(&cached)?;
     std::fs::write(&cached, good.replace("block", "warn"))?;
     assert!(
-        !glassbox(&data)
+        !helmlock(&data)
             .args(["exempt", "list"])
             .output()?
             .status
@@ -271,7 +271,7 @@ fn login_approve_and_logout() -> R {
     );
 
     // Logout revokes the token and removes the file.
-    let out = glassbox(&data).arg("logout").output()?;
+    let out = helmlock(&data).arg("logout").output()?;
     assert!(
         out.status.success(),
         "{}",
@@ -284,7 +284,7 @@ fn login_approve_and_logout() -> R {
         !data.join("sync.json").exists(),
         "logout forgets the sync position"
     );
-    let out = glassbox(&data).arg("sync").output()?;
+    let out = helmlock(&data).arg("sync").output()?;
     assert!(!out.status.success(), "sync needs a login");
     ctl.delete_org(&org)?;
     Ok(())

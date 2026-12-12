@@ -1,7 +1,7 @@
-name: glassbox to Microsoft Sentinel (Glassbox_CL)
+name: helmlock to Microsoft Sentinel (Helmlock_CL)
 priority: 20
 transformations:
-    - id: glassbox_sentinel_fields
+    - id: helmlock_sentinel_fields
       type: field_name_mapping
       mapping:
           type: EventType

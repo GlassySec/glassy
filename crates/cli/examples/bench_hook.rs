@@ -1,10 +1,10 @@
 //! `bench-hook`: hook decision latency, measured the way an agent sees it:
-//! spawning the real `glassbox hook` process with a realistic payload on
+//! spawning the real `helmlock hook` process with a realistic payload on
 //! stdin, many times per scenario (Phase C, C1c).
 //!
 //! ```bash
-//! cargo build --release -p glassbox-agent --examples
-//! target/release/examples/bench_hook [path/to/glassbox] [--runs 500] [--max-p99-ms 60]
+//! cargo build --release -p helmlock --examples
+//! target/release/examples/bench_hook [path/to/helmlock] [--runs 500] [--max-p99-ms 60]
 //! ```
 //!
 //! Prints a Markdown table (p50, p95, p99, max per scenario). With
@@ -27,7 +27,7 @@ fn run_once(bin: &Path, data: &Path, agent: &str, body: &str) -> std::io::Result
     let started = Instant::now();
     let mut child = Command::new(bin)
         .args(["hook", "--agent", agent])
-        .env("GLASSBOX_DATA_DIR", data)
+        .env("HELMLOCK_DATA_DIR", data)
         .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -81,24 +81,24 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let bin = match bin {
         Some(b) => b,
-        // Default: the glassbox binary next to target/<profile>/examples/.
+        // Default: the helmlock binary next to target/<profile>/examples/.
         None => {
             let exe = std::env::current_exe()?;
             let dir = exe
                 .parent()
                 .and_then(Path::parent)
                 .ok_or("can't locate the target dir")?;
-            dir.join(format!("glassbox{}", std::env::consts::EXE_SUFFIX))
+            dir.join(format!("helmlock{}", std::env::consts::EXE_SUFFIX))
         }
     };
     if !bin.exists() {
         return Err(format!(
-            "{} not found; build it with cargo build --release -p glassbox-agent",
+            "{} not found; build it with cargo build --release -p helmlock",
             bin.display()
         )
         .into());
     }
-    let tmp = std::env::temp_dir().join(format!("glassbox-bench-{}", std::process::id()));
+    let tmp = std::env::temp_dir().join(format!("helmlock-bench-{}", std::process::id()));
     let data = tmp.join("data");
     std::fs::create_dir_all(&data)?;
 

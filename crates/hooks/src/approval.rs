@@ -1,12 +1,12 @@
 //! Approvals in the hook (Phase C, C3): when a rule asks and the agent
-//! can't (or won't) prompt, ask a person through glassbox and wait.
+//! can't (or won't) prompt, ask a person through helmlock and wait.
 //!
 //! Files, all in the protected data directory:
 //! - `approvals/<id>.request.json`: what is asked, MAC'd;
 //! - `approvals/<id>.answer.json`: the answer, MAC'd by whoever collected
-//!   it (`glassbox approve`, later the UI);
+//!   it (`helmlock approve`, later the UI);
 //! - `approvals/<id>.used`: a `once` approval was used;
-//! - `state/up.json`: `glassbox up`'s heartbeat (somebody can be asked).
+//! - `state/up.json`: `helmlock up`'s heartbeat (somebody can be asked).
 //!
 //! The flow for one action:
 //! 1. An earlier approval that covers it (a `session` or `window` grant, or
@@ -14,7 +14,7 @@
 //!    stopped waiting) lets it through. A recent denial of the same action
 //!    stops it.
 //! 2. If the agent prompts natively, it asks the user itself.
-//! 3. If nobody can be asked (`glassbox up` isn't running), deny and say
+//! 3. If nobody can be asked (`helmlock up` isn't running), deny and say
 //!    how to approve next time.
 //! 4. Otherwise create (or reuse) a request and wait up to the inline wait.
 //!    No answer by then: deny, and tell the agent to explain and stop; the
@@ -24,14 +24,14 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use glassbox_core::approval::{Answer, Request, Scope, Settings, Verdict, action_key};
-use glassbox_core::policy::{ApprovalReceipt, Receipt, ReceiptSig};
+use helmlock_core::approval::{Answer, Request, Scope, Settings, Verdict, action_key};
+use helmlock_core::policy::{ApprovalReceipt, Receipt, ReceiptSig};
 
 use crate::{Action, HookError, random_hex};
 
 const DIR: &str = "approvals";
 const HEARTBEAT: &str = "up.json";
-/// A heartbeat older than this means `glassbox up` isn't running.
+/// A heartbeat older than this means `helmlock up` isn't running.
 pub const HEARTBEAT_FRESH_MS: i64 = 30_000;
 /// How often the hook looks for an answer.
 const POLL: Duration = Duration::from_millis(100);
@@ -62,7 +62,7 @@ fn valid_id(id: &str) -> bool {
         .is_some_and(|h| !h.is_empty() && h.len() <= 64 && h.chars().all(|c| c.is_ascii_hexdigit()))
 }
 
-// ---- `glassbox up`'s heartbeat -------------------------------------------------
+// ---- `helmlock up`'s heartbeat -------------------------------------------------
 
 #[derive(serde::Serialize, serde::Deserialize)]
 struct Heartbeat {
@@ -70,7 +70,7 @@ struct Heartbeat {
     at: i64,
 }
 
-/// Written by `glassbox up` every few seconds while it runs.
+/// Written by `helmlock up` every few seconds while it runs.
 pub fn write_heartbeat(root: &Path, now: i64) -> std::io::Result<()> {
     let state = root.join("state");
     std::fs::create_dir_all(&state)?;
@@ -85,12 +85,12 @@ pub fn write_heartbeat(root: &Path, now: i64) -> std::io::Result<()> {
     std::fs::rename(&tmp, state.join(HEARTBEAT))
 }
 
-/// Removed by `glassbox up` when it stops.
+/// Removed by `helmlock up` when it stops.
 pub fn clear_heartbeat(root: &Path) {
     let _ = std::fs::remove_file(root.join("state").join(HEARTBEAT));
 }
 
-/// Whether `glassbox up` is running (so a person can be asked).
+/// Whether `helmlock up` is running (so a person can be asked).
 pub fn up_running(root: &Path, now: i64) -> bool {
     std::fs::read(root.join("state").join(HEARTBEAT))
         .ok()
@@ -104,7 +104,7 @@ fn write_atomic(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let parent = path.parent().ok_or(std::io::ErrorKind::NotFound)?;
     if !parent.is_dir() {
         std::fs::create_dir_all(parent)?;
-        let _ = glassbox_store::paths::restrict_dir(parent);
+        let _ = helmlock_store::paths::restrict_dir(parent);
     }
     let tmp = path.with_extension(format!("tmp{}", std::process::id()));
     std::fs::write(&tmp, bytes)?;
@@ -136,7 +136,7 @@ pub fn load_answer(root: &Path, id: &str, key: &[u8]) -> Option<Answer> {
 
 /// A `team` request's answer counts only with the team server's signature,
 /// checked against the key pinned at login and the request it answers
-/// (C8b). Local answers (`glassbox approve`, the local page) can't answer one.
+/// (C8b). Local answers (`helmlock approve`, the local page) can't answer one.
 fn team_answer_ok(root: &Path, id: &str, key: &[u8], a: &Answer) -> bool {
     let Some(r) = load_request(root, id, key) else {
         return false;
@@ -147,7 +147,7 @@ fn team_answer_ok(root: &Path, id: &str, key: &[u8], a: &Answer) -> bool {
     let Some(t) = a.team.as_ref() else {
         return false;
     };
-    glassbox_store::org::pinned_key(root).is_some_and(|k| t.verify_for(&k, &r))
+    helmlock_store::org::pinned_key(root).is_some_and(|k| t.verify_for(&k, &r))
         && t.verdict == a.verdict
         && t.scope == a.scope
         && t.until == a.until
@@ -186,7 +186,7 @@ pub fn pending(root: &Path, key: &[u8], now: i64) -> Vec<Request> {
         .collect()
 }
 
-/// Team requests still waiting, for `glassbox up` to forward (C8b).
+/// Team requests still waiting, for `helmlock up` to forward (C8b).
 pub fn pending_team(root: &Path, key: &[u8], now: i64) -> Vec<Request> {
     list(root, key)
         .into_iter()
@@ -197,16 +197,16 @@ pub fn pending_team(root: &Path, key: &[u8], now: i64) -> Vec<Request> {
 
 /// Record the team server's signed answer to a team request (C8b), after
 /// checking it against the pinned key and the request. Written by
-/// `glassbox up`; the hook re-checks the signature when it reads it.
+/// `helmlock up`; the hook re-checks the signature when it reads it.
 pub fn record_team_answer(
     root: &Path,
-    team: glassbox_core::approval::TeamAnswer,
+    team: helmlock_core::approval::TeamAnswer,
     now: i64,
 ) -> Result<Answer, HookError> {
     let key = key(root, false)?.ok_or(HookError::BadState("approval key"))?;
     let request =
         load_request(root, &team.id, &key).ok_or(HookError::BadState("unknown request"))?;
-    let pinned = glassbox_store::org::pinned_key(root)
+    let pinned = helmlock_store::org::pinned_key(root)
         .ok_or(HookError::BadState("no team policy key is pinned"))?;
     if request.via != "team" || !team.verify_for(&pinned, &request) {
         return Err(HookError::BadState(
@@ -246,7 +246,7 @@ pub fn record_team_answer(
     Ok(a)
 }
 
-/// Record a person's answer (from `glassbox approve`, later the UI), and
+/// Record a person's answer (from `helmlock approve`, later the UI), and
 /// its receipt. Refuses a request that is unknown, expired or answered.
 #[allow(clippy::too_many_arguments)]
 pub fn answer(
@@ -331,13 +331,13 @@ fn receipt_for(r: &Request, step: &str, now: i64) -> Result<ApprovalReceipt, Hoo
 
 /// Sign (with the ledger's checkpoint key, once it exists) and append.
 fn record(root: &Path, spool_file: &str, mut r: ApprovalReceipt) {
-    if let Some(key) = glassbox_store::ledger::read_signing_key(
-        &glassbox_store::DataDir::at(root.to_path_buf()).signing_key_path(),
+    if let Some(key) = helmlock_store::ledger::read_signing_key(
+        &helmlock_store::DataDir::at(root.to_path_buf()).signing_key_path(),
     ) && let Some(bytes) = r.signed_bytes()
     {
         use ed25519_dalek::Signer;
         r.sig = Some(ReceiptSig {
-            key_id: glassbox_core::ledger::key_id(&key.verifying_key()),
+            key_id: helmlock_core::ledger::key_id(&key.verifying_key()),
             ed25519: hex::encode(key.sign(bytes.as_bytes()).to_bytes()),
         });
     }
@@ -378,7 +378,7 @@ pub struct Ask<'a> {
 
 fn allow_note(a: &Answer) -> String {
     format!(
-        "Approved by {} through glassbox ({}, {}).",
+        "Approved by {} through helmlock ({}, {}).",
         if a.answerer.is_empty() {
             "the user"
         } else {
@@ -396,7 +396,7 @@ pub fn decide(root: &Path, ask: &Ask<'_>, now: i64) -> Flow {
     let session = ask.action.session.as_str();
     let Ok(Some(key)) = key(root, true) else {
         return Flow::Deny(
-            "This needs the user's approval, and glassbox couldn't read its approval key. Ask the user to run `glassbox doctor`."
+            "This needs the user's approval, and helmlock couldn't read its approval key. Ask the user to run `helmlock doctor`."
                 .into(),
         );
     };
@@ -469,7 +469,7 @@ pub fn decide(root: &Path, ask: &Ask<'_>, now: i64) -> Flow {
     // 3. Nobody to ask.
     if !up_running(root, now) {
         return refuse(
-            "This needs the user's approval, and glassbox isn't running to ask for it. Tell the user what you need and why, and ask them to start `glassbox up`; then retry the same action.",
+            "This needs the user's approval, and helmlock isn't running to ask for it. Tell the user what you need and why, and ask them to start `helmlock up`; then retry the same action.",
         );
     }
     // 4. Ask: reuse an open request for the same action, within limits.
@@ -489,7 +489,7 @@ pub fn decide(root: &Path, ask: &Ask<'_>, now: i64) -> Flow {
             Ok(r) => r,
             Err(_) => {
                 return refuse(
-                    "This needs the user's approval, and glassbox couldn't record the request. Ask the user to run `glassbox doctor`.",
+                    "This needs the user's approval, and helmlock couldn't record the request. Ask the user to run `helmlock doctor`.",
                 );
             }
         },
@@ -541,7 +541,7 @@ pub fn decide(root: &Path, ask: &Ask<'_>, now: i64) -> Flow {
         ));
     }
     let short = if cut_short {
-        " glassbox's hook was installed with too little time to wait for an answer: the user can run `glassbox install` so it waits."
+        " helmlock's hook was installed with too little time to wait for an answer: the user can run `helmlock install` so it waits."
     } else {
         ""
     };
@@ -607,7 +607,7 @@ struct NativeAsk {
 }
 
 fn native_path(root: &Path, session: &str, tool_use_id: &str) -> PathBuf {
-    let h = glassbox_core::ids::sha256_hex(format!("{session}\0{tool_use_id}").as_bytes());
+    let h = helmlock_core::ids::sha256_hex(format!("{session}\0{tool_use_id}").as_bytes());
     dir(root).join("native").join(format!("{}.json", &h[..32]))
 }
 

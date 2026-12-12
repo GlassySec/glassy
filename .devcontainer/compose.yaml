@@ -1,11 +1,11 @@
-# glassbox dev container service. Used by devcontainer.json.
+# helmlock dev container service. Used by devcontainer.json.
 #
 # Mounts: ONLY the project folder (read-write) and, read-only, either an
 # empty placeholder (default) or, if you opt in, the host's
 # Claude Code transcripts. Never the host home
 # directory, ~/.ssh, the Docker socket, or credentials. No SSH agent.
 #
-# GLASSBOX_HOST_CLAUDE_PROJECTS_RESOLVED comes from .devcontainer/.env, which
+# HELMLOCK_HOST_CLAUDE_PROJECTS_RESOLVED comes from .devcontainer/.env, which
 # host-init.sh writes before the container is created.
 
 name: blackbox-dev
@@ -22,9 +22,9 @@ services:
     security_opt:
       - no-new-privileges:true
     environment:
-      GLASSBOX_IN_CONTAINER: "1"     # gates dev commands (CLAUDE.md); never read by the product
-      GLASSBOX_CLAUDE_DIR: /host-claude
-      GLASSBOX_FIREWALL: ${GLASSBOX_FIREWALL:-auto}   # on|off|auto, from .env (host-init.sh); read by container-init.sh
+      HELMLOCK_IN_CONTAINER: "1"     # gates dev commands (CLAUDE.md); never read by the product
+      HELMLOCK_CLAUDE_DIR: /host-claude
+      HELMLOCK_FIREWALL: ${HELMLOCK_FIREWALL:-auto}   # on|off|auto, from .env (host-init.sh); read by container-init.sh
       CODESPACES: ${CODESPACES:-}                     # lets container-init.sh detect Codespaces if .env is missing
       CARGO_TARGET_DIR: /cache/cargo-target
       npm_config_store_dir: /cache/pnpm-store
@@ -38,7 +38,7 @@ services:
         source: ..
         target: /workspaces/blackbox
       - type: bind
-        source: ${GLASSBOX_HOST_CLAUDE_PROJECTS_RESOLVED:-./empty-host-claude-projects}
+        source: ${HELMLOCK_HOST_CLAUDE_PROJECTS_RESOLVED:-./empty-host-claude-projects}
         target: /host-claude/projects
         read_only: true
       - cargo-registry:/home/dev/.cargo/registry

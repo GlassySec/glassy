@@ -5,8 +5,8 @@
 //! idempotent. It runs once per database: completion is recorded in `meta`
 //! (`event_model` = 2), so later opens cost one primary-key lookup.
 
-use glassbox_core::EventKind;
-use glassbox_core::trace;
+use helmlock_core::EventKind;
+use helmlock_core::trace;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 

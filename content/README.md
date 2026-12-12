@@ -1,15 +1,15 @@
-# glassbox detection content
+# helmlock detection content
 
-Detections for glassbox's security events in your SIEM (Phase C, C7c). Licensed **Apache-2.0**, like glassbox: written for glassbox, nothing copied from SigmaHQ or vendor rule sets.
+Detections for helmlock's security events in your SIEM (Phase C, C7c). Licensed **Apache-2.0**, like helmlock: written for helmlock, nothing copied from SigmaHQ or vendor rule sets.
 
 | Path | What |
 |---|---|
-| `sigma/rules/` | Sigma rules (spec 2.x), `logsource: product: glassbox`, over the canonical security event (`crates/core/schemas/security-event.v1.json`). They're the source of truth. |
+| `sigma/rules/` | Sigma rules (spec 2.x), `logsource: product: helmlock`, over the canonical security event (`crates/core/schemas/security-event.v1.json`). They're the source of truth. |
 | `sigma/tests/` | For every rule, `<rule>.positive.ndjson` and `<rule>.negative.ndjson`: synthetic canonical events it must and must not fire on. CI checks both, for every rule (`crates/core/tests/sigma.rs`). |
-| `sigma/pipelines/` | pySigma processing pipelines mapping canonical field names to each SIEM's (Splunk HEC fields, Sentinel's `Glassbox_CL`, Elastic's `glassbox.*`). |
-| `sentinel/glassbox-dcr.json` | ARM template: the `Glassbox_CL` table and a `kind: Direct` DCR for the Logs Ingestion API. |
-| `sentinel/hunting.kql` | Hunting queries for `Glassbox_CL`. |
-| `splunk/glassbox_overview.xml` | A Splunk dashboard (Simple XML): decisions over time, top blocked rules, approvals and response times, integrity events. |
+| `sigma/pipelines/` | pySigma processing pipelines mapping canonical field names to each SIEM's (Splunk HEC fields, Sentinel's `Helmlock_CL`, Elastic's `helmlock.*`). |
+| `sentinel/helmlock-dcr.json` | ARM template: the `Helmlock_CL` table and a `kind: Direct` DCR for the Logs Ingestion API. |
+| `sentinel/hunting.kql` | Hunting queries for `Helmlock_CL`. |
+| `splunk/helmlock_overview.xml` | A Splunk dashboard (Simple XML): decisions over time, top blocked rules, approvals and response times, integrity events. |
 
 ## Generating SIEM queries
 

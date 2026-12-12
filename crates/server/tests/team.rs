@@ -8,12 +8,12 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Request, StatusCode, header};
 use axum::response::Response;
-use glassbox_ingest::ClaudeCodeAdapter;
-use glassbox_server::team::{self, TeamConfig, TeamState};
-use glassbox_store::db::Db;
-use glassbox_store::pg::{self, PgDb};
-use glassbox_store::team::{Control, Role};
-use glassbox_store::{DataDir, IngestWriter, Store};
+use helmlock_ingest::ClaudeCodeAdapter;
+use helmlock_server::team::{self, TeamConfig, TeamState};
+use helmlock_store::db::Db;
+use helmlock_store::pg::{self, PgDb};
+use helmlock_store::team::{Control, Role};
+use helmlock_store::{DataDir, IngestWriter, Store};
 use serde_json::{Value, json};
 use tower::ServiceExt;
 
@@ -21,7 +21,7 @@ use tower::ServiceExt;
 mod support;
 use support::{R, start_pg};
 
-const ORIGIN: &str = "https://glassbox.example.test";
+const ORIGIN: &str = "https://helmlock.example.test";
 const PW: &str = "a long enough password";
 
 async fn send(app: &axum::Router, req: Request<Body>) -> R<Response> {
@@ -87,8 +87,8 @@ fn team_mode_signs_in_scopes_and_logs() -> R {
     let tag = std::process::id();
     let (org, org2) = (format!("team_{tag}"), format!("team_{tag}_b"));
     let ctl = Arc::new(Control::open(&pg.url)?.with_master_key(
-        glassbox_store::crypto::MasterKey::from_hex(
-            &glassbox_store::crypto::MasterKey::generate_hex()?,
+        helmlock_store::crypto::MasterKey::from_hex(
+            &helmlock_store::crypto::MasterKey::generate_hex()?,
         )?,
     ));
     let admin = ctl.create_user(&format!("admin{tag}@example.test"), "Admin", PW)?;

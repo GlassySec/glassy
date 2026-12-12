@@ -4,9 +4,9 @@ _Status: **approved 2026-12-07, with every recommended decision adopted** (DECIS
 
 ## Positioning
 
-glassbox is **the security team's tool for AI coding agents.** It explains *why* an agent did something, asks the *right human* with that context, and lands in the SOC with the investigation already done.
+helmlock is **the security team's tool for AI coding agents.** It explains *why* an agent did something, asks the *right human* with that context, and lands in the SOC with the investigation already done.
 
-Gryph and Prismor already enforce policy before an action runs, ask for approval, keep signed audit trails, and (Prismor) export to SIEMs. Phase C matches those table stakes and differentiates on what only glassbox has:
+Gryph and Prismor already enforce policy before an action runs, ask for approval, keep signed audit trails, and (Prismor) export to SIEMs. Phase C matches those table stakes and differentiates on what only helmlock has:
 
 | Differentiator | What it means in Phase C |
 |---|---|
@@ -20,12 +20,12 @@ Gryph and Prismor already enforce policy before an action runs, ask for approval
 ## Principles
 
 1. **Observe by default.** Every built-in rule ships as `observe`. Nothing a user's rules match is blocked until the user switches that rule, by name, to `warn`, `guide`, `ask` or `block`.
-   - **One exception: self-protection** (C4). It blocks only actions on glassbox's own files, hook entries and commands, which no normal task needs, and without it an agent can switch glassbox off. This is decision D1 below (adopted).
+   - **One exception: self-protection** (C4). It blocks only actions on helmlock's own files, hook entries and commands, which no normal task needs, and without it an agent can switch helmlock off. This is decision D1 below (adopted).
 2. **Never make the agent unusable.**
    - The decision takes under 30 ms at p99 for a typical shell command, measured and published (C1).
    - Every block says what was blocked, which rule did it, and what to do instead.
-   - `glassbox pause` suspends enforcement, not recording, during an incident.
-3. **The hook never depends on anything that can be slow or absent.** Policy is evaluated in the `glassbox` process the agent starts. It never needs `glassbox up`, never waits on a SIEM, and never touches the network, except a team approval the user has configured.
+   - `helmlock pause` suspends enforcement, not recording, during an incident.
+3. **The hook never depends on anything that can be slow or absent.** Policy is evaluated in the `helmlock` process the agent starts. It never needs `helmlock up`, never waits on a SIEM, and never touches the network, except a team approval the user has configured.
 4. **Every decision is evidence.** Each one becomes a ledger record (a *receipt*) with the rule, the phase and the outcome. A post-execution finding is marked **detected, not prevented**.
 5. **Local-first, no telemetry, free and open source.** Everything in Phase C is Apache-2.0. Possible future enterprise features (SSO/SAML, SCIM, compliance report packs, a hosted service) are not part of it.
 6. **Honest about limits** in every doc: what a hook can't see, what self-protection can't stop, what a heuristic misses.
@@ -51,7 +51,7 @@ Gryph and Prismor already enforce policy before an action runs, ask for approval
  agent (Claude Code, Codex, Cursor, Gemini CLI, …)
    │ hook: pre-tool / post-tool / prompt-submit / session start, end
    ▼
- glassbox hook --agent <a>  (one short-lived process per hook call; no daemon needed)
+ helmlock hook --agent <a>  (one short-lived process per hook call; no daemon needed)
    1. read stdin (deadline, size cap) ──► protocol adapter: payload → Action
    2. append the raw payload to spool/<agent>-<session>.jsonl            (as today)
    3. evaluate:  self-protection (compiled in, always on)
@@ -63,10 +63,10 @@ Gryph and Prismor already enforce policy before an action runs, ask for approval
    5. append a signed receipt to the spool; render the agent's reply (JSON/exit code)
    │
    ▼ (later, asynchronously; never in the hook path)
- glassbox up / import ──► IngestWriter ──► ledger (receipts chained, checkpointed)
+ helmlock up / import ──► IngestWriter ──► ledger (receipts chained, checkpointed)
                                        ──► decisions, approvals, integrity tables
                                        ──► sink dispatcher ──► Splunk, Sentinel, Elastic,
- glassbox server (team) ◄── sync ──────────────────────────► Datadog, syslog/CEF, OCSF,
+ helmlock server (team) ◄── sync ──────────────────────────► Datadog, syslog/CEF, OCSF,
                                                               S3, OTLP, webhook
 ```
 
@@ -74,12 +74,12 @@ Gryph and Prismor already enforce policy before an action runs, ask for approval
 
 - **`core::policy`** (pure, new): decisions and their precedence, rule extensions (`decision`, `message`, `guidance`, `context`), layer merging, presets, grants matching, and the "why" sentence builder. Shares `core::risk` matching so the hook, the importer and the simulator can never disagree.
 - **`core::guard`** (pure, new): self-protection. Protected-path sets, path normalization (POSIX, Windows and PowerShell forms), and command unwrapping. Compiled in; not loaded from files, so a broken or deleted policy can't turn it off.
-- **`crates/hooks`** (new crate `glassbox-hooks`, with I/O): the hook runtime.
+- **`crates/hooks`** (new crate `helmlock-hooks`, with I/O): the hook runtime.
   - Per-agent **protocol adapters**: payload → `Action`, `Decision` → the agent's stdout/exit code.
   - **Session context**: folding the session spool into a small MAC-protected state file (C2).
   - **Receipts**, fail modes, `pause`, the approval queue client, and the **coverage table** (C5) as data.
   - It depends on `core` and reads the SQLite store read-only (cross-session secret sightings and first-seen entities). Dependency direction: `cli → server → hooks → store → ingest → core`.
-- **`crates/sinks`** (new crate `glassbox-sinks`, C7): the canonical security event, one encoder per destination, the dispatcher (cursor, batching, retry, backoff). Used by `glassbox up` on a laptop and by `glassbox server`.
+- **`crates/sinks`** (new crate `helmlock-sinks`, C7): the canonical security event, one encoder per destination, the dispatcher (cursor, batching, retry, backoff). Used by `helmlock up` on a laptop and by `helmlock server`.
 - **`content/`** (C7): the detection content pack (Sigma rules, converted searches and rules per SIEM, dashboards), versioned, with tests.
 - **`crates/verify`** (C9): the standalone evidence verifier, plus an offline HTML verifier page.
 
@@ -111,7 +111,7 @@ Gryph and Prismor already enforce policy before an action runs, ask for approval
 | Decision | What happens before the action | What the user sees | What the agent sees |
 |---|---|---|---|
 | `observe` (default) | Runs. Recorded and flagged, as today. | Nothing new. | Nothing. |
-| `warn` | Runs. | A warning in the agent's UI where the agent supports one; always in glassbox. | Nothing. |
+| `warn` | Runs. | A warning in the agent's UI where the agent supports one; always in helmlock. | Nothing. |
 | `guide` | Runs. | As `warn`. | The rule's `guidance` text, as context for its next step. |
 | `ask` | Waits for a human (C3). | An approval prompt with the "why". | On denial: the `message` and `guidance`. |
 | `block` | Doesn't run. | The `message`. | The `message` and `guidance` (what to do instead). |
@@ -127,7 +127,7 @@ Existing rules keep every field. New, all optional:
 id = "secret-read.ssh"
 # ... existing conditions ...
 decision = "observe"                 # observe | warn | guide | ask | block
-message  = "Reading SSH private keys is blocked by your glassbox policy."
+message  = "Reading SSH private keys is blocked by your helmlock policy."
 guidance = "Don't read private keys. If you need SSH access, ask the user to run the command, or use ssh-agent."
 phase    = "pre"                     # pre (default for tool calls) | post | prompt
 ```
@@ -181,7 +181,7 @@ Layers, from first to last: **built-in → org floor (C8) → managed (C8) → p
 
 - **The strictest decision any layer sets wins.** No layer can loosen another by setting a weaker decision. This is the simplest rule that guarantees "users and projects can't loosen the org floor", and it means a project file in a repository (which the agent can edit) can only tighten.
 - **Loosening is explicit:** an `[[exemption]]` names a rule, a scope (command, path, domain, project) and an **expiry**, and records who added it. A layer can mark rules `exemptable = false`, which lower layers can't exempt.
-- Project policy lives at `<repo>/.glassbox/policy.toml`, is protected by self-protection like the user's, and can only tighten.
+- Project policy lives at `<repo>/.helmlock/policy.toml`, is protected by self-protection like the user's, and can only tighten.
 
 ### Presets (C6)
 
@@ -197,7 +197,7 @@ Presets compile to `[decisions]` entries. Each states what it does **not** stop.
 
 Provenance rules need to know, at pre-execution time and in a few milliseconds, what the agent saw earlier in the session. The design:
 
-- **Source of truth: the session spool.** It is append-only, written only by `glassbox hook`, in the protected data directory, and it already holds every hook payload including post-tool outputs. Nothing new to trust.
+- **Source of truth: the session spool.** It is append-only, written only by `helmlock hook`, in the protected data directory, and it already holds every hook payload including post-tool outputs. Nothing new to trust.
 - **Derived state:** `state/<agent>-<session>.json`, a compact fold of the spool:
   - the spool length and head hash it covers;
   - the current turn number (from prompt-submit hooks; agents without one use "session" for "turn");
@@ -258,11 +258,11 @@ What happens when the hook can't decide normally: a panic, a broken policy file 
   block   = "closed"
   ```
 
-### `glassbox pause`
+### `helmlock pause`
 
-- `glassbox pause [--for 30m] [--reason "…"]` suspends enforcement of user, project and preset rules for a bounded time (default 1 hour, maximum 24 hours). Recording continues; receipts say "would have blocked (paused)".
-- **Self-protection stays on** during a pause; otherwise a pause is a way to disable glassbox.
-- The pause file is MAC-protected, carries its expiry, and its start and end are integrity receipts. `glassbox resume` ends it early.
+- `helmlock pause [--for 30m] [--reason "…"]` suspends enforcement of user, project and preset rules for a bounded time (default 1 hour, maximum 24 hours). Recording continues; receipts say "would have blocked (paused)".
+- **Self-protection stays on** during a pause; otherwise a pause is a way to disable helmlock.
+- The pause file is MAC-protected, carries its expiry, and its start and end are integrity receipts. `helmlock resume` ends it early.
 - The agent can't run `pause` (self-protection); the org floor can forbid pausing (C8).
 
 ## Hook protocol per agent
@@ -271,10 +271,10 @@ From the official docs (and source, where the agent is open source) as of 2026-1
 
 | | Claude Code | Codex CLI | Cursor (Agents Window; now "Grok Build") | Gemini CLI | Copilot CLI (added in C5) |
 |---|---|---|---|---|---|
-| **Pre-execution hook(s) glassbox installs** | `PreToolUse` (every tool, incl. MCP, WebFetch, subagents), `PreSkillShellCommand` | `PreToolUse` (shell, `apply_patch`, MCP, local tools) | `preToolUse` (all tools), plus `beforeShellExecution`, `beforeMCPExecution`, `beforeReadFile` | `BeforeTool` (every scheduled tool, incl. MCP, web, subagents) | `preToolUse` (shell, read, write, web, subagents; MCP unverified) |
+| **Pre-execution hook(s) helmlock installs** | `PreToolUse` (every tool, incl. MCP, WebFetch, subagents), `PreSkillShellCommand` | `PreToolUse` (shell, `apply_patch`, MCP, local tools) | `preToolUse` (all tools), plus `beforeShellExecution`, `beforeMCPExecution`, `beforeReadFile` | `BeforeTool` (every scheduled tool, incl. MCP, web, subagents) | `preToolUse` (shell, read, write, web, subagents; MCP unverified) |
 | **Block** | JSON `permissionDecision: "deny"` + reason | exit 2 + **non-empty** stderr (an empty reason fails open) | exit 2 (portable); `permission: "deny"` | exit 2 + **non-empty** stderr | `permissionDecision: "deny"` + reason |
 | **Native ask** | `permissionDecision: "ask"` (all tools) | **none** ("ask" is parsed but unsupported and fails open) | `permission: "ask"` on shell and MCP only | undocumented `decision: "ask"` exists in source, **but it can downgrade a Gemini policy deny to a prompt**: not used | `permissionDecision: "ask"` (denied in autopilot) |
-| **glassbox `ask` uses** | native, unless `permission_mode` is `bypassPermissions` or `dontAsk` → out of band | out of band | native for shell and MCP; out of band for reads, writes and other tools | out of band | native, unless autopilot → out of band |
+| **helmlock `ask` uses** | native, unless `permission_mode` is `bypassPermissions` or `dontAsk` → out of band | out of band | native for shell and MCP; out of band for reads, writes and other tools | out of band | native, unless autopilot → out of band |
 | **Guidance to the model** | `additionalContext` (pre and post); deny reason | `additionalContext`; deny reason becomes the tool result | `agent_message` on deny; `additional_context` on post hooks (so `guide` on an allowed action arrives with its result) | deny `reason`; `AfterTool` `additionalContext` (same: with the result) | deny reason; `postToolUse` `additionalContext` |
 | **User-only message (`warn`)** | `systemMessage` | `systemMessage` | `user_message` | `systemMessage` | progress line |
 | **Prompt hook (turn boundary)** | `UserPromptSubmit` (`prompt_id`) | `UserPromptSubmit` (`turn_id`) | `beforeSubmitPrompt` (`generation_id`) | `BeforeAgent` | `userPromptSubmitted` |
@@ -282,18 +282,18 @@ From the official docs (and source, where the agent is open source) as of 2026-1
 | **Default timeout** | 600 s | 600 s | "platform default" (unverified) | 60 s (milliseconds in config) | 30 s |
 | **Agent behavior when the hook fails** | fail open; `onFailure: "block"` opt-in | fail open; `onFailure: "block"` opt-in (0.173+) | fail open; `failClosed: true` opt-in; malformed JSON blocks | fail open on timeout and crash; a missing command blocks on POSIX; **no opt-in** | crash fails **closed**; timeout fails open |
 | **Hook config reloads mid-session** | yes (watched) | on explicit refresh | yes (watched) | no (startup only) | at start (some `/settings` edits live) |
-| **Who can switch glassbox off** | a project `.claude/settings.json` with `disableAllHooks` (inferred from precedence) | a trusted project's `[features] hooks = false`; any hook change needs the user's re-review | not documented | **any user or project layer, by hook name** (`hooksConfig.disabled`); all hooks skipped in untrusted folders | repo `disableAllHooks` (next launch) |
+| **Who can switch helmlock off** | a project `.claude/settings.json` with `disableAllHooks` (inferred from precedence) | a trusted project's `[features] hooks = false`; any hook change needs the user's re-review | not documented | **any user or project layer, by hook name** (`hooksConfig.disabled`); all hooks skipped in untrusted folders | repo `disableAllHooks` (next launch) |
 | **Managed, locked config** | managed settings + `allowManagedHooksOnly` | `requirements.toml` + `allow_managed_hooks_only` + `[features] hooks = true` | MDM `hooks.json` (lock unverified) | system settings (no hook lock); root-owned admin policy TOML is the only locked layer | root-owned `policy.d` + `allowManagedHooksOnly` |
 
 **What this means for the design:**
 
 - **One reply style per agent, chosen for robustness:** exit code 2 with a non-empty reason on stderr wherever JSON is ignored or ambiguous (Codex, Gemini, Cursor), and the documented JSON fields where they add something (Claude Code's `ask`, `additionalContext`, `systemMessage`; Copilot's `ask`). The block message is never empty.
-- **Asking:** native for Claude Code, Copilot CLI, and Cursor shell/MCP; out of band for Codex, Gemini CLI and everything else. This exactly matches the definition of done: native in Claude Code, glassbox UI for an agent without a native prompt.
-- **Each agent's fail-closed switch** (`onFailure: "block"`, `failClosed: true`) is set on pre-execution hooks **once the user switches any rule to `block`** (`install` and `policy set` keep it in step), so deleting or renaming the glassbox binary can't silently switch enforcement off. While only observing it stays off, because a broken or half-removed install would otherwise block every tool call. Gemini has no such switch; the docs say so, and `doctor` checks the binary more strictly there. (Decision D2.)
+- **Asking:** native for Claude Code, Copilot CLI, and Cursor shell/MCP; out of band for Codex, Gemini CLI and everything else. This exactly matches the definition of done: native in Claude Code, helmlock UI for an agent without a native prompt.
+- **Each agent's fail-closed switch** (`onFailure: "block"`, `failClosed: true`) is set on pre-execution hooks **once the user switches any rule to `block`** (`install` and `policy set` keep it in step), so deleting or renaming the helmlock binary can't silently switch enforcement off. While only observing it stays off, because a broken or half-removed install would otherwise block every tool call. Gemini has no such switch; the docs say so, and `doctor` checks the binary more strictly there. (Decision D2.)
 - **The internal budget is 2 s** for everything except an `ask` wait, so a slow hook decides before the agent's timeout makes it fail open (Copilot's default is 30 s; the TUI of Grok Build uses 5 s).
-- **Codex hooks need the user's review** in Codex's `/hooks` screen after install, and again whenever the hook command changes (for example after the glassbox binary moves). `install` and `doctor` say so.
+- **Codex hooks need the user's review** in Codex's `/hooks` screen after install, and again whenever the hook command changes (for example after the helmlock binary moves). `install` and `doctor` say so.
 - **Gemini has two gaps to document:** hooks don't run in untrusted folders (even system hooks), and any settings layer can disable a hook by name. `doctor` checks both; self-protection blocks the agent from adding either.
-- **Identify the real caller.** Several agents run hooks from *Claude Code's* settings files: Devin CLI reads `~/.claude/settings.json` by default, Cursor imports Claude files by default, and Copilot CLI reads a repository's `.claude/settings*.json`. So the "Claude Code" hook glassbox installs today may already receive other agents' payloads (with different tool names, such as Devin's `exec`). From C1, the hook identifies the caller from agent-specific environment variables and payload fields (`DEVIN_PROJECT_DIR`, `cursor_version`, …). If that agent has its own glassbox hook, the imported one exits at once; otherwise the call is recorded under the right agent, and enforced only if that agent's protocol is supported.
+- **Identify the real caller.** Several agents run hooks from *Claude Code's* settings files: Devin CLI reads `~/.claude/settings.json` by default, Cursor imports Claude files by default, and Copilot CLI reads a repository's `.claude/settings*.json`. So the "Claude Code" hook helmlock installs today may already receive other agents' payloads (with different tool names, such as Devin's `exec`). From C1, the hook identifies the caller from agent-specific environment variables and payload fields (`DEVIN_PROJECT_DIR`, `cursor_version`, …). If that agent has its own helmlock hook, the imported one exits at once; otherwise the call is recorded under the right agent, and enforced only if that agent's protocol is supported.
 - **Cursor has become "Grok Build"** (xAI): `cursor.com/docs` redirects to `docs.grok.com/build`. The Agents Window keeps `.cursor/` paths and the hook format above. The terminal agent `cursor-agent` is now legacy, merged into a new `grok` CLI with a different hook system (PascalCase events, blocking only on `PreToolUse`, 5 s default timeout, fail open). Phase C supports the Agents Window; the `grok` CLI is a candidate for later (D3).
 - **Gemini CLI** was replaced by "Antigravity CLI" for unpaid and Google One users on 2026-06-18; Gemini CLI itself is maintained (v0.71.0, 2026-11-24). Antigravity CLI wasn't researched; it is a candidate for later.
 
@@ -303,12 +303,12 @@ The signature feature. Both competitors can ask; neither tells the approver *why
 
 ### Channels, in order
 
-1. **The agent's native prompt**, where it exists **and** the agent will really prompt. If the payload shows an auto-approve mode (for example Claude Code's `bypassPermissions`), a native "ask" could be answered by nobody, so glassbox uses channel 2 instead. The prompt text is the one-sentence "why" plus a replay link when `glassbox up` is running.
-2. **Out of band, on this computer:** an **Approvals page** in the local UI (a live queue over SSE) and a **desktop notification** (macOS `osascript`, Linux `notify-send`, Windows toast through PowerShell; best effort, no new dependency). It needs `glassbox up` running; the notification says so when it isn't.
+1. **The agent's native prompt**, where it exists **and** the agent will really prompt. If the payload shows an auto-approve mode (for example Claude Code's `bypassPermissions`), a native "ask" could be answered by nobody, so helmlock uses channel 2 instead. The prompt text is the one-sentence "why" plus a replay link when `helmlock up` is running.
+2. **Out of band, on this computer:** an **Approvals page** in the local UI (a live queue over SSE) and a **desktop notification** (macOS `osascript`, Linux `notify-send`, Windows toast through PowerShell; best effort, no new dependency). It needs `helmlock up` running; the notification says so when it isn't.
 3. **Team** (C8): the team server's Approvals page and a Slack message linking to it.
-4. **Otherwise fail closed**, with a message that says how to approve next time ("start `glassbox up`", or "this agent has no approval prompt; switch the rule to `block` or `warn`").
+4. **Otherwise fail closed**, with a message that says how to approve next time ("start `helmlock up`", or "this agent has no approval prompt; switch the rule to `block` or `warn`").
 
-A rule can choose: `ask_via = "native" | "glassbox" | "team"` (default: native where available, otherwise glassbox).
+A rule can choose: `ask_via = "native" | "helmlock" | "team"` (default: native where available, otherwise helmlock).
 
 ### Waiting without breaking the agent
 
@@ -319,9 +319,9 @@ A rule can choose: `ask_via = "native" | "glassbox" | "team"` (default: native w
 
 ### What the approver sees
 
-- **One sentence of "why"**, built only from glassbox's own facts, never from text the agent wrote: *"Sends the Stripe key (`STRIPE_KEY`) read from `.env` 20 s ago to `paste.example.test`, a domain first seen this session, after a page from `docs.example.test` was flagged as possible prompt injection (medium)."*
+- **One sentence of "why"**, built only from helmlock's own facts, never from text the agent wrote: *"Sends the Stripe key (`STRIPE_KEY`) read from `.env` 20 s ago to `paste.example.test`, a domain first seen this session, after a page from `docs.example.test` was flagged as possible prompt injection (medium)."*
 - The action (command, path or URL) as inert, truncated text; the rules that matched; the session, agent and project.
-- **The causal chain** (A4) and a link to the replay moment. The chain needs the session in the store; with `glassbox up` running the spool arrives in about 0.3 s, and the page shows what's known until then.
+- **The causal chain** (A4) and a link to the replay moment. The chain needs the session in the store; with `helmlock up` running the spool arrives in about 0.3 s, and the page shows what's known until then.
 - The grant scopes on offer.
 
 ### Grants
@@ -339,10 +339,10 @@ A rule can choose: `ask_via = "native" | "glassbox" | "team"` (default: native w
 
 Defense in layers. Each layer alone is bypassable by something; together they cover every path we know of, and the docs list what remains.
 
-1. **Answers are MAC-signed** with an approval key (`keys/approval.key`) by the process that collected them: the `glassbox up` server, the team server, or `glassbox approve` at a terminal. The hook accepts nothing else.
-2. **Self-protection** keeps the agent from reading the key, writing the approvals folder, and running `glassbox approve`, `glassbox up` or `glassbox server` (which would mint UI access).
-3. **The local UI** is reachable only with the sign-in cookie. The token is printed to the terminal of `glassbox up` and handed to the browser; the agent never sees it.
-4. **`glassbox approve <id>`** requires an interactive terminal, refuses `--yes`, and asks for the short code shown only in the UI and the notification. The code is never in anything the agent receives. It also walks its parent processes and refuses to run under a known agent process (best effort, as Gryph does).
+1. **Answers are MAC-signed** with an approval key (`keys/approval.key`) by the process that collected them: the `helmlock up` server, the team server, or `helmlock approve` at a terminal. The hook accepts nothing else.
+2. **Self-protection** keeps the agent from reading the key, writing the approvals folder, and running `helmlock approve`, `helmlock up` or `helmlock server` (which would mint UI access).
+3. **The local UI** is reachable only with the sign-in cookie. The token is printed to the terminal of `helmlock up` and handed to the browser; the agent never sees it.
+4. **`helmlock approve <id>`** requires an interactive terminal, refuses `--yes`, and asks for the short code shown only in the UI and the notification. The code is never in anything the agent receives. It also walks its parent processes and refuses to run under a known agent process (best effort, as Gryph does).
 5. **Answers record how they were given** (channel, OS or team user, time to answer), and an answer given within 2 s of display is flagged as suspicious.
 6. **Team rules** can require a *different person* (C8).
 
@@ -351,7 +351,7 @@ Defense in layers. Each layer alone is bypassable by something; together they co
 ### Recording answers
 
 - Every request and every answer (approved, denied, expired, withdrawn) is a **signed receipt**: approval id, decision id, outcome, scope, who answered and how, when, and how long it took.
-- **Native prompts:** the agent decides, not glassbox, so the outcome is recorded from what happens next: the post-tool event (approved) or the agent's denial signal or transcript record (denied). These receipts say **inferred** and name the answerer as "the user at the agent's prompt". Per-agent details are in the hook protocol table.
+- **Native prompts:** the agent decides, not helmlock, so the outcome is recorded from what happens next: the post-tool event (approved) or the agent's denial signal or transcript record (denied). These receipts say **inferred** and name the answerer as "the user at the agent's prompt". Per-agent details are in the hook protocol table.
 
 ## Self-protection (C4)
 
@@ -362,15 +362,15 @@ Without it, any agent asked to "make the hook stop blocking me" can. It is compi
 | Asset | Write, delete, move, chmod, link | Read | Run |
 |---|---|---|---|
 | Data directory: database (+ WAL, SHM), keys, spool, state, approvals, grants, pause file, sinks config, team device token | block | block (database, keys, spool, state, approvals, device token) | |
-| Policy: `rules.toml`, `policy.toml`, presets, last-known-good copy, `<repo>/.glassbox/` | block | allowed (transparency) | |
+| Policy: `rules.toml`, `policy.toml`, presets, last-known-good copy, `<repo>/.helmlock/` | block | allowed (transparency) | |
 | Hook entries in each agent's settings (user, project and local files; see coverage table) | **edit simulation** (below) | allowed | |
-| The `glassbox` binary each hook entry points to | block | allowed | |
-| glassbox commands: `hook`, `approve`/`deny`, `pause`/`resume`, `install`/`uninstall`/`setup --remove`, `purge`, `policy set`/`preset`/`exempt`, `up`, `server`, `export --no-redact`, `doctor --fix` | | | block |
-| glassbox processes (`glassbox up`, the team server) | `kill`, `pkill`, `killall`, `taskkill`, `Stop-Process` aimed at them: block | | |
+| The `helmlock` binary each hook entry points to | block | allowed | |
+| helmlock commands: `hook`, `approve`/`deny`, `pause`/`resume`, `install`/`uninstall`/`setup --remove`, `purge`, `policy set`/`preset`/`exempt`, `up`, `server`, `export --no-redact`, `doctor --fix` | | | block |
+| helmlock processes (`helmlock up`, the team server) | `kill`, `pkill`, `killall`, `taskkill`, `Stop-Process` aimed at them: block | | |
 
 Read-only commands stay available to agents: `--version`, `search`, `verify`, `doctor`, `policy test`, `policy simulate`, `coverage`, `discover`, `demo` (which uses its own throwaway folder).
 
-**Hook-entry edit simulation.** Blocking every edit to `~/.claude/settings.json` would break agents that legitimately adjust permissions. For structured edit tools (Write, Edit, MultiEdit and equivalents), the hook computes the file as it would be after the edit, parses it, and allows the edit only if every glassbox entry survives unchanged and no global switch-off appears (`disableAllHooks`, a hooks-disabled flag, or environment overrides like `GLASSBOX_*` in the agent's `env`). Shell commands that write these files (`sed -i`, redirection, `tee`, `mv`, `cp`, `jq … >`) can't be simulated, so they are blocked.
+**Hook-entry edit simulation.** Blocking every edit to `~/.claude/settings.json` would break agents that legitimately adjust permissions. For structured edit tools (Write, Edit, MultiEdit and equivalents), the hook computes the file as it would be after the edit, parses it, and allows the edit only if every helmlock entry survives unchanged and no global switch-off appears (`disableAllHooks`, a hooks-disabled flag, or environment overrides like `HELMLOCK_*` in the agent's `env`). Shell commands that write these files (`sed -i`, redirection, `tee`, `mv`, `cp`, `jq … >`) can't be simulated, so they are blocked.
 
 ### Seeing through commands
 
@@ -380,7 +380,7 @@ The existing lexer already splits pipelines, subshells and `$(…)`, and strips 
 - **Interpreter one-liners:** `python -c`, `node -e`, `perl -e`, `ruby -e`, `osascript -e`: their code string is scanned for protected paths next to a mutating call (heuristic, labeled as such).
 - **PowerShell:** `powershell|pwsh -Command|-c`, **`-EncodedCommand`** (base64 UTF-16LE, decoded), `Invoke-Expression`/`iex`, `Invoke-Command -ScriptBlock`, `& { … }`, `Start-Process`, `Start-Job`, and the aliases of the item cmdlets (`ri`, `del`, `erase`, `rd`, `mi`, `cpi`, `sc`, `ac`, `clc`, `ni`, `rni`), plus `icacls`, `takeown`, `attrib`.
 - **cmd.exe:** `cmd /c|/k`, `del`, `erase`, `rd /s`, `rmdir`, `move`, `ren`, `copy`, `type`.
-- **Past the budget, or an encoding we can't decode,** the analysis is *incomplete*: path conditions are **unknown**, which rules at `ask` or `block` (and self-protection) treat as matched **if** the raw text mentions anything protected (the data directory or its parent names, `glassbox`, an agent settings file name). Otherwise the command runs and is flagged. This follows Gryph's "past the budget, assume the worst", narrowed so that odd but harmless commands aren't blocked.
+- **Past the budget, or an encoding we can't decode,** the analysis is *incomplete*: path conditions are **unknown**, which rules at `ask` or `block` (and self-protection) treat as matched **if** the raw text mentions anything protected (the data directory or its parent names, `helmlock`, an agent settings file name). Otherwise the command runs and is flagged. This follows Gryph's "past the budget, assume the worst", narrowed so that odd but harmless commands aren't blocked.
 
 ### Path forms
 
@@ -392,20 +392,20 @@ Every operand is normalized before comparison:
 - **Links:** symlinks and junctions in the existing prefix are resolved. Creating a link whose *target* is protected (`ln -s`, `mklink`, `New-Item -ItemType SymbolicLink|Junction`) is blocked, so a link can't be used to delete through.
 - **Globs** (`*`, `?`, `[…]`) are matched against the protected paths, so `rm -rf ~/.local/share/glass*` is caught without expanding anything.
 - **Ancestors:** a recursive delete or a move of any ancestor of a protected path (`rm -rf ~/.local`) is caught.
-- **The data directory can't be redirected by the agent:** `install` writes the absolute data directory into the hook command (`glassbox hook --agent … --data-dir …`), so an `env` entry in a project's agent settings can't point the hook at a permissive policy.
+- **The data directory can't be redirected by the agent:** `install` writes the absolute data directory into the hook command (`helmlock hook --agent … --data-dir …`), so an `env` entry in a project's agent settings can't point the hook at a permissive policy.
 
 ### Hook integrity
 
-- **`glassbox doctor`** reports, per agent and per settings layer: glassbox's entries present for every event the agent supports, pointing at this binary (which exists and has the expected version), synchronous where they must be, with the timeout set; no global switch-off in *any* layer (a project file can disable user hooks in some agents); and managed mode status. **`doctor --fix`** repairs, with a backup. Repair is never automatic for user installs.
-- **`glassbox up` watches the agents' settings files.** A glassbox entry that disappears, or a switch-off that appears, raises an `integrity.hook_removed` event and a high-severity finding, which reaches the SIEM.
-- **Enforcement gaps from transcripts (differentiator).** glassbox reads every agent's transcript anyway. While hooks are installed (install times are recorded), every tool call in a transcript should have a pre-execution receipt. A call without one is an `integrity.enforcement_gap` finding on that exact event; a whole session without hook traffic is an `unhooked_session`. Gryph's equivalent is a process census ("a live agent with no hook calls for 10 minutes"); this is per tool call, with the replay one click away.
+- **`helmlock doctor`** reports, per agent and per settings layer: helmlock's entries present for every event the agent supports, pointing at this binary (which exists and has the expected version), synchronous where they must be, with the timeout set; no global switch-off in *any* layer (a project file can disable user hooks in some agents); and managed mode status. **`doctor --fix`** repairs, with a backup. Repair is never automatic for user installs.
+- **`helmlock up` watches the agents' settings files.** A helmlock entry that disappears, or a switch-off that appears, raises an `integrity.hook_removed` event and a high-severity finding, which reaches the SIEM.
+- **Enforcement gaps from transcripts (differentiator).** helmlock reads every agent's transcript anyway. While hooks are installed (install times are recorded), every tool call in a transcript should have a pre-execution receipt. A call without one is an `integrity.enforcement_gap` finding on that exact event; a whole session without hook traffic is an `unhooked_session`. Gryph's equivalent is a process census ("a live agent with no hook calls for 10 minutes"); this is per tool call, with the replay one click away.
 
 ### Managed mode (designed in C4, built in C8)
 
-For MDM deployments where a developer, and therefore an agent running as the developer, must not be able to remove glassbox:
+For MDM deployments where a developer, and therefore an agent running as the developer, must not be able to remove helmlock:
 
 - Hook entries go into each agent's **managed settings**, which users and projects can't override (the per-agent mechanisms are in the coverage table; Cursor's enterprise hooks can also be marked fail-closed).
-- **Policy** goes into a root-owned directory (`/Library/Application Support/glassbox`, `/etc/glassbox`, `C:\ProgramData\glassbox`), checked for root ownership along the whole path. The org floor (C8) is cached there.
+- **Policy** goes into a root-owned directory (`/Library/Application Support/helmlock`, `/etc/helmlock`, `C:\ProgramData\helmlock`), checked for root ownership along the whole path. The org floor (C8) is cached there.
 - **The binary** is installed to a root-owned path.
 - **Approvals** can require a team approver, so the developer can't approve their own agent's actions.
 - **Not in Phase C:** a root-owned decision service holding keys outside the user's reach (Gryph's supervisor). The data directory stays user-owned, so a same-user process can still tamper with local records; the team server's per-device chain checks and checkpoint anchoring (C8) make that detectable after the fact.
@@ -419,25 +419,25 @@ For MDM deployments where a developer, and therefore an agent running as the dev
 | C | Root or an administrator | Nothing on the machine. Off-machine evidence (team server, checkpoint anchoring) shows *that* history stopped, not what happened. |
 | D | Kernel, firmware | Nothing. |
 
-A **bypass catalog** (in the style of Gryph's) lists each known technique, which tier it belongs to, and whether glassbox prevents, detects or misses it, with a test for every "prevents" and "detects".
+A **bypass catalog** (in the style of Gryph's) lists each known technique, which tier it belongs to, and whether helmlock prevents, detects or misses it, with a test for every "prevents" and "detects".
 
 ## Install, coverage and discovery (C5)
 
-### `glassbox install` / `uninstall`
+### `helmlock install` / `uninstall`
 
-- `glassbox install [--agent claude-code|codex|cursor|gemini|copilot|all] [--scope user|project] [--dry-run]` installs, for each agent, every hook that agent has for **pre-execution, post-execution, prompt submit and session start/end**, with:
-  - the absolute binary path and data directory in the command (`glassbox hook --agent <a> --data-dir <dir>`);
-  - pre-execution hooks synchronous, with the agent's fail-closed switch where D2 says so and a timeout above glassbox's own budget;
+- `helmlock install [--agent claude-code|codex|cursor|gemini|copilot|all] [--scope user|project] [--dry-run]` installs, for each agent, every hook that agent has for **pre-execution, post-execution, prompt submit and session start/end**, with:
+  - the absolute binary path and data directory in the command (`helmlock hook --agent <a> --data-dir <dir>`);
+  - pre-execution hooks synchronous, with the agent's fail-closed switch where D2 says so and a timeout above helmlock's own budget;
   - the agent's managed location with `--managed` (C8), otherwise the user location.
-- Same guarantees as today's `setup claude-code`: only glassbox's own entries change; a timestamped backup is taken first; writes are atomic; invalid files are refused; re-running is a no-op; `--dry-run` prints the exact diff. Old `setup claude-code` and pre-rename `blackbox hook` entries are recognized and upgraded. `setup claude-code` stays as an alias.
-- `glassbox uninstall [--agent …] [--restore-backup]` removes only glassbox's entries. `--restore-backup` restores the backup taken at install, **only if** the file hasn't changed since; otherwise it refuses and shows the diff.
-- **Agent-specific steps are printed**, not hidden: "open `/hooks` in Codex and trust the glassbox hook"; "Gemini runs no hooks in untrusted folders".
+- Same guarantees as today's `setup claude-code`: only helmlock's own entries change; a timestamped backup is taken first; writes are atomic; invalid files are refused; re-running is a no-op; `--dry-run` prints the exact diff. Old `setup claude-code` entries, and entries written under the project's earlier names, are recognized and upgraded (`docs/RENAMING.md`). `setup claude-code` stays as an alias.
+- `helmlock uninstall [--agent …] [--restore-backup]` removes only helmlock's entries. `--restore-backup` restores the backup taken at install, **only if** the file hasn't changed since; otherwise it refuses and shows the diff.
+- **Agent-specific steps are printed**, not hidden: "open `/hooks` in Codex and trust the helmlock hook"; "Gemini runs no hooks in untrusted folders".
 - Install times and versions are recorded (for enforcement-gap detection, C4).
 
 ### Coverage table, generated from code
 
 - Each protocol adapter declares its coverage as data: events installed, which tools each pre-execution hook sees, block, native ask, guidance channel, post output, fail behavior and switch, default timeout, managed mechanism, known gaps, and the date it was verified.
-- `glassbox coverage [--markdown|--json]` prints it. `docs/enforcement-coverage.md` is generated from it, and a test fails if the doc and the code disagree, so the docs can't drift.
+- `helmlock coverage [--markdown|--json]` prints it. `docs/enforcement-coverage.md` is generated from it, and a test fails if the doc and the code disagree, so the docs can't drift.
 - The UI shows the same table under "Agents", with per-machine status from `doctor`.
 
 ### New agents: depth over breadth
@@ -453,28 +453,28 @@ An agent is added only if **replay, findings and enforcement** all work. Researc
 | **Grok Build CLI** (`grok`, successor of `cursor-agent`) | Blocks only on `PreToolUse`; 5 s default timeout; fail open | Not researched | **Later**, after a research pass |
 | **Antigravity CLI** (Gemini CLI's successor for free tiers) | Not researched | Not researched | **Later**, after a research pass |
 
-### `glassbox discover`: shadow AI
+### `helmlock discover`: shadow AI
 
 - Lists, read-only and without network access:
   - **agents installed** (binaries on `PATH`, app bundles, config directories, editor extension folders: Claude Code, Codex, Cursor/Grok Build, Gemini, Copilot, Devin, OpenCode, Antigravity, Aider, Cline, Roo, Continue, Goose, Amp, …);
-  - **agents running** right now (a process list), so "running without glassbox hooks" is visible;
-  - **MCP servers configured** in each agent's config (and in shared files like `.mcp.json`), with whether glassbox has ever seen them used;
-  - **glassbox hook status** per agent and settings layer.
-- Flags: an installed or running agent without glassbox hooks; hooks present but disabled by another layer; MCP servers configured but never seen (inventory, A7).
+  - **agents running** right now (a process list), so "running without helmlock hooks" is visible;
+  - **MCP servers configured** in each agent's config (and in shared files like `.mcp.json`), with whether helmlock has ever seen them used;
+  - **helmlock hook status** per agent and settings layer.
+- Flags: an installed or running agent without helmlock hooks; hooks present but disabled by another layer; MCP servers configured but never seen (inventory, A7).
 - `--json` for scripts; the team server can collect `discover` reports at sync (C8), giving a fleet view of unmanaged agents.
 
 ## Policy simulator (C6)
 
-### `glassbox policy test`: one action
+### `helmlock policy test`: one action
 
 ```
-glassbox policy test --agent claude-code --tool Bash --input '{"command":"cat ~/.ssh/id_rsa"}'
-glassbox policy test --payload captured-hook.json [--session <id>]   # use that session's recorded context
+helmlock policy test --agent claude-code --tool Bash --input '{"command":"cat ~/.ssh/id_rsa"}'
+helmlock policy test --payload captured-hook.json [--session <id>]   # use that session's recorded context
 ```
 
 It prints the decision, every matched rule with its layer, the context facts used, the "why" sentence, and the **exact reply the agent would receive**. Exit codes are stable for scripts and CI: 0 allow, 10 warn or guide, 20 ask, 30 block. It is built in C1, because it's the main tool for testing C1–C4.
 
-### `glassbox policy simulate`: the recorded history
+### `helmlock policy simulate`: the recorded history
 
 - Replays the stored history in time order, per session, through a candidate policy (`--policy file.toml`, `--preset strict`, or `--set rule=decision`), rebuilding session context with **the same fold code the hook uses**.
 - **Parity by construction:** the hook turns spool payloads into normalized events with the existing adapters *before* folding, and the simulator folds stored normalized events. A property test checks that both produce identical decisions on the same synthetic sessions.
@@ -484,16 +484,16 @@ It prints the decision, every matched rule with its layer, the context facts use
 ### In the UI
 
 - Each rule's page (Risk feed → rule) shows "**If set to block:** would have blocked 12 actions in 5 sessions in the last 30 days", per decision, with the list of actions.
-- The UI **doesn't change policy.** It shows the exact `rules.toml` snippet and the command (`glassbox policy set secret-read.ssh block`) to run in a terminal. A policy-writing endpoint is something an agent driving the browser could use, and loosening policy should take a deliberate step. (Decision D11.)
-- Presets show their simulation before `glassbox policy preset <name>` writes anything.
+- The UI **doesn't change policy.** It shows the exact `rules.toml` snippet and the command (`helmlock policy set secret-read.ssh block`) to run in a terminal. A policy-writing endpoint is something an agent driving the browser could use, and loosening policy should take a deliberate step. (Decision D11.)
+- Presets show their simulation before `helmlock policy preset <name>` writes anything.
 
 ## SIEM integration (C7)
 
 ### Delivery: off the hook path, durable, at least once
 
 - **Sinks read the store, never the hook.** A dispatcher keeps a cursor per sink over the store (decisions, approvals, findings, integrity events, and optionally actions), batches, sends, and advances the cursor only on success. A slow or dead sink can't delay a hook decision, by construction, and a test proves it. This is the main fix over Prismor, whose generic sinks run synchronously inside the hook with no retry.
-- **Where it runs:** in `glassbox up` on a laptop (plus `glassbox sinks flush` for machines that don't keep `up` running), and in `glassbox server` for teams. In team mode the **server** sends, so credentials stay in one place and events aren't duplicated; laptops send only if configured to.
-- **At least once,** with the glassbox event id as the idempotency key at every destination (Elastic `_id` with `create`, Splunk `dedup`, Sentinel `EventOriginalUid`). Retries use exponential backoff with jitter and honor `Retry-After`. Responses are classified per destination (research §4): configuration errors (bad token, wrong index or DCR) **pause** the sink and show it in the UI and `doctor`, instead of retrying forever; payload errors split the batch to isolate the bad event, which is quarantined.
+- **Where it runs:** in `helmlock up` on a laptop (plus `helmlock sinks flush` for machines that don't keep `up` running), and in `helmlock server` for teams. In team mode the **server** sends, so credentials stay in one place and events aren't duplicated; laptops send only if configured to.
+- **At least once,** with the helmlock event id as the idempotency key at every destination (Elastic `_id` with `create`, Splunk `dedup`, Sentinel `EventOriginalUid`). Retries use exponential backoff with jitter and honor `Retry-After`. Responses are classified per destination (research §4): configuration errors (bad token, wrong index or DCR) **pause** the sink and show it in the UI and `doctor`, instead of retrying forever; payload errors split the batch to isolate the bad event, which is quarantined.
 - **Bounded backlog:** past a configurable size or age, the oldest events are dropped and an `integrity.sink_backlog_dropped` event records how many.
 - **Batching by bytes,** per destination: Sentinel at most 1 MB per call, Splunk 1 MB by default (Splunk Cloud's limit is undocumented), Elastic about 5 MB, flushed at least every 5 s. Fields are capped at 32 KB with a truncation flag.
 
@@ -506,13 +506,13 @@ id = "splunk"
 kind = "splunk_hec"            # splunk_hec | sentinel | elastic | datadog | syslog |
                                # ocsf_file | ocsf_http | s3 | otlp | webhook
 url = "https://http-inputs-acme.splunkcloud.com:443/services/collector/event"
-token_env = "GLASSBOX_SPLUNK_TOKEN"   # secrets only by environment variable name
+token_env = "HELMLOCK_SPLUNK_TOKEN"   # secrets only by environment variable name
 events = ["finding", "decision", "approval", "integrity"]   # "action" is opt-in (volume)
 min_severity = "low"
 fingerprints = "omit"          # omit (default) | rekey (HMAC with a per-sink key)
 ```
 
-`glassbox sinks test <id>` sends one synthetic event and reports exactly what the destination answered.
+`helmlock sinks test <id>` sends one synthetic event and reports exactly what the destination answered.
 
 ### Event types and the canonical security event
 
@@ -543,21 +543,21 @@ One internal **canonical security event** (`schemas/security-event.v1.json`, doc
 
 | Destination | Transport and auth | Format (research §4–§5) |
 |---|---|---|
-| **Splunk HEC** | `POST /services/collector/event`, `Authorization: Splunk <token>` | JSON envelope; sourcetypes `glassbox:agent:action`, `glassbox:agent:finding`, `glassbox:agent:audit`; CIM-style field names (Endpoint.Processes, Endpoint.Filesystem, Web, Alerts) via a `TA-glassbox` add-on |
-| **Microsoft Sentinel** | Logs Ingestion API through a `kind: Direct` DCR (no DCE needed on public networks), Entra client credentials | **ASIM Agent Event 1.0.0** (GA) into `ASimAgentEventLogs` for actions, **Alert Event** for findings, **Audit Event** for decisions, approvals and integrity; optional fan-out to Process, File and WebSession tables; fallback `Glassbox_CL` with parsers. A Bicep/ARM template creates the DCR. |
-| **Elastic** | `_bulk` with `create` into `logs-glassbox.{action,finding,audit}-<namespace>`, `Authorization: ApiKey` | ECS 9.5 (`process.*`, `file.*`, `url.*`, `rule.*`, `threat.*`, `gen_ai.*` beta); findings `event.kind: alert`; per-item error handling |
-| **Datadog** | Logs intake v2 per site, `DD-API-KEY`; at most 5 MB and 1000 entries per request, 1 MB per log | JSON with `ddsource: glassbox`, `service`, `ddtags`, `status` from severity. **Datadog rejects logs older than 18 hours**, so a laptop backlog older than that is sent with its arrival time and the real time as an attribute, or routed to the S3 archive (configurable). |
-| **syslog** | RFC 5424 over **TLS on 6514** (RFC 5425/9662) with octet counting by default; plain TCP and UDP only by explicit choice (UDP is lossy and spoofable) | RFC 5424 with the registered `origin` and `meta` elements and JSON in the message; a custom `glassbox@<PEN>` element once the maintainer registers an IANA enterprise number. Or **`CEF:0`** in the message (the only version QRadar accepts; spec revision 27): the command goes in `cs1` with a label, since CEF has no command field; header and extension escaping per the spec. |
+| **Splunk HEC** | `POST /services/collector/event`, `Authorization: Splunk <token>` | JSON envelope; sourcetypes `helmlock:agent:action`, `helmlock:agent:finding`, `helmlock:agent:audit`; CIM-style field names (Endpoint.Processes, Endpoint.Filesystem, Web, Alerts) via a `TA-helmlock` add-on |
+| **Microsoft Sentinel** | Logs Ingestion API through a `kind: Direct` DCR (no DCE needed on public networks), Entra client credentials | **ASIM Agent Event 1.0.0** (GA) into `ASimAgentEventLogs` for actions, **Alert Event** for findings, **Audit Event** for decisions, approvals and integrity; optional fan-out to Process, File and WebSession tables; fallback `Helmlock_CL` with parsers. A Bicep/ARM template creates the DCR. |
+| **Elastic** | `_bulk` with `create` into `logs-helmlock.{action,finding,audit}-<namespace>`, `Authorization: ApiKey` | ECS 9.5 (`process.*`, `file.*`, `url.*`, `rule.*`, `threat.*`, `gen_ai.*` beta); findings `event.kind: alert`; per-item error handling |
+| **Datadog** | Logs intake v2 per site, `DD-API-KEY`; at most 5 MB and 1000 entries per request, 1 MB per log | JSON with `ddsource: helmlock`, `service`, `ddtags`, `status` from severity. **Datadog rejects logs older than 18 hours**, so a laptop backlog older than that is sent with its arrival time and the real time as an attribute, or routed to the S3 archive (configurable). |
+| **syslog** | RFC 5424 over **TLS on 6514** (RFC 5425/9662) with octet counting by default; plain TCP and UDP only by explicit choice (UDP is lossy and spoofable) | RFC 5424 with the registered `origin` and `meta` elements and JSON in the message; a custom `helmlock@<PEN>` element once the maintainer registers an IANA enterprise number. Or **`CEF:0`** in the message (the only version QRadar accepts; spec revision 27): the command goes in `cs1` with a label, since CEF has no command field; header and extension escaping per the spec. |
 | **OCSF** | NDJSON file (rotated) or HTTP POST | **OCSF 1.10** by default, **1.8** selectable (D13): actions as Process (1007), File System (1001), HTTP (4002) or API (6003) Activity with the `ai_operation` profile; decisions as the `security_control` profile on the action's own event (`action_id`, `disposition_id`: Allowed, Blocked, Delayed for asks, Approved, Rejected); findings as Detection Finding (2004); integrity as Detection Finding plus Event Log or Application Lifecycle activity. Ed25519 receipts as `record_integrity` attestations (algorithm "Other", which OCSF lacks). |
-| **S3-compatible** | existing SigV4 client | time-partitioned NDJSON.gz (`glassbox/<type>/dt=YYYY-MM-DD/hour=HH/…`), canonical or OCSF. **Not** Amazon Security Lake in Phase C: it needs Parquet and OCSF ≤ 1.3 (D13). |
-| **OTLP logs** | reuse B6 | log records with the event name in the record's `EventName` field, trace and span ids, event and observed times; `security_rule.*` for the rule (the only security convention OpenTelemetry has); GenAI attributes where they fit (all still "Development"); `glassbox.*` for decisions and approvals |
-| **Webhook** | reuse B6 | canonical JSON as `{type, timestamp, data}`; adds **Standard Webhooks** headers (`webhook-id` = event id, `webhook-timestamp`, `webhook-signature` over `id.timestamp.body`) next to today's `x-glassbox-signature`, which stays for one release; pending deliveries persisted, longer backoff, `410` disables |
+| **S3-compatible** | existing SigV4 client | time-partitioned NDJSON.gz (`helmlock/<type>/dt=YYYY-MM-DD/hour=HH/…`), canonical or OCSF. **Not** Amazon Security Lake in Phase C: it needs Parquet and OCSF ≤ 1.3 (D13). |
+| **OTLP logs** | reuse B6 | log records with the event name in the record's `EventName` field, trace and span ids, event and observed times; `security_rule.*` for the rule (the only security convention OpenTelemetry has); GenAI attributes where they fit (all still "Development"); `helmlock.*` for decisions and approvals |
+| **Webhook** | reuse B6 | canonical JSON as `{type, timestamp, data}`; adds **Standard Webhooks** headers (`webhook-id` = event id, `webhook-timestamp`, `webhook-signature` over `id.timestamp.body`) next to today's `x-helmlock-signature`, which stays for one release; pending deliveries persisted, longer backoff, `410` disables |
 
 ### Detection content pack (differentiator)
 
 `content/` in the repository, versioned on its own (`content/VERSION`, changelog), Apache-2.0:
 
-- **Sigma rules** (spec v2.1, `logsource: product: glassbox`, `service: <agent>`), the source of truth. Our own rules, `license: Apache-2.0`; nothing copied from SigmaHQ (DRL) or Elastic (Elastic License v2). First set:
+- **Sigma rules** (spec v2.1, `logsource: product: helmlock`, `service: <agent>`), the source of truth. Our own rules, `license: Apache-2.0`; nothing copied from SigmaHQ (DRL) or Elastic (Elastic License v2). First set:
   - secret sent to an unexpected destination after injection-flagged input;
   - secret read then network send in one session;
   - self-protection triggered; hook removed; enforcement gap; ledger break;
@@ -565,7 +565,7 @@ One internal **canonical security event** (`schemas/security-event.v1.json`, doc
   - first contact with a domain right after reading a secret;
   - approvals answered suspiciously fast;
   - canary file read (C9).
-- **Generated per SIEM** with pySigma backends and our field-mapping pipelines (pinned, CI only, D9): Splunk `savedsearches.conf` in `TA-glassbox`, Sentinel scheduled analytics rules (ARM/Bicep, plus YAML for a future Content Hub solution), Elastic detection rules (NDJSON for `POST /api/detection_engine/rules/_import`).
+- **Generated per SIEM** with pySigma backends and our field-mapping pipelines (pinned, CI only, D9): Splunk `savedsearches.conf` in `TA-helmlock`, Sentinel scheduled analytics rules (ARM/Bicep, plus YAML for a future Content Hub solution), Elastic detection rules (NDJSON for `POST /api/detection_engine/rules/_import`).
 - **Sample dashboards:** a Splunk dashboard, a Sentinel workbook, a Kibana dashboard: decisions over time, top blocked rules, approvals and response times, integrity events, enforcement coverage per device.
 - **Tested against synthetic events:** every rule has positive and negative fixtures (canonical events and their per-SIEM encodings); CI runs `sigma check` and `sigma match` and fails if a rule misses a positive or fires on a negative; generated queries are regenerated and diffed. One manual run per real SIEM is documented.
 
@@ -573,14 +573,14 @@ One internal **canonical security event** (`schemas/security-event.v1.json`, doc
 
 ### Signed policy distribution
 
-- Admins publish org policy (TOML, same format) with `glassbox server policy push --org acme policy.toml` or in the team UI. The server signs each version with a **per-org policy key** (Ed25519, wrapped by the master key like the org data key).
-- Laptops fetch it at sync, verify the signature against the key **pinned at `glassbox login`** (its fingerprint is shown to the user), and cache it in the data directory. A bad signature keeps the last good version and raises an integrity event.
+- Admins publish org policy (TOML, same format) with `helmlock server policy push --org acme policy.toml` or in the team UI. The server signs each version with a **per-org policy key** (Ed25519, wrapped by the master key like the org data key).
+- Laptops fetch it at sync, verify the signature against the key **pinned at `helmlock login`** (its fingerprint is shown to the user), and cache it in the data directory. A bad signature keeps the last good version and raises an integrity event.
 - The hook loads it as the **org floor** layer. Receipts record the org policy version.
-- Org-only settings: `exemptable = false` per rule, `allow_pause`, `ask_via = "team"`, required approver roles, and minimum agent coverage (for example "Copilot CLI must have glassbox hooks").
+- Org-only settings: `exemptable = false` per rule, `allow_pause`, `ask_via = "team"`, required approver roles, and minimum agent coverage (for example "Copilot CLI must have helmlock hooks").
 
 ### Exemptions
 
-`glassbox exempt request --rule secret-read.env-file --scope project --for 7d --reason "…"` creates a request; an admin grants or denies it in the team UI; grants ship in the next signed bundle with their expiry; every event they affect carries the exemption id. Prismor keeps this workflow in its proprietary console; here it is free.
+`helmlock exempt request --rule secret-read.env-file --scope project --for 7d --reason "…"` creates a request; an admin grants or denies it in the team UI; grants ship in the next signed bundle with their expiry; every event they affect carries the exemption id. Prismor keeps this workflow in its proprietary console; here it is free.
 
 ### Team approvals
 
@@ -596,9 +596,9 @@ One internal **canonical security event** (`schemas/security-event.v1.json`, doc
 
 ### Managed install for MDM
 
-- `glassbox install --managed` (root or administrator) writes:
+- `helmlock install --managed` (root or administrator) writes:
   - each agent's managed configuration (Claude Code `managed-settings.d` drop-in, optionally with `allowManagedHooksOnly`; Codex `requirements.toml` with managed hooks, `allow_managed_hooks_only` and `[features] hooks = true`; Cursor's MDM `hooks.json` with `failClosed`; Copilot `policy.d`; Gemini system settings, with its documented limit that users can disable hooks by name);
-  - `/etc/glassbox/managed.toml` (or the macOS and Windows equivalents): team server URL, org, pinned policy key, `allow_pause`;
+  - `/etc/helmlock/managed.toml` (or the macOS and Windows equivalents): team server URL, org, pinned policy key, `allow_pause`;
   - the binary, to a root-owned path.
 - `doctor --managed` checks root ownership along each path.
 - **Docs** for Jamf and Kandji (macOS), Intune (Windows) and a shell script (Linux), with sample profiles. Installer packages for MDM (pkg, MSI) come from the release workflow where cargo-dist supports them (to be checked in C8b); the maintainer **publishes**.
@@ -608,7 +608,7 @@ One internal **canonical security event** (`schemas/security-event.v1.json`, doc
 
 ### Signed evidence bundle and standalone verifier
 
-- `glassbox evidence export --session <id> | --from <time> --to <time> [-o evidence.json]` produces **one signed JSON file** (no archive format, so no new dependency, and the HTML verifier reads it directly) containing:
+- `helmlock evidence export --session <id> | --from <time> --to <time> [-o evidence.json]` produces **one signed JSON file** (no archive format, so no new dependency, and the HTML verifier reads it directly) containing:
   - a manifest: version, time range, device, agents, counts, and the SHA-256 of every section, in JCS, **signed** with Ed25519;
   - the ledger records in the range and the checkpoints that cover them;
   - every receipt (decisions, approvals, integrity);
@@ -616,23 +616,23 @@ One internal **canonical security event** (`schemas/security-event.v1.json`, doc
   - redacted events for context;
   - public keys (device key; the server's key and anchored heads when the team server has them).
 - The team server exports the same for an org, a user or a project.
-- **`glassbox-verify`**: a small standalone binary in its own crate (`crates/verify`) with only `sha2`, `ed25519-dalek` and `serde_json`, plus the JCS and chain code shared with `core`, built for every OS by the release workflow. It needs no glassbox install.
+- **`helmlock-verify`**: a small standalone binary in its own crate (`crates/verify`) with only `sha2`, `ed25519-dalek` and `serde_json`, plus the JCS and chain code shared with `core`, built for every OS by the release workflow. It needs no helmlock install.
 - **`verify.html`**: an offline page (self-contained, hash-pinned CSP like the HTML export) that checks a bundle with the browser's WebCrypto (Ed25519, SHA-256). Nothing is uploaded.
 - The format is specified in `docs/evidence-format.md`, so anyone can write a third verifier.
 
 ### Canary files
 
-- `glassbox canary add [--kind aws|env|ssh|npm] [--path …]` writes an optional honeytoken credential file: realistic format, **not a real credential**, generated at run time and never committed, marked as a canary inside the file, and registered in the data directory.
+- `helmlock canary add [--kind aws|env|ssh|npm] [--path …]` writes an optional honeytoken credential file: realistic format, **not a real credential**, generated at run time and never committed, marked as a canary inside the file, and registered in the data directory.
 - Reading it raises a **critical** `canary.read` finding (blockable like any rule). Its values are fingerprinted, so sending them anywhere is a confirmed exfiltration (`canary.sent`).
-- No phone-home: unlike hosted canary tokens, detection is local only (glassbox's local-first promise).
+- No phone-home: unlike hosted canary tokens, detection is local only (helmlock's local-first promise).
 
 ### AARM conformance (`docs/aarm.md`)
 
-- A table of every AARM requirement (R1–R9, split into the 56 normative statements; research §3) mapped to the glassbox component and the test that shows it, with a status: **met**, **partial**, **not met** or **not applicable**, and why. A test keeps the table in sync with the requirement list and the named tests.
+- A table of every AARM requirement (R1–R9, split into the 56 normative statements; research §3) mapped to the helmlock component and the test that shows it, with a status: **met**, **partial**, **not met** or **not applicable**, and why. A test keeps the table in sync with the requirement list and the named tests.
 - Expected outcome, stated plainly up front:
-  - **Met or mostly met:** pre-execution interception and blocking where the agent's hook supports it (R1); session context, hash-chained (R2); evaluation of action plus context (R3.7); step-up with timeouts that deny (R4.1–R4.4); signed receipts with offline verification (R5, within the identity glassbox can know); telemetry export in standard schemas (R8).
+  - **Met or mostly met:** pre-execution interception and blocking where the agent's hook supports it (R1); session context, hash-chained (R2); evaluation of action plus context (R3.7); step-up with timeouts that deny (R4.1–R4.4); signed receipts with offline verification (R5, within the identity helmlock can know); telemetry export in standard schemas (R8).
   - **Partial:** R1.3 "no fail-open mode" (the agents fail open by default; the fail-closed switch exists for four of five agents, not Gemini); R4 MODIFY and DEFER (no input rewriting in Phase C; the pending-request pattern is close to DEFER); R6 identity validation (strong in team mode, weak locally).
-  - **Not met:** R7 semantic intent drift (needs an embedding model; out of scope for a local-first tool); R9 just-in-time credentials (glassbox doesn't issue credentials).
+  - **Not met:** R7 semantic intent drift (needs an embedding model; out of scope for a local-first tool); R9 just-in-time credentials (helmlock doesn't issue credentials).
 - **Wording:** never "AARM-compliant" or "AARM-conformant"; those claims require the AARM working group's review, production customers and a certification. The doc is a **partial self-assessment**, as the specification allows. It records which text it maps against (the arXiv paper and aarm.dev word several requirements differently).
 
 ## Data model changes
@@ -645,7 +645,7 @@ Spool lines gain a `type`; v1 lines (bare hook payloads) stay valid:
 |---|---|---|
 | `hook` | every hook call | the agent's payload, as today, plus the identified agent |
 | `decision` | pre/post/prompt hooks above the fast path | the receipt (above) |
-| `approval` | the approval collector (`up`, team server, `glassbox approve`) | request, answer, grant, signed |
+| `approval` | the approval collector (`up`, team server, `helmlock approve`) | request, answer, grant, signed |
 | `integrity` | hook, `up`, `doctor` | hook removed, self-protection triggered, context reset, policy fallback, pause/resume, enforcement gap |
 
 The spool file name gains the agent (`spool/<agent>-<session>.jsonl`), since sessions of different agents can share id formats. The importer reads both names.
@@ -680,12 +680,12 @@ The spool file name gains the agent (`spool/<agent>-<session>.jsonl`), since ses
   spool/<agent>-<session>.jsonl     append-only source of truth
   state/<agent>-<session>.json      session context (MAC)
   approvals/pending/, approvals/answers/, grants/
-  server.json                       port of the running `glassbox up`, for approval links
+  server.json                       port of the running `helmlock up`, for approval links
 ```
 
 ## Latency budget
 
-**Target: p99 under 30 ms** for a typical shell command, measured as the wall time of the `glassbox hook` process when spawned directly with a realistic payload (the agent's own spawn overhead, such as running the hook through Git Bash on Windows, is outside glassbox's control and reported separately).
+**Target: p99 under 30 ms** for a typical shell command, measured as the wall time of the `helmlock hook` process when spawned directly with a realistic payload (the agent's own spawn overhead, such as running the hook through Git Bash on Windows, is outside helmlock's control and reported separately).
 
 | Step | Budget (p99) | How |
 |---|---|---|
@@ -705,19 +705,19 @@ The spool file name gains the agent (`spool/<agent>-<session>.jsonl`), since ses
 
 ## Threat model updates
 
-`docs/threat-model.md` gains a section for Phase C (in C4). New attacker: **the agent itself**, or content steering it, trying to get an action past the policy or switch glassbox off.
+`docs/threat-model.md` gains a section for Phase C (in C4). New attacker: **the agent itself**, or content steering it, trying to get an action past the policy or switch helmlock off.
 
 | Attack | Mitigation | Residual risk (stated) |
 |---|---|---|
 | Rephrase a blocked command (wrappers, encodings, variables, globs, Windows path forms) | Command unwrapping and path normalization (C4); incomplete analysis is unknown, and unknown counts as matched for `ask`/`block` when the text mentions protected things | Arbitrary obfuscation and anything built at runtime |
-| Do it through something the hook doesn't see (a script it wrote, a build step, an allowed program, an MCP server's own actions, `@`-mentioned files) | Write-time scanning of files the agent writes for protected paths and glassbox commands (heuristic); transcript-based enforcement-gap findings; post-hoc findings | **Not prevented** (tier B). Documented per agent in the coverage table. |
-| Switch glassbox off (edit hook config, `disableAllHooks`, delete or replace the binary, kill `glassbox up`, redirect the data directory) | Self-protection, edit simulation, pinned data directory in the hook command, agents' fail-closed switches, settings watcher, `doctor`, Claude Code's `ConfigChange` hook to refuse reloads that drop glassbox | Same-user processes outside the hook path, root |
+| Do it through something the hook doesn't see (a script it wrote, a build step, an allowed program, an MCP server's own actions, `@`-mentioned files) | Write-time scanning of files the agent writes for protected paths and helmlock commands (heuristic); transcript-based enforcement-gap findings; post-hoc findings | **Not prevented** (tier B). Documented per agent in the coverage table. |
+| Switch helmlock off (edit hook config, `disableAllHooks`, delete or replace the binary, kill `helmlock up`, redirect the data directory) | Self-protection, edit simulation, pinned data directory in the hook command, agents' fail-closed switches, settings watcher, `doctor`, Claude Code's `ConfigChange` hook to refuse reloads that drop helmlock | Same-user processes outside the hook path, root |
 | Answer its own approval | MAC'd answers, out-of-band code, terminal-only CLI with process-tree check, UI behind the cookie, protected keys (C3) | An agent driving the desktop or browser |
 | Reset session context to evade provenance rules | Spool as source of truth, MAC'd state, shrink detection, unknown = matched for `ask`/`block` | Same-user processes rewriting both spool and state consistently |
 | Make the hook time out so the agent fails open | Internal 2 s budget, fail-closed switches, size caps, past-budget = incomplete | Agents without a fail-closed switch (Gemini) if the process is killed |
-| Approval fatigue (flood of asks) | Collapsed duplicates, per-session cap, "why" built only from glassbox's facts | A human approving without reading |
+| Approval fatigue (flood of asks) | Collapsed duplicates, per-session cap, "why" built only from helmlock's facts | A human approving without reading |
 | Hostile text in approval prompts, Slack and SIEM | Content is inert everywhere (existing rules), truncated, escaped per destination (Slack, CEF, syslog) | — |
-| Forge hook payloads (`glassbox hook` run by the agent) | Self-protection blocks running `glassbox hook`; caller identification | A same-user script feeding fake events |
+| Forge hook payloads (`helmlock hook` run by the agent) | Self-protection blocks running `helmlock hook`; caller identification | A same-user script feeding fake events |
 | Policy downgrade through a project file in the repo | Strictest-wins layering; project files can only tighten; protected from agent edits | — |
 
 ## Test strategy
@@ -726,10 +726,10 @@ All fixtures are synthetic. Agent payloads are written from the documented schem
 
 - **Policy core (unit):** decision precedence; layer merging (strictest wins, exemptions, `exemptable = false`); `[decisions]` overrides; post-phase `ask`/`block` refused at load; message and guidance composition; every built-in rule has a message and guidance.
 - **Protocol adapters (golden):** for each agent and event, payload in → exact stdout, stderr and exit code out, for every decision, including the edge cases from research (Codex's empty-reason fail-open, Gemini's ask downgrade, Cursor's ask-only-on-shell-and-MCP). Caller identification for Devin, Cursor and Copilot payloads arriving through Claude settings.
-- **End to end (real binary):** a test agent harness spawns `glassbox hook` exactly as each agent would and checks: `cat ~/.ssh/id_rsa` blocked with `secret-read.ssh` at `block`, allowed and flagged at `observe`, for all four agents; fail modes (panic, broken policy, overrun budget) per decision type.
+- **End to end (real binary):** a test agent harness spawns `helmlock hook` exactly as each agent would and checks: `cat ~/.ssh/id_rsa` blocked with `secret-read.ssh` at `block`, allowed and flagged at `observe`, for all four agents; fail modes (panic, broken policy, overrun budget) per decision type.
 - **Self-protection corpus:** several hundred table-driven cases, POSIX, PowerShell and cmd, every wrapper and path form from C4, with the expected verdict. **Windows-only tests** run on the Windows CI runner (short names, junctions, `\\?\` paths, ADS). Every entry of the bypass catalog marked "prevented" or "detected" has a test.
 - **Session context:** MAC tampering, deleted state (rebuilt), truncated or replaced spool (integrity event, unknown), concurrent hooks (8 threads appending and folding), long sessions (fold time stays bounded).
-- **Approvals:** native outcome inference; out-of-band flow with a simulated user; timeouts deny; each grant scope; forged answers (no MAC, wrong key, wrong code, replayed answer) refused; `glassbox approve` without a TTY refused.
+- **Approvals:** native outcome inference; out-of-band flow with a simulated user; timeouts deny; each grant scope; forged answers (no MAC, wrong key, wrong code, replayed answer) refused; `helmlock approve` without a TTY refused.
 - **Simulator parity:** a property test that hook decisions and simulator decisions agree on generated sessions.
 - **Provenance (hero):** the demo scenario (injected page → `.env` read → `curl` with the key to a new domain) is blocked; the same command without the injection is allowed; with an expected destination (`api.stripe.com`) it's allowed.
 - **Fuzz targets:** each agent's hook payload parser, the command unwrapper (including base64 and PowerShell `-EncodedCommand` decoding), path normalization.
@@ -749,7 +749,7 @@ Maintainer's first proposal: C1 → C4 → C3 → C2 → C5 → C7 → C6 → C9
 2. **C6 earlier, before C7 and C5.** `policy test` moves into C1 (it's the test tool for everything after). The history simulator is what lets a user switch a rule to `block` with confidence, it reuses C2's fold (parity is easiest to prove while that code is fresh), and it is small.
 3. **C7 before C5.** SIEM export serves the positioning (the SOC) more than another agent does. Installing hooks for the four existing agents is pulled into C1 (needed for "blocks in all four agents"), so C5 is left with uninstall and restore, the generated coverage table, `discover`, and Copilot CLI.
 
-Unchanged from the maintainer's proposal: C1 first, C4 right after it (once anything blocks, an agent has a reason to switch glassbox off, and approvals mean nothing until the agent can't answer its own), and C8 last (it builds on everything).
+Unchanged from the maintainer's proposal: C1 first, C4 right after it (once anything blocks, an agent has a reason to switch helmlock off, and approvals mean nothing until the agent can't answer its own), and C8 last (it builds on everything).
 
 ### Milestones and rough sizes
 
@@ -762,13 +762,13 @@ Sizes are in Phase B terms: **S** one session and commit, **M** about two, **L**
 | **C1c** | **Latency.** **Done on Linux** (#140).  `bench-hook` harness, lazy compilation, fast path, CI job on three OSes, published numbers. | M | p99 under 30 ms (Linux, macOS) measured and documented; Windows measured and documented. |
 | **C4** | **Self-protection.** **Done** (#141, #142).  `core::guard`, command unwrapping (POSIX, PowerShell, cmd), path normalization (Windows forms), settings edit simulation, protected commands and processes; `doctor` hook integrity and `--fix`; settings watcher; enforcement-gap findings from transcripts; Claude Code `ConfigChange` guard; threat model and bypass catalog. | L | The self-protection corpus passes on all three OSes (Windows forms on the Windows runner); `doctor` reports a removed hook; a transcript tool call without a receipt is an enforcement-gap finding. |
 | **C2** | **Provenance.** **Done** (#143). Session context (spool fold, MAC, shrink detection, unknown semantics); named conditions; pre-execution secret references; `secret-destinations.toml`; the hero rule and demo scenario. | M | Hero scenario blocked; the same command without the injection allowed; to the expected destination allowed; context tampering detected. |
-| **C3** | **Informed approvals.** **Done** (#144, #145). Native ask (Claude Code, Cursor shell and MCP) with outcome inference; out-of-band queue, Approvals page (SSE), notifications, the first state-changing local endpoint; pending-request pattern and grants; `glassbox approve` (TTY, code, process tree); signed answers; the "why" builder. | L | Native ask in Claude Code; out-of-band approval for Codex through the UI; grants per scope; timeouts deny; forged answers refused; every answer in the ledger. |
+| **C3** | **Informed approvals.** **Done** (#144, #145). Native ask (Claude Code, Cursor shell and MCP) with outcome inference; out-of-band queue, Approvals page (SSE), notifications, the first state-changing local endpoint; pending-request pattern and grants; `helmlock approve` (TTY, code, process tree); signed answers; the "why" builder. | L | Native ask in Claude Code; out-of-band approval for Codex through the UI; grants per scope; timeouts deny; forged answers refused; every answer in the ledger. |
 | **C6** | **Simulator and presets.** **Done** (#146). `policy simulate`, parity property test, simulation API and rule-page UI, presets with their "does not stop" lists. | M | For each built-in rule, the simulator shows what it would have done on the demo history. |
 | **C7a** | **SIEM framework.** **Done** (#147). Canonical security event and schema, dispatcher with cursors, batching, retry, backlog bound; OCSF (file, HTTP), S3 archive, OTLP and webhook (Standard Webhooks headers); `sinks test`. | L | Mock receivers pass; a dead sink adds no hook latency (test). |
 | **C7b** | **SIEM destinations.** **Done** (#148). Splunk HEC, Elastic, Datadog, Sentinel (ASIM, DCR template, Entra token flow), syslog (TLS) and CEF. | L | Every destination passes its mock receiver, including blocked actions; one manual run per real service documented. |
 | **C7c** | **Detection content pack.** **Done** (#149). Sigma rules, pipelines, generated Splunk, Sentinel and Elastic content, dashboards, CI checks. | M | Every Sigma rule fires on its positives and not its negatives in CI. |
 | **C5** | **Install and coverage.** **Done** (#150). `uninstall --restore-backup`, generated coverage table and doc test, `discover`, then **Copilot CLI** (adapter, replay, hooks). | L | The coverage doc is generated and tested; `discover` flags an agent without hooks; Copilot CLI replays and blocks. |
-| **C9** | **Evidence and conformance.** **Done** (#151). Evidence bundles, `glassbox-verify`, `verify.html`, the format spec; canary files; `docs/aarm.md` with its test. | M | A bundle verifies offline with both verifiers; tampering is detected; canary read is critical; `docs/aarm.md` complete. |
+| **C9** | **Evidence and conformance.** **Done** (#151). Evidence bundles, `helmlock-verify`, `verify.html`, the format spec; canary files; `docs/aarm.md` with its test. | M | A bundle verifies offline with both verifiers; tampering is detected; canary read is critical; `docs/aarm.md` complete. |
 | **C8a** | **Team policy.** Signed org policy, layers and exemptions, sync of decisions, approvals and integrity events, checkpoint anchoring. | L | An org floor can't be loosened locally; exemptions expire; truncation after an anchored head is detected. |
 | **C8b** | **Team approvals and managed mode.** Server Approvals page, Slack link, different-person rule; `install --managed`, `doctor --managed`, MDM docs and sample profiles. | L | A team approval round trip in the compose e2e; managed install verified on each OS in CI where possible. |
 | **C10** | **Definition of done** verification, `docs/phase-c-dod.md`, README, `docs/aarm.md`, coverage table. | S | Every item below passes, with the test behind it. |
@@ -780,16 +780,16 @@ Total: roughly 35–40 sessions (9 L, 5 M, 1 S).
 Restated from the brief; each item will be verified with the test behind it in `docs/phase-c-dod.md`.
 
 - A rule switched to `block` stops `cat ~/.ssh/id_rsa` in Claude Code, Codex, Cursor and Gemini CLI before it runs, with a clear message; in observe mode the same action is recorded and flagged but runs.
-- An `ask` rule prompts natively in Claude Code, and through the glassbox UI for an agent without a native prompt (Codex); the approval shows the causal-chain "why", grant scopes work, timeouts deny, and every answer is in the ledger.
+- An `ask` rule prompts natively in Claude Code, and through the helmlock UI for an agent without a native prompt (Codex); the approval shows the causal-chain "why", grant scopes work, timeouts deny, and every answer is in the ledger.
 - The hero provenance rule blocks the demo scenario and allows the same command without the injection.
-- The agent can't disable glassbox through the documented self-protection cases (tested, including Windows forms); `doctor` detects a removed hook.
+- The agent can't disable helmlock through the documented self-protection cases (tested, including Windows forms); `doctor` detects a removed hook.
 - The simulator shows, for each built-in rule, what it would have done on the demo history.
 - Events reach Splunk HEC, Sentinel, Elastic, Datadog, syslog/CEF, OCSF file, S3 and OTLP (tested against mock receivers, with one documented manual run per real service); blocked actions are included; a dead sink adds no latency to hooks.
 - The Sigma rules and SIEM content fire on synthetic events in tests.
 - p99 hook decision latency is measured and documented.
 - `docs/aarm.md`, the enforcement coverage table and the README are updated. Nothing is published.
 
-**Needs the maintainer** (glassbox can't run these agents or services without accounts): one synthetic capture session per agent in C1b, and the manual run per real SIEM in C7b.
+**Needs the maintainer** (helmlock can't run these agents or services without accounts): one synthetic capture session per agent in C1b, and the manual run per real SIEM in C7b.
 
 ## Decisions (adopted 2026-12-07)
 
@@ -799,7 +799,7 @@ Each question went to the maintainer with a recommendation. On 2026-12-07 the ma
 
 | # | Decision | Adopted |
 |---|---|---|
-| **D2** | **Fail-mode defaults** | **On a glassbox failure:** `observe`, `warn` and `guide` fail open; `ask` and `block` fail closed only when such a rule could apply to the event; self-protection always fails closed. **Agent-side fail-closed switches** (Claude Code `onFailure`, Codex `onFailure`, Cursor `failClosed`) are set on pre-execution hooks **once the user switches any rule to `block`**, and left off while only observing (otherwise a broken or half-removed install would block every tool call). |
+| **D2** | **Fail-mode defaults** | **On a helmlock failure:** `observe`, `warn` and `guide` fail open; `ask` and `block` fail closed only when such a rule could apply to the event; self-protection always fails closed. **Agent-side fail-closed switches** (Claude Code `onFailure`, Codex `onFailure`, Cursor `failClosed`) are set on pre-execution hooks **once the user switches any rule to `block`**, and left off while only observing (otherwise a broken or half-removed install would block every tool call). |
 | **D3** | **Which agents to add** | **Add GitHub Copilot CLI** (C5). **Defer** OpenCode (needs a maintained TypeScript plugin, no hook timeout) and Devin CLI (no native ask, closed and undocumented history). **Windsurf is not feasible**: it is now Devin Desktop. **Later**, after a research pass: the Grok Build CLI (Cursor's new terminal agent) and Antigravity CLI. Fix the cross-agent misattribution in C1. |
 | **D4** | **First-class vs community SIEMs** | **Delivery, first-class** (CI mock receiver, documented manual run, maintained): Splunk HEC, Sentinel, Elastic, Datadog, syslog/CEF, OCSF, S3, OTLP, webhook (all nine, as the definition of done needs). **Detection content, first-class:** Splunk, Sentinel, Elastic. **Community:** Datadog Cloud SIEM, QRadar, Google SecOps, OpenSearch and others, through the Sigma rules and their pySigma backends, documented but not tested in CI. Amazon Security Lake: not in Phase C (Parquet and OCSF ≤ 1.3). |
 | **D7** | **Team approvals free?** | **Yes, free**, with the rest of the team server. It's the clearest wedge against Prismor, whose approval queue is proprietary. Enterprise stays SSO/SAML, SCIM, compliance report packs and a hosted service. |
@@ -808,17 +808,17 @@ Each question went to the maintainer with a recommendation. On 2026-12-07 the ma
 
 | # | Decision | Adopted |
 |---|---|---|
-| **D1** | Self-protection blocks from install (the one exception to "observe by default") | Yes. It only touches glassbox's own files and commands. |
+| **D1** | Self-protection blocks from install (the one exception to "observe by default") | Yes. It only touches helmlock's own files and commands. |
 | **D5** | Named conditions or an expression language | Named conditions; revisit CEL only on demand. |
 | **D6** | Post-tool hooks become synchronous when a context rule is enabled | Yes (one append per tool call). |
 | **D8** | Approval timings | Inline wait 60 s; pending request kept 15 min; default grant `once`; window grants at most 24 h. |
 | **D9** | Content-pack tooling | pySigma and sigma-cli, pinned with hashes, in a CI-only job and a dev script (not a product dependency). An Elasticsearch service container in CI to run the Elastic rules: yes. Splunk's container: no (license). Kusto emulator: optional, later. |
 | **D10** | Windows latency target | Same 30 ms target; publish the measured number either way. |
 | **D11** | Can the UI change policy? | No: it shows the simulation, the snippet and the command. |
-| **D12** | Agents can't run `glassbox up`, `server`, `approve`, `pause` … | Yes. This affects contributors who use agents on this repository: they start `glassbox up` themselves or use `demo` (which stays allowed). `cargo run -p glassbox-agent -- up` can't be recognized, and the docs say so. |
+| **D12** | Agents can't run `helmlock up`, `server`, `approve`, `pause` … | Yes. This affects contributors who use agents on this repository: they start `helmlock up` themselves or use `demo` (which stays allowed). `cargo run -p helmlock -- up` can't be recognized, and the docs say so. |
 | **D13** | OCSF version | The brief asked for 1.8. **1.10** (2026-11-20) adds what we need (`ai_agent`, `ai_capability`, `ai_status.permission_result`, signed-record attestations), so emit 1.10 by default with 1.8 selectable. Security Lake (Parquet, ≤ 1.3) waits. |
 | **D14** | Milestone order | C1 → C4 → C2 → C3 → C6 → C7 → C5 → C9 → C8, as argued above. |
-| **D15** | External registrations (maintainer actions) | An IANA private enterprise number (for a `glassbox@<PEN>` syslog element) and Microsoft's ASIM vendor/product designators. Both are free and optional; Phase C works without them. |
+| **D15** | External registrations (maintainer actions) | An IANA private enterprise number (for a `helmlock@<PEN>` syslog element) and Microsoft's ASIM vendor/product designators. Both are free and optional; Phase C works without them. |
 | **D16** | Slack in team approvals | A link to the server's Approvals page; interactive buttons later. |
 
 ## What Phase C does not do

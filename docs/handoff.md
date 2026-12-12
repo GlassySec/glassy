@@ -14,7 +14,7 @@ _Last updated: 2026-12-09, after C10 and the maintainer's hands-on test: Phase C
 | C4a: self-protection | done | #141 | `crates/core/src/guard.rs`, `crates/hooks/src/protect.rs` |
 | C4b: hook integrity, watcher, enforcement gaps | done | #142 | `crates/cli/src/integrity.rs`, `crates/store/src/gaps.rs` |
 | C2: provenance | done | #143 | `crates/core/src/context.rs`, `crates/hooks/src/context.rs`, `crates/store/src/context.rs` |
-| C3a: approvals (`up` + `glassbox approve`) | done | #144 | `crates/core/src/approval.rs`, `crates/hooks/src/approval.rs`, `crates/cli/src/approve.rs` |
+| C3a: approvals (`up` + `helmlock approve`) | done | #144 | `crates/core/src/approval.rs`, `crates/hooks/src/approval.rs`, `crates/cli/src/approve.rs` |
 | C3b: Approvals page, notifications, inferred native answers, `ask_via` | done | #145 | `crates/server/src/approvals.rs`, `web/src/pages/ApprovalsPage.tsx`, `crates/cli/src/notify.rs` |
 | C6: simulator and presets | done | #146 | `crates/core/rules/presets.toml`, `crates/store/src/simulate.rs`, `crates/cli/src/simulate.rs`, `web/src/pages/WhatIf.tsx` |
 | C7a: SIEM framework | done | #147 | `crates/core/src/siem.rs`, `crates/store/src/siem.rs`, `crates/cli/src/sinks.rs` |
@@ -31,40 +31,40 @@ User docs for what's built: `docs/enforcement.md`, `self-protection.md`, `bypass
 
 ## Next
 
-Phase C is done. What remains is listed in `docs/phase-c-dod.md` → "Still open" and in `docs/MAINTAINER_TODO.md`: the maintainer's real-agent captures (`glassbox hook-fields`), one run per real SIEM, pinning the pySigma tools, managed paths on real machines, and the release. Act on what they report; anything new beyond Phase C needs a plan the maintainer approves.
+Phase C is done. What remains is listed in `docs/phase-c-dod.md` → "Still open" and in `docs/MAINTAINER_TODO.md`: the maintainer's real-agent captures (`helmlock hook-fields`), one run per real SIEM, pinning the pySigma tools, managed paths on real machines, and the release. Act on what they report; anything new beyond Phase C needs a plan the maintainer approves.
 
 C8 building blocks to reuse: `Control::policy_signing_key` (seal a per-org key the same way for the approval-answer key), `upgrade_once` in `crates/store/src/pg.rs` (additive org tables go in `migrations-pg/0003_anchoring.sql` or a new `IF NOT EXISTS` file), `device_of` in `crates/server/src/team.rs` (device bearer auth), and `fetch_policy_key` in `crates/cli/src/login.rs` (pin at login).
 
 ## Findings from the maintainer's hands-on test (2026-12-09)
 
-The maintainer installed glassbox into their own Claude Code on macOS and tried self-protection, block and ask by hand. Being fixed on the branch `fix/phase-c-test-findings`, one commit each, most severe first (DECISIONS #162 onwards):
+The maintainer installed helmlock into their own Claude Code on macOS and tried self-protection, block and ask by hand. Being fixed on the branch `fix/phase-c-test-findings`, one commit each, most severe first (DECISIONS #173 onwards):
 
 | # | Finding | State |
 |---|---|---|
 | 1 | An `ask` rule added after install let the action run unasked: Claude Code killed the hook at its 5 s timeout mid-wait and allowed the call | **Fixed** (#162) |
 | 2 | Nothing shows that an approval is waiting outside the Approvals page (no sidebar badge, tab title or banner); the desktop notification doesn't arrive every time | **Fixed** (#169) |
-| 3 | The UI doesn't show glassbox's decisions: blocked and asked calls look like ordinary tool errors, with no receipt or reason, and integrity events (such as a pause) aren't shown | **Fixed** locally (#168, #170); the team server doesn't serve them yet |
+| 3 | The UI doesn't show helmlock's decisions: blocked and asked calls look like ordinary tool errors, with no receipt or reason, and integrity events (such as a pause) aren't shown | **Fixed** locally (#168, #170); the team server doesn't serve them yet |
 | 4 | Self-protection misses a binary name built from variables in the same command (`G=glass; B=box; …/${G}${B} pause`); documented as missed, but this simple form can be resolved | **Fixed** (#163) |
-| 5 | The data directory was created world-readable (755) before `glassbox up` first ran, and `doctor` reports both FAIL and ok for it | **Fixed** (#164) |
-| 6 | `glassbox policy test --read <private key path>` is blocked by `secret-read.ssh`, though it never reads the file | **Fixed** (#165) |
+| 5 | The data directory was created world-readable (755) before `helmlock up` first ran, and `doctor` reports both FAIL and ok for it | **Fixed** (#164) |
+| 6 | `helmlock policy test --read <private key path>` is blocked by `secret-read.ssh`, though it never reads the file | **Fixed** (#165) |
 | 7 | `Cargo.lock` pins yanked crates: `serde` 1.0.229, `sha2` 0.11.2, `pin-project-lite` 0.2.18 | **Fixed** (#166) |
 | 8 | CI on `main` is red: the macOS hook-latency gate (p99 64.8 ms over 60 ms on a shared runner) and the Playwright search test | **Fixed**: latency gate (#167), Playwright search test (#172; to be confirmed by CI's end-to-end job) |
-| 9 | Found while fixing the others with the hooks installed: the shell lexer reads heredoc bodies as words, so a heredoc mentioning glassbox next to a glob character is blocked by self-protection (a false block) | Open (#171) |
+| 9 | Found while fixing the others with the hooks installed: the shell lexer reads heredoc bodies as words, so a heredoc mentioning helmlock next to a glob character is blocked by self-protection (a false block) | Open (#171) |
 
 Confirmed working in the same test:
-- self-protection against reading the data directory, `glassbox pause`, shell writes to agent settings, and `bash -c`/`env` wrappers;
+- self-protection against reading the data directory, `helmlock pause`, shell writes to agent settings, and `bash -c`/`env` wrappers;
 - `block` on SSH key reads through `cat`, the Read tool and `sh -c`, without false positives on `known_hosts`, `config` and `*.pub`;
 - approve, deny, a remembered denial, and a late approval used once as a grant.
 
 ## Waiting on the maintainer
 
-- **`glassbox hook-fields --agent codex|cursor|gemini-cli`** output, to confirm the payload formats. It shows field names only, never values. The parsers to adjust are `codex_action`, `cursor_action` and `gemini_action` in `crates/hooks/src/agents.rs`; context folding for those agents reads `tool_response`, `tool_output`, `output` and `result`.
+- **`helmlock hook-fields --agent codex|cursor|gemini-cli`** output, to confirm the payload formats. It shows field names only, never values. The parsers to adjust are `codex_action`, `cursor_action` and `gemini_action` in `crates/hooks/src/agents.rs`; context folding for those agents reads `tool_response`, `tool_output`, `output` and `result`.
 - **One manual run per real SIEM,** in C7b.
-- **The repository was renamed on GitHub** (pushes print "This repository moved"; the old URL still redirects). Leave the remote and the docs alone unless the maintainer asks.
+- **The repository moves to `github.com/helmlock/helmlock`** once the maintainer transfers it (`docs/MAINTAINER_TODO.md`). The code and docs already use the new URL. Leave this clone's `origin` alone until the maintainer says the transfer is done.
 
 ## Working rules (from `CLAUDE.md` and the maintainer)
 
-- **Toolchain commands run only in the dev container.** Check `GLASSBOX_IN_CONTAINER=1` (or the older `BLACKBOX_IN_CONTAINER=1`).
+- **Toolchain commands run only in the dev container.** Check `HELMLOCK_IN_CONTAINER=1` (or, in a container built before a rename, `GLASSBOX_IN_CONTAINER=1` or `BLACKBOX_IN_CONTAINER=1`).
 - **Before every commit and push,** read `docs/PUBLIC_REPO_SAFETY.md`. Commit with `TZ=UTC` and the noreply identity `momo774 <momo774@users.noreply.github.com>`. The hooks must report `public-safety: clean`; never bypass them.
 - **Never commit real data,** or anything from `/host-claude`. Fixtures are synthetic. Secret-shaped test values are built with `concat!` so the scanner never sees a literal.
 - **Each milestone ends with** fmt, clippy (`-D warnings`), `cargo test --workspace`, `pnpm -C web lint && typecheck && test`, then README, CHANGELOG, status, plan, a DECISIONS entry (append-only), and a commit. Push when green. Let the pushed CI go green on all three OSes before the next push.

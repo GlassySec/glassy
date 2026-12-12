@@ -1,6 +1,6 @@
-//! `glassbox server …`: run and administer a team server (V1 B2).
+//! `helmlock server …`: run and administer a team server (V1 B2).
 //!
-//! The database comes from `GLASSBOX_DATABASE_URL` only (never a flag), so a
+//! The database comes from `HELMLOCK_DATABASE_URL` only (never a flag), so a
 //! database password doesn't end up in shell history or `ps` output.
 //! Passwords for new users are read from standard input, one line.
 
@@ -12,9 +12,10 @@ use std::sync::Arc;
 
 use anyhow::{Context, bail};
 use clap::{Subcommand, ValueEnum};
-use glassbox_server::team::{self, TeamConfig, TeamState};
-use glassbox_store::crypto::MasterKey;
-use glassbox_store::team::{Control, DestinationKind, Role};
+use helmlock_core::product;
+use helmlock_server::team::{self, TeamConfig, TeamState};
+use helmlock_store::crypto::MasterKey;
+use helmlock_store::team::{Control, DestinationKind, Role};
 
 #[derive(Debug, Subcommand)]
 pub enum ServerCmd {
@@ -26,16 +27,18 @@ pub enum ServerCmd {
     },
     /// Serve the team UI and API. Put a TLS-terminating proxy in front.
     Run {
-        /// Address to listen on.
-        #[arg(long, env = "GLASSBOX_LISTEN", default_value = "127.0.0.1:8080")]
-        listen: SocketAddr,
-        /// The URL browsers use, e.g. https://glassbox.example.com (an https URL
+        /// Address to listen on (default 127.0.0.1:8080; env HELMLOCK_LISTEN).
+        #[arg(long)]
+        listen: Option<SocketAddr>,
+        /// The URL browsers use, e.g. https://helmlock.example.com (an https URL
         /// marks cookies Secure; requests from any other origin are refused).
-        #[arg(long, env = "GLASSBOX_PUBLIC_URL")]
-        public_url: String,
+        /// Env HELMLOCK_PUBLIC_URL.
+        #[arg(long)]
+        public_url: Option<String>,
         /// Let alert and export destinations be private or loopback addresses
-        /// (and plain http), e.g. an internal collector. Off by default.
-        #[arg(long, env = "GLASSBOX_ALLOW_PRIVATE_DESTINATIONS")]
+        /// (and plain http), e.g. an internal collector. Off by default (env
+        /// HELMLOCK_ALLOW_PRIVATE_DESTINATIONS).
+        #[arg(long)]
         allow_private_destinations: bool,
     },
     /// Create a user. Reads the password (12+ characters) from standard input.
@@ -152,7 +155,7 @@ pub enum PolicyCmd {
         org: String,
         /// The policy file (`-` reads standard input).
         file: PathBuf,
-        /// Forbid `glassbox pause` on members' computers.
+        /// Forbid `helmlock pause` on members' computers.
         #[arg(long)]
         no_pause: bool,
     },
@@ -162,7 +165,7 @@ pub enum PolicyCmd {
         org: String,
     },
     /// Print the policy key and its fingerprint (members compare it with
-    /// the one `glassbox login` shows).
+    /// the one `helmlock login` shows).
     Key {
         #[arg(long)]
         org: String,
@@ -221,11 +224,11 @@ impl From<RoleArg> for Role {
 }
 
 fn database_url() -> anyhow::Result<String> {
-    match std::env::var("GLASSBOX_DATABASE_URL") {
-        Ok(u) if !u.trim().is_empty() => Ok(u),
+    match product::env_var("HELMLOCK_DATABASE_URL") {
+        Some(u) if !u.trim().is_empty() => Ok(u),
         _ => bail!(
-            "set GLASSBOX_DATABASE_URL to the team server's Postgres, e.g. \
-             'host=localhost user=glassbox dbname=glassbox' (see docs/team-server.md)"
+            "set HELMLOCK_DATABASE_URL to the team server's Postgres, e.g. \
+             'host=localhost user=helmlock dbname=helmlock' (see docs/team-server.md)"
         ),
     }
 }
@@ -233,15 +236,15 @@ fn database_url() -> anyhow::Result<String> {
 fn master_key() -> anyhow::Result<MasterKey> {
     // Containers often have no good place for a private file; accept the
     // key from the environment too (keep it out of shell history and logs).
-    if let Ok(hex) = std::env::var("GLASSBOX_MASTER_KEY")
+    if let Some(hex) = product::env_var("HELMLOCK_MASTER_KEY")
         && !hex.trim().is_empty()
     {
-        return MasterKey::from_hex(&hex).context("GLASSBOX_MASTER_KEY must be 64 hex characters");
+        return MasterKey::from_hex(&hex).context("HELMLOCK_MASTER_KEY must be 64 hex characters");
     }
-    let path = match std::env::var_os("GLASSBOX_MASTER_KEY_FILE") {
-        Some(p) if !p.is_empty() => PathBuf::from(p),
+    let path = match product::env_var_os("HELMLOCK_MASTER_KEY_FILE") {
+        Some(p) => PathBuf::from(p),
         _ => bail!(
-            "set GLASSBOX_MASTER_KEY_FILE to the master key file (create one with `glassbox server init-key <path>`), or GLASSBOX_MASTER_KEY to its 64 hex characters"
+            "set HELMLOCK_MASTER_KEY_FILE to the master key file (create one with `helmlock server init-key <path>`), or HELMLOCK_MASTER_KEY to its 64 hex characters"
         ),
     };
     MasterKey::load_file(&path)
@@ -275,7 +278,7 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
     if let ServerCmd::InitKey { path } = &cmd {
         init_key(path)?;
         println!(
-            "wrote {}; set GLASSBOX_MASTER_KEY_FILE to this path and back the file up",
+            "wrote {}; set HELMLOCK_MASTER_KEY_FILE to this path and back the file up",
             path.display()
         );
         return Ok(ExitCode::SUCCESS);
@@ -291,6 +294,25 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
             public_url,
             allow_private_destinations,
         } => {
+            // The environment is read here, not by clap, so the old GLASSBOX_*
+            // names still work (with a deprecation warning).
+            let listen = match listen {
+                Some(l) => l,
+                None => product::env_var("HELMLOCK_LISTEN")
+                    .unwrap_or_else(|| "127.0.0.1:8080".into())
+                    .parse()
+                    .context("HELMLOCK_LISTEN must be an address like 127.0.0.1:8080")?,
+            };
+            let public_url = public_url
+                .or_else(|| product::env_var("HELMLOCK_PUBLIC_URL"))
+                .context("set --public-url (or HELMLOCK_PUBLIC_URL)")?;
+            let allow_private_destinations = allow_private_destinations
+                || product::env_var("HELMLOCK_ALLOW_PRIVATE_DESTINATIONS").is_some_and(|v| {
+                    !matches!(
+                        v.trim().to_ascii_lowercase().as_str(),
+                        "0" | "false" | "no" | "off"
+                    )
+                });
             let origin = public_url.trim_end_matches('/').to_owned();
             if !(origin.starts_with("https://") || origin.starts_with("http://")) {
                 bail!("--public-url must start with https:// (or http:// for local testing)");
@@ -304,7 +326,7 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
             // Retention: once at start, then hourly.
             let retention = ctl.clone();
             std::thread::Builder::new()
-                .name("glassbox-retention".into())
+                .name("helmlock-retention".into())
                 .spawn(move || {
                     loop {
                         match retention.apply_all_retention() {
@@ -334,7 +356,7 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
                 },
                 ctl,
             );
-            eprintln!("glassbox team server on http://{listen} (public URL {origin})");
+            eprintln!("helmlock team server on http://{listen} (public URL {origin})");
             team::serve(state, listen)?;
         }
         ServerCmd::AddUser { email, name } => {
@@ -408,7 +430,7 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
                     u.trim().to_owned()
                 }
             };
-            glassbox_server::alerts::check_url(&url, allow_private).map_err(anyhow::Error::msg)?;
+            helmlock_server::alerts::check_url(&url, allow_private).map_err(anyhow::Error::msg)?;
             let kind = match kind {
                 KindArg::Slack => DestinationKind::Slack,
                 KindArg::Webhook => DestinationKind::Webhook,
@@ -423,7 +445,7 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
             let (id, secret) = ctl.add_destination(&org, kind, &url, min)?;
             println!("added {} destination {id} to {org}", kind.as_str());
             if let Some(s) = secret {
-                println!("signing secret (shown once; verify X-Glassbox-Signature with it): {s}");
+                println!("signing secret (shown once; verify X-Helmlock-Signature with it): {s}");
             }
         }
         ServerCmd::ListDestinations { org } => {
@@ -474,7 +496,7 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
                     println!(
                         "version {} (published {}), pausing {}",
                         doc.version,
-                        glassbox_core::time::format_rfc3339_utc(doc.created_at),
+                        helmlock_core::time::format_rfc3339_utc(doc.created_at),
                         if doc.allow_pause {
                             "allowed"
                         } else {
@@ -487,7 +509,7 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
                             e.id,
                             e.rule,
                             e.project.as_deref().unwrap_or("all projects"),
-                            glassbox_core::time::format_rfc3339_utc(e.until)
+                            helmlock_core::time::format_rfc3339_utc(e.until)
                         );
                     }
                     print!("{}", doc.policy);
@@ -497,7 +519,7 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
                 let key = ctl.policy_public_key(&org)?;
                 println!(
                     "{key}\nfingerprint {}",
-                    glassbox_core::org_policy::key_fingerprint(&key).unwrap_or_default()
+                    helmlock_core::org_policy::key_fingerprint(&key).unwrap_or_default()
                 );
             }
         },
@@ -511,7 +533,7 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
                         r.user_id,
                         r.rule,
                         printable(r.project.as_deref().unwrap_or("all projects")),
-                        glassbox_core::time::format_rfc3339_utc(r.until),
+                        helmlock_core::time::format_rfc3339_utc(r.until),
                         printable(&r.reason)
                     );
                 }
@@ -533,7 +555,7 @@ pub fn run(cmd: ServerCmd) -> anyhow::Result<ExitCode> {
             for e in ctl.access_log(&org, limit)? {
                 println!(
                     "{}\t{}\t{}\t{}",
-                    glassbox_core::time::format_rfc3339_utc(e.ts),
+                    helmlock_core::time::format_rfc3339_utc(e.ts),
                     e.user_id,
                     e.action,
                     e.target

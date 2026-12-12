@@ -1,16 +1,16 @@
 # Local HTTP API (v1)
 
-`glassbox up` serves the API and the embedded UI on `127.0.0.1` only (`--port`, default: any free port). Everything is read-only `GET`, except answering an approval (below).
+`helmlock up` serves the API and the embedded UI on `127.0.0.1` only (`--port`, default: any free port). Everything is read-only `GET`, except answering an approval (below).
 
 ## Authentication and request rules
 
-1. On start, `glassbox` prints a sign-in link, `http://127.0.0.1:<port>/auth?t=<token>`. The token is 256 random bits, new on every launch.
-2. `GET /auth?t=<token>` sets the cookie `glassbox_<port>` (a separate random value; `HttpOnly; SameSite=Strict; Path=/`) and redirects to `/`, which removes the token from the address bar. The link stays valid until the process exits.
+1. On start, `helmlock` prints a sign-in link, `http://127.0.0.1:<port>/auth?t=<token>`. The token is 256 random bits, new on every launch.
+2. `GET /auth?t=<token>` sets the cookie `helmlock_<port>` (a separate random value; `HttpOnly; SameSite=Strict; Path=/`) and redirects to `/`, which removes the token from the address bar. The link stays valid until the process exits.
 3. Every other path needs that cookie. Without it, `/api/*` returns `401 {"error":"unauthorized"}` and pages return a short HTML explanation.
 4. On every request, including `/auth`:
    - `Host` must be exactly `127.0.0.1:<port>` or `localhost:<port>`, otherwise `403`. This defeats DNS rebinding.
    - If `Origin` is present, it must be `http://127.0.0.1:<port>` or `http://localhost:<port>`. `Sec-Fetch-Site: cross-site` is refused. Both return `403`.
-   - Methods other than `GET`/`HEAD` return `405`. The one exception is `POST /api/v1/approvals/{id}`, which also needs a present same-origin `Origin` and the per-launch CSRF token in `X-Glassbox-Csrf`; without them it's `405` too.
+   - Methods other than `GET`/`HEAD` return `405`. The one exception is `POST /api/v1/approvals/{id}`, which also needs a present same-origin `Origin` and the per-launch CSRF token in `X-Helmlock-Csrf`; without them it's `405` too.
 5. Every response carries `Content-Security-Policy: default-src 'self'; img-src 'self' data:; connect-src 'self'; script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'`, plus `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer` and `Cross-Origin-{Opener,Resource}-Policy: same-origin`. API responses use `Cache-Control: no-store`.
 
 All text in responses comes from **preview columns** (redacted, at most 4 KiB). It is untrusted data: clients must render it as text, never as HTML.
@@ -44,7 +44,7 @@ The UI is served from the same origin. Unknown extension-less paths return `inde
 | `GET /api/v1/risks?rule=&min=&control=&limit&offset` | `{items: [RiskItem]}`, newest first. `rule` is a rule-id prefix; `min` is a minimum severity (`info` … `critical`); `control` is a control reference (`SOC2:CC8.1`) or a whole framework (`SOC2`). |
 | `GET /api/v1/controls` | `{disclaimer, frameworks: [{id, name, url, verified, controls: [{control, id, title, url, findings, events, rules[], max_severity, last_ts}]}], custom: [...]}`: the control catalog with finding counts. Custom framework references from user rules are listed under `custom`. |
 | `GET /api/v1/overview?days=30` | The security overview (home screen) for the last `days` days (`0` = all time; default 30): `{since, sessions, sessions_with_findings, events, by_severity, risky, secrets, injection, new_domains[], new_mcp_servers[], ledger{records, checkpoints, last_checkpoint_at, uncovered}}`. `risky`/`secrets`/`injection` are `{count, sessions, latest: [RiskItem]}`; first-seen entries are `{kind, value, first_seen, event_id, session_id, session_title}`. |
-| `GET /api/v1/verify` | Verifies the ledger now (the same checks as `glassbox verify`; read-only, can take a while on large histories): `{ok, records, blobs_checked, checkpoints, uncovered, last_checkpoint_at, problem}`. |
+| `GET /api/v1/verify` | Verifies the ledger now (the same checks as `helmlock verify`; read-only, can take a while on large histories): `{ok, records, blobs_checked, checkpoints, uncovered, last_checkpoint_at, problem}`. |
 | `GET /api/v1/events/{id}/chain` | The causal chain of an event: `{session_id, event_id, note, steps: [{relation, why, event: Event}]}`, oldest first, ending with the event itself. `relation` is `prompt` (the turn's prompt), `context` (a tool result read earlier in the turn), `injection` (one flagged as possible prompt injection, in this or an earlier turn), `source` (the request that brought flagged content in), `reasoning`, `parent` (a result's call or a subagent's launch) or `target`. `404` if the event doesn't exist. |
 | `GET /api/v1/inventory` | `{servers: [{agent, server, version, first_seen, last_seen, first_event_id}], tools: [{agent, server, name, uses, description, first_seen, last_seen, changed_at}], changes: [{ts, agent, server, tool, change, old_value, new_value, event_id, session_id}]}`. `server` is `""` for built-in tools. Descriptions are redacted and truncated; render them as text. See `docs/inventory.md`. |
 | `GET /api/v1/risks/summary` | `{rules: [{rule_id, title, severity, count, last_ts, owasp_id, heuristic, controls[]}]}`, most severe and most frequent first. |
@@ -56,7 +56,7 @@ The UI is served from the same origin. Unknown extension-less paths return `inde
 
 **RiskItem:** `event_id, session_id, session_title, project_path, ts, kind, tool_name, summary` (a one-line redacted preview: the command for shell calls) and `risk` (a risk tag).
 
-**Query language (`q`, and `glassbox search`):**
+**Query language (`q`, and `helmlock search`):**
 - Free-text terms of **3+ characters** match as substrings (trigram index), and all are required. `"quoted phrases"` keep spaces.
 - Filters:
   - `tool:Bash`, `tool:mcp__*`: tool name, with `*` as a wildcard.
@@ -76,11 +76,11 @@ To link to one event in the UI, use `/sessions/<session id>?event=<event id>`.
 | Endpoint | Returns |
 |---|---|
 | `GET /api/v1/approvals` | `{csrf, approvals: [{id, created, expires, agent, session, project, kind, tool, summary, why, rules[], code}]}`: requests waiting for an answer, newest first. `summary` is the redacted, truncated action: render it as text. `csrf` is the token for answering. `404` on the team server. |
-| `POST /api/v1/approvals/{id}` | Body `{verdict: "approved"\|"denied", scope: "once"\|"session"\|"window", window_minutes?, automated}`. Header `X-Glassbox-Csrf: <csrf>` and a same-origin `Origin` are required. `automated: true` (the browser's `navigator.webdriver`) is refused with `403`. Returns `{id, verdict, scope, until, suspicious}`, or `409 {error}` if the request is unknown, expired or already answered. See `docs/approvals.md`. |
+| `POST /api/v1/approvals/{id}` | Body `{verdict: "approved"\|"denied", scope: "once"\|"session"\|"window", window_minutes?, automated}`. Header `X-Helmlock-Csrf: <csrf>` and a same-origin `Origin` are required. `automated: true` (the browser's `navigator.webdriver`) is refused with `403`. Returns `{id, verdict, scope, until, suspicious}`, or `409 {error}` if the request is unknown, expired or already answered. See `docs/approvals.md`. |
 
 ## Decisions and integrity events
 
-What glassbox itself decided, from the receipts the importer stores. Local mode only for now: the team server returns empty lists.
+What helmlock itself decided, from the receipts the importer stores. Local mode only for now: the team server returns empty lists.
 
 | Endpoint | Returns |
 |---|---|
@@ -100,13 +100,13 @@ What glassbox itself decided, from the receipts the importer stores. Local mode 
 - `md`: Markdown in which all transcript text is inside code fences or code spans.
 - `html`: a single self-contained file with a hash-based CSP and no network access. A build without the web UI returns `503` and explains how to build it.
 
-The CLI (`glassbox export`) can also write JSON with each event's unredacted `raw_record` (`--no-redact`).
+The CLI (`helmlock export`) can also write JSON with each event's unredacted `raw_record` (`--no-redact`).
 
-## Team mode (`glassbox server`)
+## Team mode (`helmlock server`)
 
 The team server (`docs/team-server.md`) serves the same read endpoints. Each request is scoped to the signed-in user's selected organization and role, and anything outside it returns `404`. The differences:
 
-- **Sign-in:** `POST /api/v1/login` with `{"email", "password"}` sets the `glassbox_team` cookie (`HttpOnly; SameSite=Strict; Path=/`, plus `Secure` behind HTTPS) and returns `{user, orgs}`. With exactly one organization, it is selected. Wrong credentials return `401`, and repeated failures `429`.
+- **Sign-in:** `POST /api/v1/login` with `{"email", "password"}` sets the `helmlock_team` cookie (`HttpOnly; SameSite=Strict; Path=/`, plus `Secure` behind HTTPS) and returns `{user, orgs}`. With exactly one organization, it is selected. Wrong credentials return `401`, and repeated failures `429`.
 - **Other endpoints:**
 
 | Endpoint | Does |
@@ -122,7 +122,7 @@ The team server (`docs/team-server.md`) serves the same read endpoints. Each req
   - The security headers are the same as in local mode.
 - **Logging:** every read and export is recorded in the organization's access log.
 
-### Device login (`glassbox login`, RFC 8628)
+### Device login (`helmlock login`, RFC 8628)
 
 Called by the laptop without a cookie (so no `Origin` is required, but a foreign `Origin` is still refused):
 
@@ -141,7 +141,7 @@ Called by a signed-in browser (same-origin rules as above):
 | `GET /api/v1/devices` | The user's devices: `{devices: [{id, org_id, name, created_at, last_seen_at, revoked_at}]}`. |
 | `POST /api/v1/devices/{id}/revoke` | Revokes one of the user's own devices (`204`, otherwise `404`). |
 
-### Sync (`glassbox sync`)
+### Sync (`helmlock sync`)
 
 `POST /api/v1/sync` with `Authorization: Bearer <device token>` and a JSON batch `{tables: {<table>: [rows]}, blobs: {<sha256>: <redacted text>}}`, up to 48 MB.
 - **Allowed:** tables and columns are fixed allowlists (`crates/store/src/sync.rs`). Raw-record columns are never accepted.
@@ -160,15 +160,15 @@ Called by laptops with `Authorization: Bearer <device token>`:
 
 | Endpoint | Does |
 |---|---|
-| `GET /api/v1/policy/key` | `{org, public_key, fingerprint}`: the key `glassbox login` pins. |
+| `GET /api/v1/policy/key` | `{org, public_key, fingerprint}`: the key `helmlock login` pins. |
 | `GET /api/v1/policy` | The newest signed policy document `{org, version, policy, exemptions, allow_pause, created_at, signature}`, or `204` if none is published. |
 | `POST /api/v1/exemptions` `{rule, project?, until, reason}` | Requests an exemption for the device's user (`201 {id}`; `400 {error}` for an unknown rule, a missing reason, or more than 90 days). |
 
-Admins publish versions and decide on requests with `glassbox server policy` and `glassbox server exemptions` (`docs/team-policy.md`).
+Admins publish versions and decide on requests with `helmlock server policy` and `helmlock server exemptions` (`docs/team-policy.md`).
 
 ### Team approvals (Phase C, C8b)
 
-Called by laptops (`glassbox up`) with the device token:
+Called by laptops (`helmlock up`) with the device token:
 
 | Endpoint | Does |
 |---|---|

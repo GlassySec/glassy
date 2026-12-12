@@ -1,6 +1,6 @@
 //! Claude Code hook spool adapter (`claude_code_hook`).
 //!
-//! Reads the per-session spool files written by `glassbox hook`
+//! Reads the per-session spool files written by `helmlock hook`
 //! (`<data dir>/spool/<session>.jsonl`, see [`crate::hook`]) and turns each
 //! hook payload into events with the **same dedupe keys** the transcript
 //! adapter uses (`tool_use_id`, `prompt_id`), so an action reported by both
@@ -15,9 +15,9 @@
 
 use std::path::{Path, PathBuf};
 
-use glassbox_core::ids::sha256_hex;
-use glassbox_core::preview::make_preview;
-use glassbox_core::{
+use helmlock_core::ids::sha256_hex;
+use helmlock_core::preview::make_preview;
+use helmlock_core::{
     Agent, DedupeKey, Event, EventKind, ExitCodeOrigin, Output, Phase, RawRef, Session, Source,
     TimestampMs,
 };
@@ -119,7 +119,7 @@ fn s<'a>(v: &'a Value, k: &str) -> Option<&'a str> {
 pub fn parse_line(origin: &str, line_no: u64, bytes: &[u8]) -> Option<Observation> {
     // Phase C: typed receipts (decisions, integrity events) written by the
     // hook next to the payloads. Chained in the ledger like any record.
-    if let Some(receipt) = glassbox_core::policy::Receipt::from_line(bytes) {
+    if let Some(receipt) = helmlock_core::policy::Receipt::from_line(bytes) {
         return Some(Observation {
             source: Source::Hook,
             raw: RawRecord {
