@@ -14,6 +14,15 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 - [ ] **Optional:** let the agent compile-check Windows-only code. **You.** Add `static.rust-lang.org` to `.devcontainer/allowlist.txt` and rebuild.
 - [ ] **Remove the `lucide-react@1.84.0` release-age exemption** once that version is more than 3 days old (DECISIONS #31). **Agent.** Just ask.
 
+## 1b. The helmlock name: domain, addresses and accounts (You)
+
+The code and docs already use these names (DECISIONS #173). None of them cost anything to keep pointing at until you're ready, but some links and addresses don't work yet.
+
+- [ ] **Email addresses** (free, no mailboxes needed). `SECURITY.md` and the issue templates mention **security@helmlock.dev** and **support@helmlock.dev**. Until they exist, mail to them bounces. Security reports still have GitHub's private reporting, which `SECURITY.md` lists first. The cheapest setup is **email forwarding** to an inbox you already have: most registrars include it, and Cloudflare Email Routing is free if the domain's DNS is there. Send a test mail to each address. **If you'd rather not set them up before the release, ask the agent to take them out** (SECURITY.md, `.github/ISSUE_TEMPLATE/config.yml`, `docs/RENAMING.md`).
+- [ ] **helmlock.dev:** make sure the domain is registered to you and set to auto-renew. README, `Cargo.toml` (homepage, documentation), the issue templates and the Docker image labels link to https://helmlock.dev and https://helmlock.dev/docs, which show nothing until a site is up. A one-page site that links to the GitHub README is enough for now.
+- [ ] **GitHub organization `helmlock`** (free): create it. Then transfer the repository (section 3) and create `helmlock/homebrew-tap` (section 4) under it. The container image will be `ghcr.io/helmlock/helmlock`, published from that organization.
+- [ ] **npm organization `helmlock`** (free for public packages). It reserves the `@helmlock` scope for the per-platform packages. Also check that `create-helmlock` is free; it is reserved for the onboarding package, built later.
+
 ## 2. Decisions only you can make
 
 - [x] **V1 plan approved;** Phase A is done.
@@ -54,7 +63,7 @@ Who does what: **You** = a maintainer, in a browser or a terminal on your machin
 
 ## 4. Registry accounts (You, once)
 
-Names were checked on 2026-12-03 and were **free**: `helmlock` (crates.io and npm), and `helmlock-core`, `helmlock-ingest`, `helmlock-store` and `helmlock-server` (crates.io); `helmlock-hooks` (added in Phase C) wasn't checked yet. **They aren't reserved until you publish**, so someone else could take them first.
+**The helmlock names haven't been checked yet** (the earlier check, on 2026-12-03, was for the previous name). Check `helmlock` on crates.io and npm, `create-helmlock` and the `@helmlock` scope on npm, and `helmlock-core`, `-ingest`, `-store`, `-hooks`, `-server` and `-verify` on crates.io. **They aren't reserved until you publish**, so someone else could take them first.
 
 - [ ] **npm**
   1. Create an account at npmjs.com and verify the email.
