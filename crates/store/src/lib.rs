@@ -8,6 +8,7 @@ pub mod canary;
 mod context;
 pub mod crypto;
 pub mod db;
+pub mod decisions;
 mod enrich;
 pub mod evidence;
 pub mod facts;

@@ -53,7 +53,18 @@ fn is_redirect(w: &str) -> bool {
 
 /// Split `line` into simple commands.
 pub fn split(line: &str, flavor: Flavor) -> Vec<SimpleCommand> {
-    let mut commands = Vec::new();
+    split_words(line, flavor)
+        .into_iter()
+        .map(normalize)
+        .filter(|c| !c.words.is_empty())
+        .collect()
+}
+
+/// [`split`] before normalization: each simple command's words with quotes
+/// removed, but leading assignments and wrappers kept (self-protection
+/// reads `NAME=value` assignments from them).
+pub fn split_words(line: &str, flavor: Flavor) -> Vec<Vec<String>> {
+    let mut commands: Vec<Vec<String>> = Vec::new();
     let mut words: Vec<String> = Vec::new();
     let mut word = String::new();
     let mut in_word = false;
@@ -66,10 +77,9 @@ pub fn split(line: &str, flavor: Flavor) -> Vec<SimpleCommand> {
             *in_word = false;
         }
     };
-    let end_command = |words: &mut Vec<String>, commands: &mut Vec<SimpleCommand>| {
-        let cmd = normalize(std::mem::take(words));
-        if !cmd.words.is_empty() {
-            commands.push(cmd);
+    let end_command = |words: &mut Vec<String>, commands: &mut Vec<Vec<String>>| {
+        if !words.is_empty() {
+            commands.push(std::mem::take(words));
         }
     };
 

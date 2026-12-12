@@ -18,6 +18,8 @@ const AGENTS: Record<string, string> = {
   codex: "Codex",
   cursor: "Cursor",
   "gemini-cli": "Gemini CLI",
+  "copilot-cli": "Copilot CLI",
+  devin: "Devin CLI",
   "otel-sdk": "an SDK agent",
 };
 

@@ -167,6 +167,8 @@ pub fn api_routes() -> Router<AppState> {
         .route("/api/v1/sessions", get(sessions))
         .route("/api/v1/sessions/{id}", get(session))
         .route("/api/v1/sessions/{id}/events", get(events))
+        .route("/api/v1/sessions/{id}/decisions", get(session_decisions))
+        .route("/api/v1/integrity", get(integrity))
         .route("/api/v1/sessions/{id}/export", get(export_session))
         .route("/api/v1/events/{id}/chain", get(event_chain))
         .route("/api/v1/search", get(search))
@@ -395,6 +397,25 @@ async fn events(
 ) -> Response {
     let (limit, offset) = p.clamp(10_000, MAX_EVENTS_PAGE);
     with_db(backend, move |s| s.session_events(&id, limit, offset)).await
+}
+
+/// glassbox's decisions about a session's actions (blocked, asked and how it
+/// ended, warned, guided, paused) and the session's integrity events.
+async fn session_decisions(Src(backend): Src, UrlPath(id): UrlPath<String>) -> Response {
+    with_db(backend, move |s| {
+        if s.get_session(&id)?.is_none() {
+            return Ok(None);
+        }
+        s.session_decisions(&id).map(Some)
+    })
+    .await
+}
+
+/// The most recent integrity events (pauses, removed hooks, policy
+/// fallbacks, …), newest first.
+async fn integrity(Src(backend): Src, Query(p): Query<Page>) -> Response {
+    let (limit, _) = p.clamp(20, 200);
+    with_db(backend, move |s| s.recent_integrity(limit).map(Some)).await
 }
 
 /// A running server.

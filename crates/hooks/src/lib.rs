@@ -615,7 +615,28 @@ pub fn run_for(
     now: i64,
     started: Instant,
 ) -> Reply {
+    run_limited(installed, env, root, payload, now, started, None)
+}
+
+/// Time kept back from the agent's limit on the pre-tool hook: process
+/// start, the reply, and the agent's own overhead.
+pub const TIME_LIMIT_MARGIN: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// [`run_for`] for a hook the agent gives `time_limit` to finish (the
+/// pre-tool timeout `glassbox install` wrote). An approval never waits past
+/// it: most agents kill a hook at its timeout and then let the action run.
+#[allow(clippy::too_many_arguments)]
+pub fn run_limited(
+    installed: agents::AgentKind,
+    env: &dyn Fn(&str) -> Option<String>,
+    root: Option<&Path>,
+    payload: &[u8],
+    now: i64,
+    started: Instant,
+    time_limit: Option<std::time::Duration>,
+) -> Reply {
     use agents::AgentKind;
+    let wait_until = time_limit.map(|t| started + t.saturating_sub(TIME_LIMIT_MARGIN));
     let deadline = started + glassbox_ingest::hook::DEADLINE;
     let value: serde_json::Value =
         serde_json::from_slice(payload).unwrap_or(serde_json::Value::Null);
@@ -801,6 +822,7 @@ pub fn run_for(
             ) == glassbox_core::policy::AskVia::Team
                 && glassbox_store::org::pinned_key(root).is_some(),
             settings: rules.approvals(),
+            wait_until,
         };
         let resolved = match approval::decide(root, &ask, now) {
             approval::Flow::Native => {

@@ -1,13 +1,21 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useVirtualizer } from "@tanstack/react-virtual";
-import { ArrowLeft, Clock, Coins, Cpu, Download, FolderGit2, GitBranch, Layers, Radio } from "lucide-react";
+import { ArrowLeft, Clock, Coins, Cpu, Download, FolderGit2, GitBranch, Layers, Radio, ShieldAlert } from "lucide-react";
 
 import { Chip, RiskBadge } from "@/components/Chips";
 import { EmptyState } from "@/components/EmptyState";
 import { TimelineItemView } from "@/components/EventCards";
 import { Loading, QueryError } from "@/components/QueryState";
-import { fetchAllEvents, fetchSession, type Session, type Surface } from "@/lib/api";
+import {
+  fetchAllEvents,
+  fetchSession,
+  fetchSessionDecisions,
+  type Session,
+  type SessionDecisions,
+  type Surface,
+} from "@/lib/api";
+import { byEvent, decisionCounts, DecisionsContext, describeDecision, integrityLabel } from "@/lib/decisions";
 import {
   formatCost,
   formatDateTime,
@@ -218,6 +226,13 @@ function initialOrder(): TimelineOrder {
 export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: string | null }) {
   const session = useQuery({ queryKey: ["session", id], queryFn: () => fetchSession(id) });
   const events = useQuery({ queryKey: ["events", id], queryFn: () => fetchAllEvents(id) });
+  // glassbox's own decisions (local mode; the team server returns none).
+  const decisions = useQuery({
+    queryKey: ["decisions", id],
+    queryFn: () => fetchSessionDecisions(id),
+    retry: false,
+  });
+  const decided = useMemo(() => byEvent(decisions.data?.decisions ?? []), [decisions.data]);
   const [surface, setSurface] = useState<Surface | null>(null);
   const [order, setOrder] = useState<TimelineOrder>(initialOrder);
   const all = useMemo(() => buildTimeline(events.data ?? []), [events.data]);
@@ -239,6 +254,7 @@ export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: strin
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <SessionHeader s={session.data} />
+      {decisions.data ? <GlassboxPanel data={decisions.data} /> : null}
       <div className="flex flex-wrap items-center gap-3 border-b px-4 py-1.5 text-[11px] text-muted-foreground">
         <SurfaceFilter value={surface} onChange={setSurface} />
         <OrderToggle value={order} onChange={changeOrder} />
@@ -260,9 +276,52 @@ export function SessionPage({ id, focusEvent }: { id: string; focusEvent?: strin
           Choose “All” to see every event.
         </EmptyState>
       ) : (
-        <Timeline key={`${surface ?? "all"}-${order}`} items={items} focusEvent={focusEvent} />
+        <DecisionsContext.Provider value={decided}>
+          <Timeline key={`${surface ?? "all"}-${order}`} items={items} focusEvent={focusEvent} />
+        </DecisionsContext.Provider>
       )}
     </div>
+  );
+}
+
+/**
+ * What glassbox did in this session: its decisions, counted, the ones not
+ * linked to an event yet, and integrity events such as a pause. Each linked
+ * decision also shows on its event in the timeline.
+ */
+function GlassboxPanel({ data }: { data: SessionDecisions }) {
+  const counted = decisionCounts(data.decisions);
+  const unlinked = data.decisions.filter((d) => !d.event_id && describeDecision(d));
+  if (!counted && !data.integrity.length) return null;
+  return (
+    <section aria-label="glassbox in this session" className="space-y-1 border-b px-4 py-2 text-xs">
+      {counted ? (
+        <p className="flex items-center gap-2">
+          <ShieldAlert className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+          <span className="font-medium">glassbox in this session:</span> {counted}
+        </p>
+      ) : null}
+      {data.integrity.map((i) => (
+        <p key={i.id} className="text-amber-700 dark:text-amber-400">
+          {formatDateTime(i.ts)} · {integrityLabel(i.kind)}: {i.detail}
+        </p>
+      ))}
+      {unlinked.length ? (
+        <details>
+          <summary className="cursor-pointer text-muted-foreground">
+            {plural(unlinked.length, "decision")} not linked to an event yet
+          </summary>
+          <ul className="mt-1 space-y-0.5">
+            {unlinked.map((d) => (
+              <li key={d.id}>
+                {formatDateTime(d.ts)} · {describeDecision(d)?.label}:{" "}
+                <code className="font-mono text-[11px]">{d.summary}</code>
+              </li>
+            ))}
+          </ul>
+        </details>
+      ) : null}
+    </section>
   );
 }
 

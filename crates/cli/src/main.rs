@@ -110,6 +110,11 @@ enum Command {
         /// environment can't point the hook at another policy).
         #[arg(long)]
         data_dir: Option<PathBuf>,
+        /// The agent's time limit for the pre-tool hook, in seconds (set by
+        /// `glassbox install` when a rule asks). An approval never waits
+        /// past it; without it, the shortest limit `install` writes.
+        #[arg(long)]
+        pre_timeout: Option<u64>,
     },
     /// Install glassbox's hooks in your agents (Claude Code, Codex CLI, Cursor,
     /// Gemini CLI), so your policy decides before tool calls. Default: every
@@ -338,8 +343,13 @@ fn real_main() -> ExitCode {
 
     // The hook must never fail or slow the agent, so it bypasses everything
     // else (including logging setup) and always exits 0.
-    if let Command::Hook { agent, data_dir } = &command {
-        return ExitCode::from(run_hook(agent, data_dir.as_deref()));
+    if let Command::Hook {
+        agent,
+        data_dir,
+        pre_timeout,
+    } = &command
+    {
+        return ExitCode::from(run_hook(agent, data_dir.as_deref(), *pre_timeout));
     }
 
     tracing_subscriber::fmt()
@@ -541,11 +551,19 @@ fn import_cmd(path: Option<PathBuf>) -> anyhow::Result<ExitCode> {
 /// agent's reply on stdout and returns the exit code. Any panic outside the
 /// decision itself (which has its own fail modes) ends silently with 0, so
 /// a glassbox bug never breaks the agent.
-fn run_hook(agent: &str, data_dir: Option<&std::path::Path>) -> u8 {
+fn run_hook(agent: &str, data_dir: Option<&std::path::Path>, pre_timeout: Option<u64>) -> u8 {
     use glassbox_ingest::hook;
     use std::io::Write;
     std::panic::set_hook(Box::new(|_| {}));
     let started = Instant::now();
+    // The time the agent gives this hook. Hooks installed while nothing
+    // asked carry no `--pre-timeout`: assume the short default `install`
+    // wrote then, so an approval denies (and stays pending) instead of
+    // being killed mid-wait, which most agents treat as "allow".
+    let time_limit = Duration::from_secs(pre_timeout.unwrap_or(match agent {
+        "claude-code" => setup::HOOK_TIMEOUT_SECS,
+        _ => install::TIMEOUT_SECS,
+    }));
     let reply = std::panic::catch_unwind(|| {
         let payload = hook::read_stdin_until(started + hook::DEADLINE)?;
         let dir = match data_dir {
@@ -563,13 +581,14 @@ fn run_hook(agent: &str, data_dir: Option<&std::path::Path>) -> u8 {
         // would, but never enforces (a typo must not block anything).
         let installed = glassbox_hooks::agents::AgentKind::parse(agent)
             .unwrap_or(glassbox_hooks::agents::AgentKind::Unknown);
-        Some(glassbox_hooks::run_for(
+        Some(glassbox_hooks::run_limited(
             installed,
             &|k| std::env::var(k).ok(),
             root.as_deref(),
             &payload,
             now,
             started,
+            Some(time_limit),
         ))
     });
     match reply {

@@ -164,6 +164,62 @@ fn approved_while_waiting_then_once_is_consumed_and_a_late_answer_lets_the_retry
     Ok(())
 }
 
+/// The hook's time limit (the agent's timeout) caps the wait: an agent
+/// that kills the hook mid-wait usually lets the action run, so glassbox
+/// denies first, keeps the request, and a later approval lets the retry
+/// through. Found by hand: hooks installed before the first `ask` rule had
+/// 5 s, and the 60 s wait was killed, so the action ran unasked.
+#[test]
+fn a_short_time_limit_denies_before_the_agent_kills_the_hook() -> R {
+    let d = data(true)?;
+    let limited = |limit: Duration| {
+        glassbox_hooks::run_limited(
+            AgentKind::Codex,
+            &|_| None,
+            Some(&d.root),
+            call("s", RISKY).to_string().as_bytes(),
+            now(),
+            Instant::now(),
+            Some(limit),
+        )
+    };
+    // 3 s minus the 2 s margin: waits about 1 s of the 2 s asked for.
+    let started = Instant::now();
+    let r = limited(Duration::from_secs(3));
+    let waited = started.elapsed();
+    assert_eq!(r.exit_code, 2, "denied, never allowed");
+    assert!(
+        waited >= Duration::from_millis(800) && waited < Duration::from_millis(1800),
+        "{waited:?}"
+    );
+    let msg = stderr(&r);
+    assert!(
+        msg.contains("Approval requested (id apr_") && msg.contains("glassbox install"),
+        "{msg}"
+    );
+    // No time at all: no wait, the same answer, and still one request.
+    let started = Instant::now();
+    assert_eq!(limited(Duration::from_secs(1)).exit_code, 2);
+    assert!(started.elapsed() < Duration::from_millis(500));
+    let pending = approval::pending(&d.root, &key(&d.root)?, now());
+    assert_eq!(pending.len(), 1, "the retry reuses the open request");
+
+    // The person answers later: the retry passes.
+    approval::answer(
+        &d.root,
+        &pending[0].id,
+        Verdict::Approved,
+        Scope::Once,
+        None,
+        "terminal",
+        "tester",
+        pending[0].created - 5_000,
+        now(),
+    )?;
+    assert_eq!(limited(Duration::from_secs(1)).exit_code, 0);
+    Ok(())
+}
+
 #[test]
 fn session_grants_denials_forgeries_and_the_pending_cap() -> R {
     let d = data(true)?;

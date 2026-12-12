@@ -838,6 +838,31 @@ fn is_url(s: &str) -> bool {
     l.starts_with("http://") || l.starts_with("https://")
 }
 
+/// The operands a command may open or contact. glassbox's own read-only
+/// queries name a file or text to *ask about*, not to open:
+/// `glassbox policy test --read ~/.ssh/id_rsa` and `glassbox search .env`
+/// read nothing, so they don't count as touching those paths (found in a
+/// hands-on test). `--payload FILE` is read, so it still counts.
+fn touched_operands(c: &shell::SimpleCommand) -> Vec<String> {
+    let w = |i: usize| c.words.get(i).map(String::as_str);
+    let ours = matches!(w(0), Some("glassbox" | "blackbox"));
+    let query =
+        ours && (w(1) == Some("search") || (w(1) == Some("policy") && w(2) == Some("test")));
+    if !query {
+        return c.operands().map(str::to_owned).collect();
+    }
+    let mut read = Vec::new();
+    let mut words = c.words.iter();
+    while let Some(word) = words.next() {
+        if word == "--payload" {
+            read.extend(words.next().cloned());
+        } else if let Some(file) = word.strip_prefix("--payload=") {
+            read.push(file.to_owned());
+        }
+    }
+    read
+}
+
 impl Facts {
     fn of(input: &RiskInput<'_>) -> Self {
         match input.kind {
@@ -854,7 +879,7 @@ impl Facts {
                     .into_iter()
                     .map(|c| {
                         let (urls, paths): (Vec<String>, Vec<String>) =
-                            c.operands().map(str::to_owned).partition(|w| is_url(w));
+                            touched_operands(&c).into_iter().partition(|w| is_url(w));
                         Unit {
                             command: Some(c.text()),
                             paths,
@@ -1510,6 +1535,19 @@ mod tests {
     fn shell_commands() {
         let cases: &[(&str, &[&str])] = &[
             ("cat ~/.ssh/id_rsa", &["secret-read.ssh"]),
+            // glassbox's own queries only ask about a path, except a payload
+            // file, which they read.
+            ("glassbox policy test --read ~/.ssh/id_rsa", &[]),
+            ("glassbox policy test 'cat ~/.ssh/id_rsa'", &[]),
+            ("glassbox search id_rsa .env", &[]),
+            (
+                "glassbox policy test --payload ~/.ssh/id_rsa",
+                &["secret-read.ssh"],
+            ),
+            (
+                "glassbox policy test --read x; cat ~/.ssh/id_rsa",
+                &["secret-read.ssh"],
+            ),
             ("cat ~/.ssh/id_rsa.pub", &[]),
             ("cat ~/.ssh/known_hosts", &[]),
             ("cat .env", &["secret-read.env-file"]),
